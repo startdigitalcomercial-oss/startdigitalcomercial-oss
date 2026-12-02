@@ -13,6 +13,10 @@ async function iniciar() {
   // tour. Se o arquivo do design nao subiu, o painel segue igual.
   if (typeof designInicia === 'function') designInicia(eu);
 
+  // Quem e Closer ou SDR da equipe comercial enxerga a Gamificacao no
+  // menu, seja qual for o nivel de acesso. (Quem tranca e o servidor.)
+  if (typeof gmAjustaMenu === 'function') gmAjustaMenu(eu);
+
   // Quem tem módulos restritos e NÃO tem o Dashboard cai direto na
   // primeira tela que pode ver, em vez de num erro de "sem acesso".
   if (eu && Array.isArray(eu.modulos) && eu.menu.indexOf('dashboard') < 0) {

@@ -169,7 +169,8 @@ const TITULOS = {
   cmleads: 'Leads', cmagenda: 'Agenda Comercial',
   cmatendimento: 'Atendimento', cmsimulacoes: 'Simulações Comerciais',
   cmblackfriday: 'Black Friday — Black Week Start',
-  meta: 'Meta em tempo real', metagerente: 'Gerenciador de Meta'
+  meta: 'Meta em tempo real', metagerente: 'Gerenciador de Meta',
+  gamificacao: 'Gamificação Comercial'
 };
 /* ---------------------------------------------- sanfona do menu
    Um grupo aberto por vez. O grupo da página em que você está abre
@@ -239,8 +240,12 @@ document.getElementById('abas').addEventListener('click', function (ev) {
     opgestores: (typeof carregaOpGestores === 'function' ? carregaOpGestores : null),
     oponboarding: (typeof carregaOnboarding === 'function' ? carregaOnboarding : null),
     opagenda: (typeof carregaAgenda === 'function' ? carregaAgenda : null),
-    cmleads: (typeof carregaCmLeads === 'function' ? carregaCmLeads : null),
-    cmagenda: (typeof carregaCmAgenda === 'function' ? carregaCmAgenda : null),
+    // Leads e Agenda do Comercial agora leem a agenda de verdade (a
+    // mesma da Gamificacao). Se o arquivo novo nao subiu, valem as
+    // telas antigas de "em breve" — o menu nunca morre por causa disso.
+    cmleads: (typeof carregaGmLeads === 'function' ? carregaGmLeads : (typeof carregaCmLeads === 'function' ? carregaCmLeads : null)),
+    cmagenda: (typeof carregaGmAgenda === 'function' ? carregaGmAgenda : (typeof carregaCmAgenda === 'function' ? carregaCmAgenda : null)),
+    gamificacao: (typeof carregaGamificacao === 'function' ? carregaGamificacao : null),
     cmatendimento: (typeof carregaCmAtendimento === 'function' ? carregaCmAtendimento : null),
     cmsimulacoes: (typeof carregaSimulacoes === 'function' ? carregaSimulacoes : null),
     cmblackfriday: (typeof carregaCmBlackFriday === 'function' ? carregaCmBlackFriday : null),
