@@ -29,6 +29,7 @@ const u = require('./_lib/util');
 const porta = require('./_lib/porta');
 const perms = require('./_lib/perms');
 const meta = require('./_lib/meta');
+const gm = require('./_lib/gamificacao');
 
 const FUNCOES = ['sdr', 'closer'];
 const FUNCOES_NOME = { sdr: 'SDR', closer: 'Closer' };
@@ -274,8 +275,123 @@ module.exports = async function handler(req, res) {
       return u.ok(res, dados);
     }
 
+    // ---------------------------------------------- A TV DA GAMIFICAÇÃO
+    // Mesma ideia da TV da Meta: sem login, com um código longo e
+    // sorteado, e só LÊ o placar da equipe. Nada de lead, telefone,
+    // agenda ou Dash passa por aqui.
+    if (action === 'gm_tv') {
+      const codigo = String(params.tv || '');
+      const cfg = await gm.config();
+      if (!cfg.tv_codigo || !codigo || !u.safeEqual(codigo, cfg.tv_codigo)) {
+        return u.fail(res, 403, 'Esse link da TV não vale mais. Gere um novo em Gamificação → Equipe e metas.');
+      }
+      if (params.fotos === '1') return u.ok(res, { fotos: await gm.fotos() });
+      return u.ok(res, await gm.placar(params, { selo: params.selo || '' }));
+    }
+
     const aberta = await porta.abrir(req, res, action);
     if (!aberta) return;
+
+    // ---------------------------------------------- GAMIFICAÇÃO COMERCIAL
+    // QUEM É QUEM aqui dentro:
+    //   membro = a pessoa logada é Closer ou SDR da equipe
+    //            (usuário → colaborador vinculado → gm_time)
+    //   gestor = pode montar a equipe e definir metas. É o Dono, ou
+    //            quem gerencia o Comercial E NÃO é vendedor da equipe:
+    //            ninguém define a própria meta.
+    // Esconder botão na tela é gentileza. A tranca é aqui.
+    if (action.indexOf('gm_') === 0) {
+      const membro = await gm.membroDoUsuario(aberta.usuario);
+      const gestor = aberta.papel === 'dono' ||
+        (perms.permite(aberta.papel, 'cm_participante_salvar') && !membro);
+      const autor = { gestor: gestor, membro: membro, sessao: aberta.session };
+      const daEquipe = gestor || !!membro;
+      const responde = function (r) {
+        if (r && r.erro) return u.fail(res, r.status || 400, r.erro);
+        return u.ok(res, r || {});
+      };
+      const so = function (cond, recado) { if (!cond) { u.fail(res, 403, recado); return false; } return true; };
+      const FORA = 'A Gamificação é da equipe comercial. Peça ao gestor para incluir você em Equipe e metas.';
+
+      if (action === 'gm_eu') {
+        return u.ok(res, { gestor: gestor, membro: membro });
+      }
+      if (action === 'gm_placar') {
+        if (!so(daEquipe, FORA)) return;
+        const dados = await gm.placar(params, { selo: params.selo || '' });
+        return u.ok(res, Object.assign(dados, { eu: { gestor: gestor, membro: membro } }));
+      }
+      if (action === 'gm_fotos') {
+        if (!so(daEquipe, FORA)) return;
+        return u.ok(res, { fotos: await gm.fotos() });
+      }
+      // O DASH: cada um vê o que é seu. O closer vê as reuniões e as
+      // vendas dele; o SDR vê os leads e as reuniões que ele gerou; o
+      // gestor vê tudo. O filtro é montado AQUI, não vem da tela.
+      if (action === 'gm_dash') {
+        if (!so(daEquipe, FORA)) return;
+        const filtro = gestor ? {} : (membro.funcao === 'closer' ? { closer_id: membro.id } : { sdr_id: membro.id });
+        const [ag, time, cfg] = await Promise.all([gm.agenda(params, filtro), gm.equipe(), gm.config()]);
+        const vendas = gestor ? await gm.vendasDoCloser(null, params)
+          : (membro.funcao === 'closer' ? await gm.vendasDoCloser(membro.id, params) : []);
+        return u.ok(res, {
+          eu: { gestor: gestor, membro: membro }, mes: ag.mes, mes_nome: ag.mes_nome,
+          reunioes: ag.reunioes, vendas: vendas,
+          equipe: time.map(function (m) { return { id: m.id, funcao: m.funcao, primeiro: m.primeiro, nome: m.nome, foto_v: m.foto_v }; }),
+          duracao_min: cfg.duracao_min
+        });
+      }
+      if (action === 'gm_disponibilidade') {
+        if (!so(daEquipe, FORA)) return;
+        return responde(await gm.disponibilidade(await u.readBody(req)));
+      }
+      if (action === 'gm_agendar') return responde(await gm.agendar(await u.readBody(req), autor));
+      if (action === 'gm_reagendar') return responde(await gm.reagendar(await u.readBody(req), autor));
+      if (action === 'gm_reuniao_status') return responde(await gm.mudaStatus(await u.readBody(req), autor));
+      if (action === 'gm_venda_salvar') return responde(await gm.registraVenda(await u.readBody(req), autor));
+      if (action === 'gm_venda_excluir') {
+        const b = await u.readBody(req);
+        return responde(await gm.excluiVenda(b.id, autor));
+      }
+
+      // ---- daqui para baixo, só o gestor ----
+      const SO_GESTOR = 'Só o gestor monta a equipe e define as metas.';
+      if (action === 'gm_equipe') {
+        if (!so(gestor, SO_GESTOR)) return;
+        const [time, cfg, todos] = await Promise.all([
+          gm.equipe({ inativos: true }), gm.config(),
+          db.select('collaborators', { active: 'is.true', select: 'id,name,nickname,role_title', order: 'name.asc' })
+        ]);
+        const dentro = {}; time.forEach(function (m) { dentro[m.collaborator_id] = true; });
+        return u.ok(res, {
+          equipe: time, config: cfg,
+          tv_link: cfg.tv_codigo ? u.appUrl() + '/gamificacao?tv=' + cfg.tv_codigo : '',
+          colaboradores_livres: todos.filter(function (c) { return !dentro[c.id]; })
+            .map(function (c) { return { id: c.id, nome: c.name, funcao: c.role_title || '' }; })
+        });
+      }
+      if (action === 'gm_membro_salvar') {
+        if (!so(gestor, SO_GESTOR)) return;
+        return responde(await gm.salvaMembro(await u.readBody(req)));
+      }
+      if (action === 'gm_config') {
+        if (!so(gestor, SO_GESTOR)) return;
+        const b = await u.readBody(req);
+        const patch = {};
+        if (b.duracao_min !== undefined) {
+          if ([30, 45, 60, 90].indexOf(Number(b.duracao_min)) < 0) return u.fail(res, 400, 'A reunião pode durar 30, 45, 60 ou 90 minutos.');
+          patch.duracao_min = Number(b.duracao_min);
+        }
+        if (b.sdr_metrica !== undefined) {
+          if (gm.SDR_METRICAS.indexOf(b.sdr_metrica) < 0) return u.fail(res, 400, 'Escolha o que conta para a meta do SDR.');
+          patch.sdr_metrica = b.sdr_metrica;
+        }
+        if (b.novo_codigo === true) patch.tv_codigo = meta.sorteiaCodigo();
+        const cfg = await gm.salvaConfig(patch);
+        return u.ok(res, { config: cfg, tv_link: cfg.tv_codigo ? u.appUrl() + '/gamificacao?tv=' + cfg.tv_codigo : '' });
+      }
+      return u.fail(res, 400, 'acao desconhecida: ' + action);
+    }
 
     // ---------------------------------------------- META EM TEMPO REAL
     // A Meta vem antes do crachá da simulação porque não tem nada a

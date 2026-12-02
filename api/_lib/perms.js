@@ -119,6 +119,13 @@ const ACOES = {
   // valido antes de chegar neste ponto; quem decide o que a pessoa ve e
   // o que ela pode mexer e o api/comercial.js, que olha de quem e o
   // registro. Um SDR mexe na carteira dele e em mais nenhuma.
+  // GAMIFICACAO COMERCIAL: a porta e livre de nivel porque quem decide
+  // e o lugar da pessoa na equipe (closer, SDR ou gestor), conferido
+  // dentro do api/comercial.js. O modulo Comercial continua valendo.
+  gm_eu: 'livre', gm_placar: 'livre', gm_fotos: 'livre', gm_dash: 'livre',
+  gm_disponibilidade: 'livre', gm_agendar: 'livre', gm_reagendar: 'livre',
+  gm_reuniao_status: 'livre', gm_venda_salvar: 'livre', gm_venda_excluir: 'livre',
+  gm_equipe: 'livre', gm_membro_salvar: 'livre', gm_config: 'livre',
   cm_participantes: 'livre', cm_painel: 'livre', cm_dashboard: 'livre',
   cm_lead_salvar: 'livre', cm_lead_campo: 'livre', cm_lead_excluir: 'livre',
   cm_participante_salvar: 'comercial_gerir',
@@ -188,7 +195,7 @@ const MODULOS = [
   { chave: 'operacao', nome: 'Operação', grupo: 'operacao',
     abas: ['opdash', 'opgestores', 'oponboarding', 'opagenda'] },
   { chave: 'comercial', nome: 'Comercial', grupo: 'comercial',
-    abas: ['cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente'] },
+    abas: ['gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente'] },
   { chave: 'academy', nome: 'Start Academy', grupo: 'conteudo',
     abas: ['conteudo', 'quiz', 'mensagens'] },
   { chave: 'financeiro', nome: 'Financeiro', grupo: 'financeiro',
@@ -205,7 +212,7 @@ const MODULO_CHAVES = MODULOS.map(function (m) { return m.chave; });
 const PREFIXOS = [
   ['fin_', 'financeiro'], ['fc_', 'financeiro'], ['fg_', 'financeiro'],
   ['op_', 'operacao'], ['ob_', 'operacao'], ['ag_', 'operacao'],
-  ['cm_', 'comercial'], ['mt_', 'comercial'],
+  ['cm_', 'comercial'], ['mt_', 'comercial'], ['gm_', 'comercial'],
   ['sp_', 'colaboradores'], ['pl_', 'colaboradores'],
   ['aurea', 'automacao'], ['prequal', 'automacao'],
   ['vaga', 'vagas'], ['wa_', 'rh'], ['sms_', 'rh'],
@@ -237,7 +244,7 @@ const ACAO_MODULOS = {
 // proposito" de "esqueceram de classificar".
 const SEM_MODULO = ['login', 'dica_senha', 'usuarios_eu', 'aparencia_salvar', 'logout_todos',
   'convite_info', 'convite_senha', 'cv_abrir', 'cv_identificar', 'cv_confirmar',
-  'mt_tv',
+  'mt_tv', 'gm_tv',
   // Rotas que nem passam pela porta do painel: paginas do proprio
   // colaborador (beneficio, roleta) e retornos de servicos externos.
   'meu_space', 'sacar', 'webhook', 'play_roleta', 'play_girar', 'google_callback',
@@ -301,6 +308,20 @@ function menuDaPessoa(papel, modulos) {
   return base.filter(function (aba) { return liberadas[aba]; });
 }
 
+// GAMIFICACAO: quem e Closer ou SDR da equipe enxerga a Gamificacao,
+// os Leads e a Agenda do Comercial, seja qual for o nivel dele — desde
+// que o modulo Comercial nao tenha sido tirado. (E so o menu: o que
+// cada um VE la dentro e decidido no servidor, pedido por pedido.)
+const ABAS_DA_EQUIPE = ['gamificacao', 'cmleads', 'cmagenda'];
+function menuComEquipe(menu, papel, modulos, membro) {
+  if (!membro) return menu;
+  const lista = papel === 'dono' ? null : modulosLimpos(modulos);
+  if (lista !== null && lista.indexOf('comercial') < 0) return menu;
+  const novo = menu.slice();
+  ABAS_DA_EQUIPE.forEach(function (a) { if (novo.indexOf(a) < 0) novo.push(a); });
+  return novo;
+}
+
 function papelValido(p) { return PAPEIS.indexOf(p) >= 0; }
 
 // Responde: este papel pode executar esta acao?
@@ -351,14 +372,14 @@ function menuDoPapel(papel) {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oponboarding', 'opagenda',
-      'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente',
+      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes', 'usuarios'];
   }
   if (papel === 'rh') {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oponboarding', 'opagenda',
-      'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente',
+      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes'];
   }
   if (papel === 'avaliador') {
@@ -370,5 +391,5 @@ function menuDoPapel(papel) {
 module.exports = {
   PAPEIS, NOMES, DESCRICOES, ACOES, permite, recado, menuDoPapel, papelValido,
   MODULOS, MODULO_CHAVES, SEM_MODULO, modulosDaAcao, modulosLimpos, moduloPermite,
-  nomeDoModulo, recadoModulo, menuDaPessoa
+  nomeDoModulo, recadoModulo, menuDaPessoa, menuComEquipe, ABAS_DA_EQUIPE
 };
