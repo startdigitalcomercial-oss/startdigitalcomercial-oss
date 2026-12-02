@@ -290,6 +290,10 @@ const DB = {
   broadcasts: [],
   panel_users: [],
   panel_invites: [],
+  // GAMIFICACAO COMERCIAL — a equipe, os leads de verdade e a agenda
+  gm_time: [],
+  cm_leads: [],
+  cm_reunioes: [],
   audit_log: [],
 
   // MODULO COMERCIAL — simulacoes. Nascem vazias: o espelho nao
@@ -341,6 +345,9 @@ const DEFAULTS = {
   audit_log: function () { return { id: seq('audit_log'), detail: {}, created_at: agora() }; },
   broadcasts: function () { return { id: uuid(), total: 0, sent: 0, failed: 0, detail: {}, created_at: agora() }; },
   collaborators: function () { return { id: uuid(), token: uuid().replace(/-/g, ''), active: true, source: 'formulario', work_mode: null, welcomed_at: null, notes: null, accessibility: null, accessibility_detail: null, accessibility_support: null, created_at: agora(), updated_at: agora() }; },
+  gm_time: function () { return { id: uuid(), ativo: true, meta_centavos: null, meta_qtd: null, foto: null, foto_v: 0, created_at: agora(), updated_at: agora() }; },
+  cm_leads: function () { return { id: uuid(), instagram: null, cnpj: null, observacao: null, sdr_id: null, criado_por: null, excluido_em: null, created_at: agora(), updated_at: agora() }; },
+  cm_reunioes: function () { return { id: uuid(), sdr_id: null, duracao_min: 60, status: 'agendada', status_em: null, reagendada: 0, criado_por: null, created_at: agora(), updated_at: agora() }; },
   sim_participantes: function () { return { id: uuid(), funcao: 'sdr', user_id: null, ativo: true, observacao: null, created_at: agora(), updated_at: agora() }; },
   sim_leads: function () {
     return { id: uuid(), contato: null, cidade: null, cnpj: null, nicho: null,
@@ -351,6 +358,7 @@ const DEFAULTS = {
   meta_lancamentos: function () {
     return { id: uuid(), tipo: 'comercial', servico: null, observacao: null,
       user_id: null, user_nome: null, excluido_em: null,
+      closer_id: null, sdr_id: null, reuniao_id: null, lead_id: null,
       created_at: agora(), updated_at: agora() };
   }
 };
@@ -707,6 +715,8 @@ const server = http.createServer(function (req, res) {
         // igual ao do banco) e o hash de um convite nunca se repete.
         panel_users: function (r) { return r.collaborator_id ? 'colab|' + r.collaborator_id : null; },
         panel_invites: function (r) { return 'conv|' + String(r.token_hash || ''); },
+        // GAMIFICACAO: uma pessoa aparece uma vez so na equipe
+        gm_time: function (r) { return 'gmtime|' + String(r.collaborator_id || ''); },
         // COMERCIAL: um usuario do painel vira UM participante ativo so.
         // Indice parcial igual ao do banco: desativado libera a vaga.
         sim_participantes: function (r) {
