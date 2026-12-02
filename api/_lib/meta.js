@@ -257,7 +257,7 @@ function centavosDe(v) {
 
   let s = String(v).trim();
   if (!s) return null;
-  s = s.replace(/R\$/gi, '').replace(/[\s\u00a0]/g, '');
+  s = s.replace(/R\$/gi, '').replace(/[\s ]/g, '');
   if (!s || !/^-?[0-9.,]+$/.test(s)) return null;
 
   const temVirgula = s.indexOf(',') >= 0;
@@ -565,11 +565,15 @@ async function anota(sessao, acao, alvo, detalhe) {
   } catch (e) { console.error('[meta/auditoria]', e.message); }
 }
 
-async function cria(body, sessao) {
+// `vinculos` e opcional e so a Gamificacao Comercial usa: diz qual
+// closer fechou, qual SDR trouxe e de qual reuniao a venda veio. O
+// lancamento continua sendo o MESMO — uma venda so, que aparece no
+// placar da Meta e no placar da equipe.
+async function cria(body, sessao, vinculos) {
   const v = valida(body);
   if (v.erro) return { erro: v.erro };
 
-  const row = await db.insert('meta_lancamentos', Object.assign({}, v.campos, {
+  const row = await db.insert('meta_lancamentos', Object.assign({}, v.campos, vinculos || {}, {
     user_id: (sessao && sessao.uid) || null,
     user_nome: (sessao && sessao.nome) || 'senha mestra'
   }));
