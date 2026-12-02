@@ -1,0 +1,157 @@
+/* ============================================================
+   GAMIFICACAO COMERCIAL — o placar da equipe
+
+   Usa as mesmas variaveis de cor do sistema (ui.css), entao se
+   veste sozinho no design classico, no novo design e na TV. Nao
+   existe paleta nova aqui.
+
+   O placar e para ser lido DE LONGE: nome, valor e porcentagem
+   sao grandes; o resto e apoio. Numa TV (body.gm-tv) tudo cresce
+   junto com a largura da tela.
+   ============================================================ */
+.gm { --gm-escala: 1; }
+.gm-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0 18px; }
+.gm-cab .segmented { flex: none; }
+.gm-cab .segmented button { display: inline-flex; align-items: center; gap: 7px; padding: 0 16px; }
+.gm-cab .segmented button svg { width: 15px; height: 15px; }
+.gm-espaco { flex: 1; }
+.gm-comp { display: flex; gap: 8px; align-items: center; }
+.gm-comp select { width: auto; height: 36px; font-size: 13.5px; padding: 0 32px 0 12px; }
+.gm-vivo { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 11px; border-radius: 999px;
+  background: var(--fill-1); color: var(--label-2); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.gm-vivo i { width: 7px; height: 7px; border-radius: 50%; background: var(--label-3); }
+.gm-vivo.on i { background: var(--green); box-shadow: 0 0 0 3px var(--green-tint); }
+
+/* ---------- a grade: 2, 3, 4, 6 ou mais pessoas ---------- */
+.gm-grade { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr)); }
+.gm-vazio { padding: 44px 20px; text-align: center; color: var(--label-2); background: var(--surface);
+  border: 1px solid var(--hairline); border-radius: var(--r-card); }
+.gm-vazio b { display: block; font-size: 16px; color: var(--label); margin-bottom: 6px; }
+
+.gm-card { position: relative; display: flex; flex-direction: column; gap: 14px; padding: 20px 22px 18px;
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: 18px; box-shadow: var(--shadow-1);
+  transition: border-color 220ms ease, box-shadow 220ms ease; overflow: hidden; }
+.gm-card.superou { border-color: rgba(52, 211, 153, .42); }
+.gm-card.pisca { border-color: var(--accent); box-shadow: var(--glow); }
+
+.gm-topo { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.gm-foto { flex: none; width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; overflow: hidden;
+  background: var(--accent-grad); color: #fff; font-size: 20px; font-weight: 600; letter-spacing: .02em;
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--hairline-strong); }
+.gm-foto img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gm-quem { min-width: 0; flex: 1; }
+.gm-quem h3 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -.01em; line-height: 1.15;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gm-quem span { display: block; margin-top: 2px; font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--label-3); }
+.gm-pct { flex: none; font-size: 26px; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--accent-soft); }
+.gm-card.superou .gm-pct { color: var(--green); }
+
+.gm-valor { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; font-variant-numeric: tabular-nums; }
+.gm-valor b { font-size: 30px; font-weight: 700; letter-spacing: -.03em; line-height: 1.05; }
+.gm-valor span { font-size: 15px; color: var(--label-2); font-weight: 500; }
+.gm-barra { height: 10px; border-radius: 999px; background: var(--fill-2); overflow: hidden; }
+.gm-barra i { display: block; height: 100%; width: 0; border-radius: 999px; background: var(--accent-grad);
+  transition: width 700ms cubic-bezier(.2, .8, .2, 1); }
+.gm-card.superou .gm-barra i { background: linear-gradient(90deg, #10B981, #34D399); }
+.gm-leg { margin-top: -6px; font-size: 13px; color: var(--label-2); }
+.gm-card.superou .gm-leg { color: var(--green-soft); font-weight: 600; }
+
+.gm-metricas { display: flex; justify-content: space-between; gap: 12px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.gm-metricas div { min-width: 0; }
+.gm-metricas span { display: block; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--label-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gm-metricas b { display: block; margin-top: 3px; white-space: nowrap; font-size: 19px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+
+/* ---------- a comemoracao da venda ---------- */
+.gm-confete { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 280; }
+.gm-pop { position: fixed; inset: 0; z-index: 281; display: grid; place-items: center; padding: 20px; pointer-events: none;
+  opacity: 0; transition: opacity 260ms ease; }
+.gm-pop.on { opacity: 1; }
+.gm-pop-cartao { width: min(460px, 100%); padding: 28px 28px 26px; text-align: center; border-radius: 24px;
+  background: var(--surface-3); border: 1px solid var(--hairline-strong); box-shadow: var(--shadow-3), var(--glow);
+  transform: scale(.92) translateY(10px); transition: transform 320ms cubic-bezier(.2, .9, .3, 1.1); }
+.gm-pop.on .gm-pop-cartao { transform: none; }
+.gm-pop-titulo { font-size: 14px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--accent-soft); }
+.gm-pop .gm-foto { width: 96px; height: 96px; font-size: 32px; margin: 16px auto 12px; }
+.gm-pop-nome { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+.gm-pop-valor { margin-top: 6px; font-size: 44px; font-weight: 800; letter-spacing: -.035em; color: var(--green); font-variant-numeric: tabular-nums; line-height: 1.05; }
+.gm-pop-cliente { margin-top: 10px; font-size: 16px; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Dash, equipe, leads e agenda (so no painel) ---------- */
+.gm-abas { margin: 6px 0 4px; max-width: 520px; }
+.gm-duas { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+@media (max-width: 980px) { .gm-duas { grid-template-columns: 1fr; } }
+.gm-duas > .card { margin: 0; }
+.gm-form { display: grid; gap: 14px; }
+.gm-form .grid { gap: 12px; }
+.gm-livres { display: grid; gap: 8px; margin-top: 4px; }
+.gm-livre { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 12px; text-align: left; cursor: pointer;
+  font-family: inherit; color: var(--label); background: var(--surface-2); border: 1.5px solid var(--hairline-strong); border-radius: 12px;
+  transition: border-color 160ms ease, background 160ms ease; }
+.gm-livre:hover { border-color: var(--accent); }
+.gm-livre.on { border-color: var(--accent); background: var(--accent-tint); }
+.gm-livre .gm-foto { width: 38px; height: 38px; font-size: 13px; box-shadow: none; }
+.gm-livre b { display: block; font-size: 14.5px; font-weight: 600; }
+.gm-livre small { display: block; font-size: 12.5px; color: var(--label-2); margin-top: 1px; }
+.gm-livre .tag { margin-left: auto; }
+.gm-linha-reuniao { display: flex; align-items: flex-start; gap: 14px; padding: 13px 0; border-top: 1px solid var(--hairline); }
+.gm-linha-reuniao:first-child { border-top: 0; padding-top: 2px; }
+.gm-quando { flex: none; width: 74px; font-variant-numeric: tabular-nums; }
+.gm-quando b { display: block; font-size: 15px; font-weight: 700; }
+.gm-quando span { display: block; font-size: 12.5px; color: var(--label-2); }
+.gm-lead { flex: 1; min-width: 0; }
+.gm-lead b { font-size: 14.5px; font-weight: 600; }
+.gm-lead p { margin: 3px 0 0; font-size: 13px; color: var(--label-2); line-height: 1.45; overflow-wrap: anywhere; }
+.gm-acoes { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; flex: none; max-width: 260px; }
+@media (max-width: 640px) { .gm-linha-reuniao { flex-wrap: wrap; } .gm-acoes { max-width: none; width: 100%; justify-content: flex-start; } }
+.gm-rolagem { overflow-x: auto; }
+.gm-membro { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--hairline); flex-wrap: wrap; }
+.gm-membro:first-child { border-top: 0; }
+.gm-membro .gm-foto { width: 44px; height: 44px; font-size: 15px; }
+.gm-membro .nome { flex: 1 1 150px; min-width: 0; }
+.gm-membro .nome b { display: block; font-size: 14.5px; }
+.gm-membro .nome span { font-size: 12.5px; color: var(--label-2); }
+.gm-membro input[type=text] { width: 150px; height: 36px; font-size: 13.5px; }
+.gm-membro.off { opacity: .55; }
+.gm-link { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; color: var(--label-2);
+  background: var(--surface-2); border: 1px solid var(--hairline); border-radius: var(--r-ctl); padding: 10px 12px; word-break: break-all; }
+
+/* ============================================================
+   NA TELEVISAO (1920x1080, vista de longe)
+   Tudo cresce com a largura da tela. Sem tabela, sem detalhe:
+   e um placar.
+   ============================================================ */
+body.gm-tv { min-height: 100vh; overflow-x: hidden; }
+.gm-tv .gm { position: relative; z-index: 1; padding: clamp(18px, 2.2vw, 44px) clamp(18px, 2.6vw, 56px) clamp(18px, 2vw, 40px); }
+.gm-tv .gm-titulo { display: flex; align-items: center; gap: 14px; margin-bottom: clamp(10px, 1.2vw, 22px); }
+.gm-tv .gm-titulo h1 { margin: 0; font-size: clamp(22px, 2.3vw, 46px); font-weight: 700; letter-spacing: -.025em; }
+.gm-tv .gm-titulo small { font-size: clamp(13px, 1.1vw, 22px); color: var(--label-2); font-weight: 500; }
+.gm-tv .gm-cab .segmented button { height: clamp(34px, 2.6vw, 52px); font-size: clamp(14px, 1.15vw, 22px); padding: 0 clamp(16px, 1.6vw, 30px); }
+.gm-tv .gm-cab .segmented button svg { width: clamp(15px, 1.2vw, 22px); height: clamp(15px, 1.2vw, 22px); }
+.gm-tv .gm-vivo { height: clamp(28px, 2.1vw, 40px); font-size: clamp(12px, .9vw, 17px); }
+.gm-tv .gm-grade { gap: clamp(14px, 1.4vw, 28px); }
+/* tela estreita em pe (celular abrindo o link da TV): uma coluna, com rolagem */
+@media (max-width: 760px) { .gm-tv .gm-grade { grid-template-columns: 1fr !important; zoom: 1 !important; } }
+.gm-tv .gm-card { padding: clamp(18px, 1.7vw, 34px); gap: clamp(12px, 1.2vw, 24px); border-radius: clamp(18px, 1.4vw, 28px); }
+.gm-tv .gm-foto { width: clamp(60px, 5.4vw, 104px); height: clamp(60px, 5.4vw, 104px); font-size: clamp(20px, 1.9vw, 36px); }
+.gm-tv .gm-quem h3 { font-size: clamp(21px, 2.2vw, 42px); text-transform: uppercase; letter-spacing: .01em; }
+.gm-tv .gm-quem span { font-size: clamp(12px, .85vw, 16px); }
+.gm-tv .gm-pct { font-size: clamp(26px, 2.8vw, 54px); }
+.gm-tv .gm-valor b { font-size: clamp(30px, 3.1vw, 60px); }
+.gm-tv .gm-valor span { font-size: clamp(15px, 1.35vw, 26px); }
+.gm-tv .gm-barra { height: clamp(10px, .95vw, 18px); }
+.gm-tv .gm-leg { font-size: clamp(13px, 1.05vw, 20px); margin-top: clamp(-6px, -.3vw, -3px); }
+.gm-tv .gm-metricas span { font-size: clamp(11.5px, .85vw, 16px); }
+.gm-tv .gm-metricas b { font-size: clamp(19px, 1.9vw, 36px); }
+.gm-tv .gm-pop-cartao { width: min(clamp(460px, 36vw, 720px), 100%); padding: clamp(28px, 2.6vw, 52px); }
+.gm-tv .gm-pop-titulo { font-size: clamp(14px, 1.3vw, 26px); }
+.gm-tv .gm-pop .gm-foto { width: clamp(96px, 8.5vw, 170px); height: clamp(96px, 8.5vw, 170px); font-size: clamp(32px, 3vw, 58px); }
+.gm-tv .gm-pop-nome { font-size: clamp(26px, 2.6vw, 50px); }
+.gm-tv .gm-pop-valor { font-size: clamp(44px, 4.6vw, 90px); }
+.gm-tv .gm-pop-cliente { font-size: clamp(16px, 1.4vw, 28px); }
+.gm-aviso { min-height: 60vh; display: grid; place-items: center; text-align: center; color: var(--label-2); }
+.gm-aviso h1 { margin: 0 0 8px; font-size: clamp(22px, 2.4vw, 40px); color: var(--label); }
+
+@media (prefers-reduced-motion: reduce) {
+  .gm-barra i, .gm-pop, .gm-pop-cartao, .gm-card { transition: none; }
+}

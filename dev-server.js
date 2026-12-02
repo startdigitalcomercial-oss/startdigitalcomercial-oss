@@ -55,6 +55,7 @@ const ROTAS = {
   '/play': '/play.html',
   '/startplay': '/play.html',
   '/meta': '/meta.html',
+  '/gamificacao': '/gamificacao.html',
   '/placar': '/meta.html',
   '/termos': '/termos.html',
   '/black-week': '/black-week.html',

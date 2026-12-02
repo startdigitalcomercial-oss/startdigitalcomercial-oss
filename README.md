@@ -214,3 +214,33 @@ ou `novo_todos` (todo mundo no novo, sem botão de voltar).
 
 Banco: `sql/2026-12-02-novo-design.sql` (três colunas a mais em `panel_users`).
 Testes: `node tools/test-design.js`.
+
+---
+
+## Gamificação Comercial
+
+O placar da equipe comercial (menu **Comercial → Gamificação**), feito para ficar aberto
+no computador e numa TV. Ele não guarda número nenhum: **conta o que aconteceu**.
+
+O caminho é sempre o mesmo: **SDR → Lead → Agenda → Closer → Reunião → Venda → Placar**.
+
+- **Equipe e metas** (só o gestor): escolhe a pessoa na lista de Colaboradores, marca
+  Closer ou SDR, define a meta do mês e, se quiser, sobe a foto. Vendedor não altera a
+  própria meta. Para a pessoa usar o Dash, o usuário dela precisa estar vinculado ao
+  colaborador (RH → Usuários) e ter o módulo Comercial.
+- **Dash do SDR**: cadastra o lead, diz a data e o horário, e o sistema mostra qual closer
+  está livre (o recomendado é quem tem menos reuniões no dia). Se ninguém está livre,
+  mostra os horários mais próximos.
+- **Dash do closer**: marca se o lead compareceu e registra a venda. Ticket médio,
+  conversão e % da meta são calculados — ninguém digita.
+- **Uma venda só**: a venda do closer é o mesmo lançamento da Meta (tipo Comercial).
+  Aparece nos dois placares e comemora nas duas TVs.
+- **Leads** e **Agenda** do Comercial leem essa mesma agenda. As Simulações continuam
+  sendo treino, em tabelas separadas.
+- **TV**: `Equipe e metas → Gerar link da TV` cria um link `/gamificacao?tv=CODIGO`, sem
+  login, que só lê o placar. Acrescente `&aba=closers` ou `&aba=sdrs` para deixar a tela
+  parada numa categoria; sem isso, ela alterna sozinha.
+
+Banco: `sql/2026-12-03-gamificacao-comercial.sql` (tabelas `gm_time`, `cm_leads`,
+`cm_reunioes` e quatro colunas a mais em `meta_lancamentos`).
+Testes: `node tools/test-gamificacao.js`.

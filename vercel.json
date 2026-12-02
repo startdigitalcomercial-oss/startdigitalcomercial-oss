@@ -117,6 +117,10 @@
       "destination": "/meta.html"
     },
     {
+      "source": "/gamificacao",
+      "destination": "/gamificacao.html"
+    },
+    {
       "source": "/placar",
       "destination": "/meta.html"
     },

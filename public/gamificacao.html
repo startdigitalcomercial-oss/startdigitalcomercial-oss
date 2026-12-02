@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Gamificação Comercial — StartDigital</title>
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" href="/favicon-32.png" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<!-- Esta pagina NAO le a preferencia de tema nem de design, de
+     proposito: e um telao numa parede, e telao e sempre escuro. -->
+<link rel="stylesheet" href="/ui.css">
+<link rel="stylesheet" href="/gamificacao.css">
+</head>
+<body class="gm-tv">
+
+<!-- O placar inteiro e desenhado aqui pelo gamificacao.js -->
+<div id="placar"><div class="gm-aviso"><div><h1>Abrindo o placar…</h1></div></div></div>
+
+<script src="/js/gamificacao.js"></script>
+<script>
+/* A TV entra com o codigo que esta no proprio link (/gamificacao?tv=CODIGO).
+   Ela so LE o placar: nao tem login, nao tem Dash, nao tem dado de lead. */
+(function () {
+  var q = new URLSearchParams(location.search);
+  var codigo = q.get('tv') || '';
+  var caixa = document.getElementById('placar');
+  function aviso(titulo, texto) {
+    caixa.className = '';
+    caixa.innerHTML = '<div class="gm-aviso"><div><h1>' + titulo + '</h1><p>' + texto + '</p></div></div>';
+  }
+  if (!codigo) {
+    aviso('Falta o código da TV', 'Abra esta tela pelo link gerado no painel, em Gamificação Comercial → Equipe e metas.');
+    return;
+  }
+  function pede(extra) {
+    var p = new URLSearchParams(Object.assign({ action: 'gm_tv', tv: codigo }, extra || {}));
+    return fetch('/api/comercial?' + p.toString(), { cache: 'no-store' }).then(function (r) { return r.json(); });
+  }
+  var vivo = GmPlacar.monta(caixa, {
+    tv: true,
+    aba: q.get('aba') === 'sdrs' ? 'sdrs' : 'closers',
+    fixa: !!q.get('aba'),              // ?aba=closers ou ?aba=sdrs deixa a tela parada numa categoria
+    buscar: function (p) { return pede(p); },
+    fotos: function () { return pede({ fotos: '1' }); },
+    aoErro: function (d) {
+      vivo.para();
+      aviso('Este link da TV não vale mais', (d && d.error) || 'Gere um novo no painel.');
+    }
+  });
+})();
+</script>
+</body>
+</html>
