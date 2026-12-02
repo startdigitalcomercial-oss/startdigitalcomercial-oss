@@ -12,6 +12,17 @@
      no meio do carregamento. Fica inline de proposito: um arquivo
      separado chegaria tarde. */
   try { if (localStorage.getItem('tema') === 'claro') document.documentElement.setAttribute('data-tema', 'claro'); } catch (e) {}
+  /* O NOVO DESIGN, pelo mesmo motivo: quem ja escolheu o novo tem
+     que ver a tela nascer no novo, sem piscar o classico antes.
+     So vale para quem esta logado — a tela de entrada e uma so.
+     O novo design e sempre escuro, entao o "claro" sai de cena. */
+  try {
+    var _d = JSON.parse(localStorage.getItem('start_design') || 'null');
+    if (_d && _d.design === 'novo' && localStorage.getItem('start_rh_token')) {
+      document.documentElement.setAttribute('data-design', 'novo');
+      document.documentElement.removeAttribute('data-tema');
+    }
+  } catch (e) {}
 </script>
 <link rel="stylesheet" href="/ui.css">
 <link rel="stylesheet" href="/meta.css">
@@ -1148,6 +1159,9 @@
   .fd-pino.aguardando { background: rgba(109,147,255,.16); color: var(--blue-soft); }
   .fd-pino.inadimplente { background: rgba(251,113,133,.16); color: var(--red-soft); }
 </style>
+<!-- A segunda "roupa" do painel. So vale com data-design="novo" no <html>;
+     sem isso, e como se este arquivo nao existisse. Carrega por ultimo de proposito. -->
+<link rel="stylesheet" href="/novo.css">
 </head>
 <body>
 
@@ -1310,6 +1324,7 @@
     </nav>
     <div class="fim">
       <button type="button" data-tema-botao><svg class="ico" data-tema-icone width="17" height="17" viewBox="0 0 24 24"></svg><span data-tema-palavra>Clarear</span></button>
+      <button type="button" id="btn-aparencia"><svg class="ico" width="17" height="17" viewBox="0 0 24 24"><path d="M4 20c2.4 0 4-1.4 4-3.6 0-1.4 1.1-2.4 2.4-2.4s2.4 1 2.4 2.4"/><path d="m12.4 13.6 6.9-8.2a1.7 1.7 0 0 0-2.5-2.3l-7.4 7.7"/></svg><span>Aparência</span></button>
       <button id="btn-sair"><svg class="ico" width="17" height="17" viewBox="0 0 24 24"><path d="M13.8 4.4h4A1.7 1.7 0 0 1 19.5 6.1v11.8a1.7 1.7 0 0 1-1.7 1.7h-4"/><path d="M9.8 8.2 6 12l3.8 3.8M6 12h9.5"/></svg><span>Sair</span></button>
     </div>
   </aside>
@@ -1554,13 +1569,4 @@
 <script src="/js/admin-financeiro.js"></script>
 <script src="/js/admin-play.js"></script>
 <script src="/js/admin-operacao.js"></script>
-<script src="/js/admin-onboarding.js"></script>
-<script src="/js/admin-agenda.js"></script>
-<script src="/js/admin-comercial.js"></script>
-<script src="/js/admin-blackfriday.js"></script>
-<script src="/js/meta-som.js"></script>
-<script src="/js/meta-placar.js"></script>
-<script src="/js/admin-meta.js"></script>
-<script src="/js/admin-inicio.js"></script>
-</body>
-</html>
+<script src="/js/admin-conteudo.js"></script>
