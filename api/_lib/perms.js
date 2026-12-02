@@ -66,6 +66,7 @@ const ACOES = {
   team: 'ver', prequal: 'ver', aurea: 'ver', aurea_session: 'ver',
   broadcast_info: 'ver', broadcast_preview: 'ver', dica_senha: 'livre',
   login: 'livre', logout_todos: 'livre', usuarios_eu: 'livre',
+  aparencia_salvar: 'livre',
   sms_rotas: 'ver', sms_entregas: 'ver', wa_status: 'ver', wa_estado: 'ver',
 
   // --- correcao do quiz: o avaliador pode ---
@@ -234,7 +235,7 @@ const ACAO_MODULOS = {
 // Acoes que nao pertencem a modulo nenhum: entrar, saber quem sou,
 // sair. Estao aqui escritas para o teste distinguir "livre de
 // proposito" de "esqueceram de classificar".
-const SEM_MODULO = ['login', 'dica_senha', 'usuarios_eu', 'logout_todos',
+const SEM_MODULO = ['login', 'dica_senha', 'usuarios_eu', 'aparencia_salvar', 'logout_todos',
   'convite_info', 'convite_senha', 'cv_abrir', 'cv_identificar', 'cv_confirmar',
   'mt_tv',
   // Rotas que nem passam pela porta do painel: paginas do proprio

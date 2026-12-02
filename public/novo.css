@@ -1,0 +1,772 @@
+/* ============================================================
+   NOVO DESIGN — a segunda "roupa" do painel
+
+   O QUE E ISTO
+   O painel continua sendo UM sistema so: as mesmas telas, os
+   mesmos dados, as mesmas contas. Este arquivo e so tinta e
+   medida. Ele nao sabe o que e uma cobranca nem um lead — so
+   sabe que um cartao tem borda, que um botao tem altura.
+
+   COMO LIGA E DESLIGA
+   Tudo aqui (menos a PARTE 1) so vale quando o <html> tem
+   data-design="novo". Sem o atributo, este arquivo e como se
+   nao existisse, e o painel fica exatamente como sempre foi.
+   Quem poe e tira o atributo e o /js/design.js, conforme a
+   escolha de cada pessoa.
+
+   POR QUE TANTO :where(...)
+   :where() e um jeito de dizer "so quando o novo design estiver
+   ligado" SEM dar forca extra a regra. Assim uma regra daqui
+   ganha da regra antiga equivalente (porque este arquivo carrega
+   por ultimo), mas continua perdendo para as regras especificas
+   de cada tela — exatamente como a antiga perdia. Resultado:
+   a barra de filtros de 36px continua com 36px, sem a gente ter
+   que caçar tela por tela.
+
+   O novo design e sempre escuro. O botao de clarear pertence ao
+   design classico.
+   ============================================================ */
+
+
+/* ============================================================
+   PARTE 1 — pecas que existem NOS DOIS designs
+   O convite ("Conheca a nova experiencia"), a janelinha de
+   Aparencia e o tour. Usam as variaveis de cor do sistema, entao
+   se vestem sozinhas conforme o design que estiver ligado.
+   ============================================================ */
+.ap-fundo {
+  position: fixed; inset: 0; z-index: 300;
+  display: grid; place-items: center; padding: 20px;
+  background: rgba(3, 5, 12, .66);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  opacity: 0; transition: opacity 200ms ease;
+  overflow-y: auto;
+}
+.ap-fundo.on { opacity: 1; }
+.ap-cartao {
+  width: min(540px, 100%);
+  background: var(--surface); color: var(--label);
+  border: 1px solid var(--hairline-strong); border-radius: 20px;
+  box-shadow: var(--shadow-3);
+  padding: 26px 26px 22px;
+  transform: translateY(10px) scale(.985);
+  transition: transform 220ms cubic-bezier(.2, .8, .2, 1);
+}
+.ap-fundo.on .ap-cartao { transform: none; }
+.ap-cartao h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.022em; line-height: 1.2; }
+.ap-cartao p { margin: 8px 0 0; font-size: 14.5px; line-height: 1.55; color: var(--label-2); }
+.ap-selo {
+  display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 10px;
+  margin-bottom: 12px; border-radius: 999px;
+  background: var(--accent-tint); color: var(--accent-soft);
+  font-size: 11.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+}
+.ap-selo i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.ap-acoes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.ap-acoes .btn { flex: 1 1 200px; }
+.ap-nota { margin-top: 14px !important; font-size: 12.5px !important; color: var(--label-3) !important; }
+
+/* O desenho em miniatura de cada design. As cores aqui sao fixas
+   de proposito: a miniatura do classico tem que parecer o classico
+   mesmo quando a pessoa esta olhando do novo, e vice-versa. */
+.ap-mini {
+  position: relative; display: block; width: 100%; aspect-ratio: 16 / 9;
+  border-radius: 12px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .10);
+}
+.ap-mini i { position: absolute; display: block; border-radius: 3px; }
+.ap-mini-novo { background: #070A12; }
+.ap-mini-novo .lado { left: 0; top: 0; bottom: 0; width: 24%; background: #0B0F1A; border-radius: 0; border-right: 1px solid rgba(255, 255, 255, .07); }
+.ap-mini-novo .it1 { left: 5%; top: 16%; width: 14%; height: 5%; background: rgba(255, 255, 255, .16); }
+.ap-mini-novo .it2 { left: 3%; top: 28%; width: 18%; height: 8%; background: rgba(110, 123, 255, .26); border-left: 2px solid #6E7BFF; }
+.ap-mini-novo .it3 { left: 5%; top: 42%; width: 12%; height: 5%; background: rgba(255, 255, 255, .12); }
+.ap-mini-novo .it4 { left: 5%; top: 53%; width: 15%; height: 5%; background: rgba(255, 255, 255, .12); }
+.ap-mini-novo .topo { left: 24%; right: 0; top: 0; height: 13%; background: #0A0E18; border-radius: 0; border-bottom: 1px solid rgba(255, 255, 255, .07); }
+.ap-mini-novo .eu { right: 4%; top: 3.5%; width: 4.5%; aspect-ratio: 1; border-radius: 50%; background: linear-gradient(135deg, #4F5FE8, #7350E6); }
+.ap-mini-novo .k1, .ap-mini-novo .k2, .ap-mini-novo .k3 { top: 24%; width: 21%; height: 24%; background: #111725; border: 1px solid rgba(255, 255, 255, .08); border-radius: 5px; }
+.ap-mini-novo .k1 { left: 29%; } .ap-mini-novo .k2 { left: 52.5%; } .ap-mini-novo .k3 { left: 76%; }
+.ap-mini-novo .tab { left: 29%; right: 3%; top: 56%; bottom: 8%; background: #111725; border: 1px solid rgba(255, 255, 255, .08); border-radius: 5px; }
+.ap-mini-novo .tab::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 26%; background: #0D111D; }
+
+.ap-mini-classico { background: #070B17; }
+.ap-mini-classico .lado { left: 0; top: 0; bottom: 0; width: 20%; background: #0C1326; border-radius: 0; border-right: 1px solid rgba(148, 163, 184, .16); }
+.ap-mini-classico .it1 { left: 3%; top: 16%; width: 12%; height: 4%; background: rgba(159, 173, 204, .34); }
+.ap-mini-classico .it2 { left: 2%; top: 26%; width: 16%; height: 7%; background: rgba(129, 158, 255, .16); border: 1px solid rgba(129, 158, 255, .30); }
+.ap-mini-classico .it3 { left: 3%; top: 39%; width: 10%; height: 4%; background: rgba(159, 173, 204, .26); }
+.ap-mini-classico .it4 { left: 3%; top: 49%; width: 13%; height: 4%; background: rgba(159, 173, 204, .26); }
+.ap-mini-classico .k1, .ap-mini-classico .k2, .ap-mini-classico .k3 { top: 20%; width: 23%; height: 22%; background: #10172A; border-radius: 5px; }
+.ap-mini-classico .k1 { left: 25%; } .ap-mini-classico .k2 { left: 50%; } .ap-mini-classico .k3 { left: 75%; width: 22%; }
+.ap-mini-classico .tab { left: 25%; right: 3%; top: 50%; bottom: 8%; background: #10172A; border-radius: 5px; }
+.ap-mini-classico .tab::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 30%; background: #2A2160; border-radius: 5px 5px 0 0; }
+
+.ap-convite .ap-mini { margin-bottom: 20px; }
+
+/* ---- a janelinha de Aparencia: dois cartoes para escolher ---- */
+.ap-opcoes { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 18px; }
+@media (max-width: 520px) { .ap-opcoes { grid-template-columns: 1fr; } }
+.ap-opcao {
+  display: block; width: 100%; padding: 10px 10px 12px; text-align: left; cursor: pointer;
+  font-family: inherit; color: var(--label);
+  background: var(--surface-2); border: 1.5px solid var(--hairline-strong); border-radius: 14px;
+  transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+}
+.ap-opcao:hover { border-color: var(--label-3); }
+.ap-opcao[aria-checked="true"] { border-color: var(--accent); background: var(--accent-tint); box-shadow: 0 0 0 3px var(--accent-tint); }
+.ap-opcao:disabled { opacity: .5; cursor: not-allowed; }
+.ap-opcao-nome { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 14.5px; font-weight: 600; letter-spacing: -.01em; }
+.ap-opcao-nome .bola {
+  width: 16px; height: 16px; flex: none; border-radius: 50%;
+  border: 1.5px solid var(--label-3); display: grid; place-items: center;
+}
+.ap-opcao[aria-checked="true"] .bola { border-color: var(--accent); background: var(--accent); }
+.ap-opcao[aria-checked="true"] .bola::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
+.ap-opcao small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--label-2); line-height: 1.4; }
+.ap-linha {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+  margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--hairline);
+}
+.ap-linha b { display: block; font-size: 14px; font-weight: 600; }
+.ap-linha span { display: block; font-size: 12.5px; color: var(--label-2); margin-top: 2px; }
+.ap-cab { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ap-x {
+  flex: none; width: 32px; height: 32px; border: 0; border-radius: 10px; cursor: pointer;
+  background: var(--fill-1); color: var(--label-2); font-size: 16px; line-height: 1; font-family: inherit;
+  transition: background 160ms ease, color 160ms ease;
+}
+.ap-x:hover { background: var(--fill-2); color: var(--label); }
+
+/* ---- o tour: um holofote e um cartaozinho ---- */
+.ap-tour-trava { position: fixed; inset: 0; z-index: 310; }
+.ap-tour-furo {
+  position: fixed; z-index: 311; pointer-events: none; border-radius: 14px;
+  /* a sombra gigante E o escurecimento da tela: tudo fora do furo */
+  box-shadow: 0 0 0 2px rgba(110, 123, 255, .95), 0 0 0 6px rgba(110, 123, 255, .22), 0 0 0 9999px rgba(3, 5, 12, .70);
+  transition: top 240ms cubic-bezier(.2, .8, .2, 1), left 240ms cubic-bezier(.2, .8, .2, 1),
+              width 240ms cubic-bezier(.2, .8, .2, 1), height 240ms cubic-bezier(.2, .8, .2, 1), opacity 200ms ease;
+}
+.ap-tour-furo.sem-alvo { box-shadow: 0 0 0 9999px rgba(3, 5, 12, .70); width: 0 !important; height: 0 !important; }
+.ap-tour-cartao {
+  position: fixed; z-index: 312; width: min(360px, calc(100vw - 24px));
+  background: var(--surface-3); color: var(--label);
+  border: 1px solid var(--hairline-strong); border-radius: 16px;
+  box-shadow: var(--shadow-3);
+  padding: 18px 18px 14px;
+  opacity: 0; transform: translateY(6px);
+  transition: opacity 200ms ease, transform 220ms cubic-bezier(.2, .8, .2, 1),
+              top 240ms cubic-bezier(.2, .8, .2, 1), left 240ms cubic-bezier(.2, .8, .2, 1);
+}
+.ap-tour-cartao.on { opacity: 1; transform: none; }
+.ap-tour-passo { font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent-soft); }
+.ap-tour-cartao h3 { margin: 6px 0 0; font-size: 17px; font-weight: 600; letter-spacing: -.018em; }
+.ap-tour-cartao p { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--label-2); }
+.ap-tour-cartao p.ap-tour-extra { font-size: 12.5px; color: var(--label-3); }
+.ap-tour-pe { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.ap-tour-bolinhas { display: flex; gap: 5px; margin-right: auto; }
+.ap-tour-bolinhas i { width: 6px; height: 6px; border-radius: 50%; background: var(--fill-3); transition: background 200ms ease, width 200ms ease; }
+.ap-tour-bolinhas i.on { width: 18px; border-radius: 3px; background: var(--accent); }
+.ap-tour-pular {
+  height: 36px; padding: 0 12px; border: 0; border-radius: 10px; cursor: pointer;
+  background: transparent; color: var(--label-2); font-family: inherit; font-size: 13.5px; font-weight: 500;
+  transition: background 160ms ease, color 160ms ease;
+}
+.ap-tour-pular:hover { background: var(--fill-2); color: var(--label); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ap-fundo, .ap-cartao, .ap-tour-furo, .ap-tour-cartao, .ap-opcao { transition: none; }
+}
+
+/* O cabecalho novo existe no HTML o tempo todo, mas so aparece
+   quando o novo design esta ligado. */
+.nv-topo, .nv-veu { display: none; }
+
+
+/* ============================================================
+   PARTE 2 — AS CORES E MEDIDAS DO NOVO DESIGN
+
+   Os nomes das variaveis sao os mesmos do ui.css. Trocando os
+   valores aqui, o sistema inteiro acompanha.
+
+   Quatro andares de fundo, do mais fundo ao mais alto:
+     --canvas     #070A12   o chao da pagina
+     --nv-base    #0D111D   barra lateral, cabecalho de tabela
+     --surface    #111725   cartao
+     --surface-2  #151C2E   o que fica em cima do cartao
+   E um "poco" (--nv-poco), mais escuro que o cartao, para os
+   campos de digitar: no escuro, o que e editavel afunda.
+   ============================================================ */
+:root[data-design="novo"] {
+  --accent: #6E7BFF;
+  --accent-press: #5A66F0;
+  --accent-tint: rgba(110, 123, 255, .14);
+  --accent-on: #ffffff;
+  --accent-2: #9B7BFF;
+  --accent-soft: #AAB4FF;
+  /* branco em cima deste gradiente da 5,1:1 no ponto mais claro */
+  --accent-grad: linear-gradient(135deg, #4F5FE8 0%, #7350E6 100%);
+
+  --canvas: #070A12;
+  --nv-base: #0D111D;
+  --nv-poco: #0A0E18;
+  --surface: #111725;
+  --surface-2: #151C2E;
+  --surface-3: #1A2338;
+
+  --label: #F1F3F9;
+  --label-2: #ABB4C9;
+  --label-3: #8C96AD;
+
+  --hairline: rgba(255, 255, 255, .07);
+  --hairline-strong: rgba(255, 255, 255, .13);
+  --fill-1: rgba(255, 255, 255, .04);
+  --fill-2: rgba(255, 255, 255, .075);
+  --fill-3: rgba(255, 255, 255, .12);
+
+  --r-card: 16px;
+  --r-ctl: 10px;
+  --r-chip: 8px;
+
+  --shadow-1: 0 1px 0 rgba(255, 255, 255, .03) inset;
+  --shadow-2: 0 10px 28px -14px rgba(0, 0, 0, .70);
+  --shadow-3: 0 28px 70px -18px rgba(0, 0, 0, .80), 0 0 0 1px rgba(255, 255, 255, .04);
+  --glow: 0 0 0 1px rgba(110, 123, 255, .22), 0 10px 30px -12px rgba(110, 123, 255, .40);
+  --glow-forte: 0 0 0 3px rgba(110, 123, 255, .24);
+
+  --vidro: rgba(9, 12, 21, .80);
+
+  --t-rapido: 160ms cubic-bezier(.2, .8, .2, 1);
+  --t-medio: 220ms cubic-bezier(.2, .8, .2, 1);
+
+  color-scheme: dark;
+}
+
+/* O fundo: no lugar das duas manchas borradas do classico (que
+   custam caro para o navegador), um brilho unico e parado no alto.
+   Mesma sensacao de profundidade, uma fracao do trabalho. */
+:where([data-design="novo"]) body {
+  background:
+    radial-gradient(1100px 520px at 78% -8%, rgba(110, 123, 255, .09), transparent 62%),
+    radial-gradient(900px 480px at 8% 108%, rgba(155, 123, 255, .06), transparent 60%),
+    var(--canvas);
+  background-attachment: fixed;
+}
+:root[data-design="novo"] body::before,
+:root[data-design="novo"] body::after { display: none; }
+
+
+/* ============================================================
+   PARTE 3 — A MOLDURA: barra lateral e cabecalho
+   ============================================================ */
+
+/* ---------- barra lateral ---------- */
+:root[data-design="novo"] .sidebar {
+  --sb-fundo: #0B0F1A;
+  --sb-tinta: #F1F3F9;
+  --sb-tinta-2: #ABB4C9;
+  --sb-tinta-3: #8792AA;
+  --sb-realce: rgba(255, 255, 255, .055);
+  --sb-linha: rgba(255, 255, 255, .07);
+  width: 256px; padding: 16px 12px 12px;
+  background: var(--sb-fundo);
+  border-right: 1px solid var(--sb-linha);
+  flex-direction: column; align-items: stretch; gap: 0;
+  position: sticky; top: 0; height: 100vh; height: 100dvh; overflow: visible;
+}
+:root[data-design="novo"] .logo {
+  padding: 6px 10px 16px; margin-bottom: 4px; gap: 11px; font-size: 15.5px;
+  border-bottom: 1px solid var(--sb-linha);
+}
+:root[data-design="novo"] .logo .logo-img { width: 28px; height: 28px; border-radius: 8px; }
+:root[data-design="novo"] .logo .orbit-logo { display: block; height: 15px; }
+
+/* O menu rola por dentro quando nao cabe — o logo e o rodape ficam
+   sempre a vista. */
+:root[data-design="novo"] #abas {
+  display: block; flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
+  margin: 0 -6px; padding: 4px 6px 12px; scrollbar-width: none;
+}
+:root[data-design="novo"] #abas::-webkit-scrollbar { display: none; }
+:root[data-design="novo"] #abas .nav-grupo { display: block; }
+:root[data-design="novo"] #abas .nav-itens { display: grid; }
+:root[data-design="novo"] #abas .nav-itens > div { display: block; overflow: hidden; min-height: 0; }
+
+:root[data-design="novo"] #abas .nav-cab {
+  display: flex; height: 34px; margin: 10px 0 2px; padding: 0 12px; width: 100%;
+  font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--sb-tinta-3);
+  border-radius: 8px; transition: color 160ms ease, background 160ms ease;
+}
+:root[data-design="novo"] #abas .nav-cab:hover { color: var(--sb-tinta); background: var(--sb-realce); }
+:root[data-design="novo"] #abas .nav-grupo.on > .nav-cab { color: var(--sb-tinta); }
+:root[data-design="novo"] #abas .nav-cab .seta { width: 13px; height: 13px; opacity: .7; }
+/* grupo fechado com a pagina ativa dentro: o pontinho passa a ser
+   da cor de destaque e fica do lado direito do nome */
+:root[data-design="novo"] #abas .nav-grupo.tem-ativa:not(.on) > .nav-cab::before {
+  position: static; order: 2; margin: 0 8px 0 auto; width: 6px; height: 6px; background: var(--accent);
+}
+:root[data-design="novo"] #abas .nav-grupo.tem-ativa:not(.on) > .nav-cab .seta { order: 3; }
+
+:root[data-design="novo"] #abas button[data-aba],
+:root[data-design="novo"] .sidebar .fim button {
+  position: relative; width: 100%; height: 38px; padding: 0 12px; gap: 12px; margin-bottom: 2px;
+  border-radius: 10px; font-size: 14px; font-weight: 500; letter-spacing: -.006em;
+  color: var(--sb-tinta-2); white-space: nowrap;
+  transition: background 160ms ease, color 160ms ease;
+}
+:root[data-design="novo"] #abas button[data-aba] span,
+:root[data-design="novo"] .sidebar .fim button span { display: inline; overflow: hidden; text-overflow: ellipsis; }
+:root[data-design="novo"] #abas button[data-aba] .ico,
+:root[data-design="novo"] .sidebar .fim button .ico { width: 18px; height: 18px; opacity: .78; }
+:root[data-design="novo"] #abas button[data-aba]:hover,
+:root[data-design="novo"] .sidebar .fim button:hover { background: var(--sb-realce); color: var(--sb-tinta); }
+/* O ITEM ATIVO: um fundo bem leve, a letra clara e um tracinho de
+   cor na borda. Da para achar de longe sem virar faixa de neon. */
+:root[data-design="novo"] #abas button[data-aba].on {
+  background: rgba(110, 123, 255, .13); color: #fff; font-weight: 600; box-shadow: none;
+}
+:root[data-design="novo"] #abas button[data-aba].on::before {
+  content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px;
+  border-radius: 0 3px 3px 0; background: var(--accent);
+}
+:root[data-design="novo"] #abas button[data-aba].on .ico { opacity: 1; color: var(--accent-soft); }
+
+:root[data-design="novo"] .sidebar .fim {
+  margin: 0; padding: 10px 0 0; border-top: 1px solid var(--sb-linha);
+}
+/* o botao de clarear e do design classico: aqui ele descansa */
+:root[data-design="novo"] .sidebar .fim [data-tema-botao] { display: none; }
+
+/* ---------- o conteudo e o cabecalho ---------- */
+:root[data-design="novo"] .app-shell { display: flex; flex-direction: row; min-height: 100vh; }
+:root[data-design="novo"] .conteudo { padding: 0 32px 56px; }
+
+:root[data-design="novo"] .nv-topo {
+  position: sticky; top: 0; z-index: 45;
+  display: flex; align-items: center; gap: 12px;
+  height: 60px; margin: 0 -32px; padding: 0 32px;
+  background: rgba(7, 10, 18, .82);
+  -webkit-backdrop-filter: saturate(150%) blur(14px); backdrop-filter: saturate(150%) blur(14px);
+  border-bottom: 1px solid var(--hairline);
+}
+.nv-botao-menu {
+  display: none; flex: none; width: 40px; height: 40px; margin-left: -8px;
+  align-items: center; justify-content: center;
+  border: 0; border-radius: 10px; background: transparent; color: var(--label-2); cursor: pointer;
+  transition: background 160ms ease, color 160ms ease;
+}
+.nv-botao-menu:hover { background: var(--fill-2); color: var(--label); }
+.nv-trilha { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13.5px; color: var(--label-3); }
+.nv-trilha span, .nv-trilha b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nv-trilha b { color: var(--label); font-weight: 600; }
+.nv-trilha svg { flex: none; width: 12px; height: 12px; opacity: .7; }
+.nv-espaco { flex: 1; }
+
+.nv-perfil {
+  display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 10px 0 6px;
+  border: 1px solid transparent; border-radius: 12px; background: transparent;
+  color: var(--label); font-family: inherit; cursor: pointer; text-align: left;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+.nv-perfil:hover, .nv-perfil[aria-expanded="true"] { background: var(--fill-1); border-color: var(--hairline); }
+.nv-av {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%;
+  background: var(--accent-grad); color: #fff; font-size: 12px; font-weight: 600; letter-spacing: .02em;
+}
+.nv-quem { display: block; min-width: 0; line-height: 1.2; }
+.nv-quem b { display: block; font-size: 13.5px; font-weight: 600; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-quem small { display: block; font-size: 11.5px; color: var(--label-3); margin-top: 1px; }
+.nv-perfil > svg { flex: none; width: 14px; height: 14px; color: var(--label-3); transition: transform 180ms ease; }
+.nv-perfil[aria-expanded="true"] > svg { transform: rotate(180deg); }
+
+.nv-perfil-caixa { position: relative; }
+.nv-menu-perfil {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 80; width: 264px; padding: 6px;
+  background: var(--surface-3); border: 1px solid var(--hairline-strong); border-radius: 14px;
+  box-shadow: var(--shadow-3);
+  opacity: 0; transform: translateY(-6px) scale(.98); transform-origin: top right; pointer-events: none;
+  transition: opacity 160ms ease, transform 180ms cubic-bezier(.2, .8, .2, 1);
+}
+.nv-menu-perfil.on { opacity: 1; transform: none; pointer-events: auto; }
+.nv-menu-cab { padding: 10px 12px 12px; border-bottom: 1px solid var(--hairline); margin-bottom: 6px; }
+.nv-menu-cab b { display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-menu-cab span { display: block; font-size: 12.5px; color: var(--label-2); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nv-menu-perfil button {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 38px; padding: 0 12px;
+  border: 0; border-radius: 9px; background: transparent; color: var(--label);
+  font-family: inherit; font-size: 14px; font-weight: 500; text-align: left; cursor: pointer;
+  transition: background 140ms ease;
+}
+.nv-menu-perfil button:hover { background: var(--fill-2); }
+.nv-menu-perfil button .ico { width: 17px; height: 17px; color: var(--label-2); }
+.nv-menu-perfil hr { height: 1px; border: 0; margin: 6px 0; background: var(--hairline); }
+.nv-menu-perfil button.sair { color: var(--red-soft); }
+.nv-menu-perfil button.sair .ico { color: var(--red-soft); }
+
+/* ---------- o titulo da pagina ---------- */
+:root[data-design="novo"] .pagina-cab { padding: 26px 0 6px; }
+:root[data-design="novo"] .pagina-cab h1 { font-size: 26px; font-weight: 600; letter-spacing: -.026em; line-height: 1.15; }
+
+/* o cartaozinho de boas-vindas desce para nao tampar o perfil */
+:root[data-design="novo"] .bemvindo { top: 72px; }
+
+/* ---------- telas menores: a barra lateral vira gaveta ---------- */
+@media (max-width: 1023px) {
+  :root[data-design="novo"] .app-shell { display: block; }
+  :root[data-design="novo"] .sidebar {
+    position: fixed; z-index: 90; top: 0; left: 0; bottom: 0; width: min(300px, 86vw);
+    transform: translateX(-104%); transition: transform 220ms cubic-bezier(.2, .8, .2, 1);
+    box-shadow: var(--shadow-3);
+  }
+  :root[data-design="novo"].nv-menu-aberto .sidebar { transform: none; }
+  :root[data-design="novo"] .nv-veu {
+    display: block; position: fixed; inset: 0; z-index: 89; background: rgba(3, 5, 12, .62);
+    opacity: 0; pointer-events: none; transition: opacity 200ms ease;
+  }
+  :root[data-design="novo"].nv-menu-aberto .nv-veu { opacity: 1; pointer-events: auto; }
+  :root[data-design="novo"] .nv-botao-menu { display: inline-flex; }
+  :root[data-design="novo"] .conteudo { padding: 0 20px 48px; }
+  :root[data-design="novo"] .nv-topo { margin: 0 -20px; padding: 0 20px; height: 56px; }
+  :root[data-design="novo"] .pagina-cab { padding-top: 20px; }
+  :root[data-design="novo"] .pagina-cab h1 { font-size: 22px; }
+  :root[data-design="novo"] .bemvindo { top: 66px; }
+}
+@media (max-width: 560px) {
+  :root[data-design="novo"] .conteudo { padding: 0 14px 44px; }
+  :root[data-design="novo"] .nv-topo { margin: 0 -14px; padding: 0 14px; }
+  .nv-quem { display: none; }
+  .nv-perfil { padding: 0 4px; }
+  .nv-perfil > svg { display: none; }
+}
+/* telas bem grandes (TV, monitor largo): mais respiro nas bordas */
+@media (min-width: 1800px) {
+  :root[data-design="novo"] .sidebar { width: 280px; }
+  :root[data-design="novo"] .conteudo { padding: 0 48px 64px; }
+  :root[data-design="novo"] .nv-topo { margin: 0 -48px; padding: 0 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-design="novo"] .sidebar, .nv-menu-perfil, .nv-veu { transition: none; }
+}
+
+
+/* ============================================================
+   PARTE 4 — AS PECAS: cartao, numero, tabela, campo, botao...
+   Uma receita para cada peca, e a mesma receita em toda tela.
+   ============================================================ */
+
+/* ---------- letras ----------
+   A escada e curta de proposito, para dar para saber o que e o
+   que so de bater o olho:
+     26  titulo da pagina          600
+     17  titulo de cartao          600
+     30  numero grande (indicador) 600
+     15  texto                     400
+     12,5 rotulo de campo          600
+     12  observacao                400                           */
+:where([data-design="novo"]) body { letter-spacing: -.006em; }
+:where([data-design="novo"]) a { color: var(--accent-soft); }
+:where([data-design="novo"]) code { background: var(--fill-2); border-radius: 6px; }
+:where([data-design="novo"]) :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- cartoes ---------- */
+:where([data-design="novo"]) .card {
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card);
+  box-shadow: var(--shadow-1); padding: 22px 24px;
+}
+:where([data-design="novo"]) .card::before { display: none; }
+:where([data-design="novo"]) .card h2 { font-size: 17px; font-weight: 600; letter-spacing: -.016em; line-height: 1.3; }
+:where([data-design="novo"]) .card h2 + p.sub,
+:where([data-design="novo"]) .card > p.sub { margin: 4px 0 18px; font-size: 13.5px; color: var(--label-2); }
+:where([data-design="novo"]) hr.sep { margin: 22px 0; }
+
+:where([data-design="novo"]) .item,
+:where([data-design="novo"]) .caixa-msg {
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow-1);
+}
+
+/* ---------- indicadores (os numeros grandes) ---------- */
+:where([data-design="novo"]) .kpis { gap: 16px; }
+:where([data-design="novo"]) .kpi,
+:where([data-design="novo"]) .stat {
+  background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card);
+  box-shadow: var(--shadow-1); padding: 18px 20px;
+}
+:where([data-design="novo"]) .kpis-2 .kpi { background: var(--surface-2); box-shadow: none; }
+:where([data-design="novo"]) .kpi-rot { font-size: 12.5px; font-weight: 500; color: var(--label-2); }
+:where([data-design="novo"]) .kpi-num { font-size: 34px; font-weight: 600; letter-spacing: -.03em; margin-top: 8px; }
+:where([data-design="novo"]) .kpi-extra { font-size: 12.5px; color: var(--label-3); margin-top: 6px; }
+:where([data-design="novo"]) .stat .n { font-size: 28px; font-weight: 600; letter-spacing: -.028em; }
+:where([data-design="novo"]) .stat .l { font-size: 12.5px; color: var(--label-2); }
+:where([data-design="novo"]) .stat-ico { border-radius: 12px; }
+
+:where([data-design="novo"]) .op-kpis { gap: 14px; }
+:where([data-design="novo"]) .op-kpi { border-radius: var(--r-card); padding: 16px 18px 15px; box-shadow: var(--shadow-1); }
+:where([data-design="novo"]) .op-kpi:hover { transform: none; border-color: var(--hairline-strong); }
+:where([data-design="novo"]) .op-kpi .num { font-weight: 600; }
+
+/* ---------- tabelas ----------
+   O cabecalho vira uma faixa propria, um andar abaixo do cartao,
+   com letra pequena em caixa alta. As linhas ganham altura e uma
+   so linha fina entre elas — sem grade. */
+:where([data-design="novo"]) table.tbl,
+:where([data-design="novo"]) .tabela { border-collapse: separate; border-spacing: 0; font-size: 14px; }
+:where([data-design="novo"]) table.tbl th,
+:where([data-design="novo"]) .tabela th {
+  background: var(--nv-base); color: var(--label-3);
+  font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+  padding: 11px 14px; white-space: nowrap; border-bottom: 1px solid var(--hairline);
+}
+:where([data-design="novo"]) table.tbl th:first-child,
+:where([data-design="novo"]) .tabela th:first-child { border-radius: 10px 0 0 10px; }
+:where([data-design="novo"]) table.tbl th:last-child,
+:where([data-design="novo"]) .tabela th:last-child { border-radius: 0 10px 10px 0; }
+:where([data-design="novo"]) table.tbl td,
+:where([data-design="novo"]) .tabela td {
+  padding: 14px; border-top: 0; border-bottom: 1px solid var(--hairline); vertical-align: middle;
+}
+:where([data-design="novo"]) table.tbl tbody tr:last-child td,
+:where([data-design="novo"]) .tabela tbody tr:last-child td { border-bottom: 0; }
+:where([data-design="novo"]) table.tbl tbody tr,
+:where([data-design="novo"]) .tabela tbody tr { transition: background 140ms ease; }
+:where([data-design="novo"]) table.tbl tbody tr:hover > td,
+:where([data-design="novo"]) .tabela tbody tr:hover > td { background: var(--fill-1); }
+
+/* ---------- campos de formulario ---------- */
+:where([data-design="novo"]) .field label { font-size: 12.5px; font-weight: 600; color: var(--label-2); margin-bottom: 7px; }
+:where([data-design="novo"]) .field .hint { font-size: 12.5px; color: var(--label-3); }
+
+:where([data-design="novo"]) input[type=text], :where([data-design="novo"]) input[type=email],
+:where([data-design="novo"]) input[type=tel], :where([data-design="novo"]) input[type=date],
+:where([data-design="novo"]) input[type=number], :where([data-design="novo"]) input[type=password],
+:where([data-design="novo"]) input[type=search], :where([data-design="novo"]) input[type=url],
+:where([data-design="novo"]) input[type=time], :where([data-design="novo"]) input[type=datetime-local],
+:where([data-design="novo"]) input:not([type]), :where([data-design="novo"]) select,
+:where([data-design="novo"]) textarea {
+  height: 42px; padding: 0 13px; font-size: 14.5px;
+  background-color: var(--nv-poco); border: 1px solid var(--hairline-strong); border-radius: var(--r-ctl);
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+:where([data-design="novo"]) textarea { height: auto; padding: 11px 13px; }
+:where([data-design="novo"]) input:hover, :where([data-design="novo"]) select:hover,
+:where([data-design="novo"]) textarea:hover { border-color: rgba(255, 255, 255, .24); }
+:where([data-design="novo"]) input:focus, :where([data-design="novo"]) select:focus,
+:where([data-design="novo"]) textarea:focus { border-color: var(--accent); box-shadow: var(--glow-forte); }
+:where([data-design="novo"]) select {
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%238C96AD' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round' d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 12px center;
+}
+:where([data-design="novo"]) input[type=checkbox] { border-radius: 6px; background: var(--nv-poco); border-color: rgba(255, 255, 255, .22); }
+:where([data-design="novo"]) input[type=checkbox]:checked { background: var(--accent); border-color: var(--accent); }
+
+/* ---------- a busca ---------- */
+:where([data-design="novo"]) .busca {
+  height: 42px; padding: 0 12px 0 13px; gap: 10px;
+  background: var(--nv-poco); border: 1px solid var(--hairline-strong); border-radius: var(--r-ctl);
+}
+:where([data-design="novo"]) .busca:hover { border-color: rgba(255, 255, 255, .24); }
+:where([data-design="novo"]) .busca:focus-within { border-color: var(--accent); box-shadow: var(--glow-forte); }
+:where([data-design="novo"]) .busca-lupa { width: 17px; height: 17px; stroke: var(--label-3); }
+:where([data-design="novo"]) .busca input, :where([data-design="novo"]) .busca input[type=search] {
+  height: 100%; padding: 0; border: 0; background: transparent; box-shadow: none; font-size: 14.5px;
+}
+
+/* ---------- botoes ----------
+   Quatro papeis, e a forca visual acompanha a importancia:
+     .btn         principal  — um por tela, de preferencia
+     .btn-ghost   secundario — contorno discreto
+     .btn-dark    neutro
+     .btn-danger  so para o que apaga ou cancela                */
+:where([data-design="novo"]) .btn {
+  height: 40px; padding: 0 18px; gap: 8px; border-radius: 10px;
+  font-size: 14px; font-weight: 600; letter-spacing: -.006em;
+  background: var(--accent-grad); color: #fff;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .14) inset, 0 8px 18px -10px rgba(91, 108, 245, .75);
+  transition: filter 160ms ease, box-shadow 160ms ease, background 160ms ease, border-color 160ms ease, transform 80ms ease;
+}
+:where([data-design="novo"]) .btn:hover {
+  filter: brightness(1.07);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .16) inset, 0 10px 22px -10px rgba(91, 108, 245, .95);
+}
+:where([data-design="novo"]) .btn:active { transform: translateY(1px); }
+:where([data-design="novo"]) .btn-lg { height: 46px; padding: 0 24px; font-size: 15px; border-radius: 12px; }
+:where([data-design="novo"]) .btn-sm { height: 36px; padding: 0 14px; font-size: 13.5px; border-radius: 9px; }
+:where([data-design="novo"]) .btn-ghost {
+  background: rgba(255, 255, 255, .035); color: var(--label);
+  border: 1px solid var(--hairline-strong); box-shadow: none; font-weight: 500;
+}
+:where([data-design="novo"]) .btn-ghost:hover {
+  background: var(--fill-2); border-color: rgba(255, 255, 255, .22); filter: none; box-shadow: none;
+}
+:where([data-design="novo"]) .btn-dark { background: var(--label); color: #0B0F1A; box-shadow: none; }
+:where([data-design="novo"]) .btn-dark:hover { background: #fff; opacity: 1; filter: none; box-shadow: none; }
+:where([data-design="novo"]) .btn-danger {
+  background: var(--red-tint); color: var(--red-soft); border: 1px solid rgba(251, 113, 133, .30);
+  box-shadow: none; font-weight: 500;
+}
+:where([data-design="novo"]) .btn-danger:hover { background: var(--red); color: #1A0A10; filter: none; box-shadow: none; }
+
+/* ---------- etiquetas e avisos ---------- */
+:where([data-design="novo"]) .tag {
+  height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11.5px; font-weight: 600;
+  background: var(--fill-2); color: var(--label-2);
+}
+:where([data-design="novo"]) .tag-verde   { background: var(--green-tint);  color: var(--green-soft); }
+:where([data-design="novo"]) .tag-vermelho{ background: var(--red-tint);    color: var(--red-soft); }
+:where([data-design="novo"]) .tag-ambar   { background: var(--orange-tint); color: var(--orange-soft); }
+:where([data-design="novo"]) .tag-azul    { background: var(--blue-tint);   color: var(--blue-soft); }
+:where([data-design="novo"]) .tag-roxo    { background: var(--purple-tint); color: var(--purple-soft); }
+
+:where([data-design="novo"]) .alert { padding: 13px 15px; border-radius: 12px; font-size: 14px; border: 1px solid transparent; }
+:where([data-design="novo"]) .alert-erro  { border-color: rgba(251, 113, 133, .22); }
+:where([data-design="novo"]) .alert-ok    { border-color: rgba(52, 211, 153, .22); }
+:where([data-design="novo"]) .alert-info  { border-color: rgba(109, 147, 255, .22); }
+:where([data-design="novo"]) .alert-aviso { border-color: rgba(251, 191, 36, .22); }
+
+/* ---------- abas e seletores em faixa ---------- */
+:where([data-design="novo"]) .segmented,
+:where([data-design="novo"]) .sub-abas {
+  padding: 3px; gap: 2px; border-radius: 11px;
+  background: var(--nv-poco); border: 1px solid var(--hairline);
+}
+:where([data-design="novo"]) .segmented button,
+:where([data-design="novo"]) .sub-abas button {
+  height: 32px; border-radius: 8px; font-size: 13.5px; font-weight: 500; color: var(--label-2);
+  transition: background 160ms ease, color 160ms ease;
+}
+:where([data-design="novo"]) .segmented button.on,
+:where([data-design="novo"]) .sub-abas button.on {
+  background: var(--surface-3); color: var(--label); font-weight: 600;
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 2px 8px -4px rgba(0, 0, 0, .6);
+}
+
+/* ---------- gaveta (a ficha que abre pela direita) ---------- */
+:where([data-design="novo"]) .fundo-modal {
+  background: rgba(3, 5, 12, .62); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+}
+:where([data-design="novo"]) .gaveta {
+  background: var(--nv-base); border-left: 1px solid var(--hairline-strong); box-shadow: var(--shadow-3);
+}
+:where([data-design="novo"]) .gaveta .cab { background: var(--nv-base); -webkit-backdrop-filter: none; backdrop-filter: none; padding: 18px 26px; }
+:where([data-design="novo"]) .gaveta .cab h2 { font-size: 19px; }
+:where([data-design="novo"]) .gaveta .corpo { padding: 20px 26px 48px; }
+:where([data-design="novo"]) .fechar { width: 32px; height: 32px; border-radius: 10px; }
+:where([data-design="novo"]) .kv dt { font-size: 12.5px; font-weight: 500; }
+
+/* ---------- recado que sobe no pe da tela ---------- */
+:where([data-design="novo"]) .toast {
+  background: var(--surface-3); color: var(--label); border: 1px solid var(--hairline-strong);
+  border-radius: 12px; box-shadow: var(--shadow-3); font-weight: 500;
+}
+:where([data-design="novo"]) .toast.erro { background: #3A1420; color: #FFD5DC; border-color: rgba(251, 113, 133, .40); }
+
+:where([data-design="novo"]) .bemvindo { background: var(--surface-3); border-radius: 14px; box-shadow: var(--shadow-3); }
+:where([data-design="novo"]) .progress { height: 6px; }
+:where([data-design="novo"]) .gr-tip { background: var(--surface-3); color: var(--label); border: 1px solid var(--hairline-strong); }
+
+
+/* ============================================================
+   PARTE 5 — ACERTOS POR AREA
+   Aqui so entra o que a receita geral nao resolve sozinha.
+   Nenhuma informacao some: muda o lugar, o peso e o respiro.
+   ============================================================ */
+
+/* ---------- dashboards ----------
+   Os cartoes lado a lado agora comecam na mesma linha e terminam
+   na mesma linha. (No classico o segundo cartao de cada par descia
+   16px por causa de uma margem herdada.) */
+:where([data-design="novo"]) .grid { gap: 16px; }
+:where([data-design="novo"]) .grid > .card,
+:where([data-design="novo"]) .grid > .card + .card { margin-top: 0; }
+:root[data-design="novo"] #painel-dashboard .grid-2 { align-items: stretch !important; }
+:where([data-design="novo"]) .barra-trilho, :where([data-design="novo"]) .disc-bar { height: 6px; background: var(--fill-2); }
+:where([data-design="novo"]) .barra-rot { font-size: 13.5px; }
+
+/* ---------- Financeiro: indicadores ---------- */
+:where([data-design="novo"]) .fd-grade { gap: 14px; }
+:where([data-design="novo"]) .fd-tile { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 16px 18px; box-shadow: var(--shadow-1); }
+:where([data-design="novo"]) .fd-tile .rot { font-size: 11px; letter-spacing: .06em; }
+:where([data-design="novo"]) .fd-tile .num { font-size: 26px; font-weight: 600; letter-spacing: -.026em; }
+:where([data-design="novo"]) .fd2-carta { background: var(--surface); border: 1px solid var(--hairline); border-radius: var(--r-card); box-shadow: var(--shadow-1); }
+:where([data-design="novo"]) .fd2-tit { font-size: 13px; font-weight: 500; color: var(--label-2); margin-bottom: 10px; }
+:where([data-design="novo"]) .fd2-val { font-size: 30px; font-weight: 600; letter-spacing: -.03em; }
+:where([data-design="novo"]) .fd2-barra { height: 6px; margin: 16px 0 6px; }
+:where([data-design="novo"]) button.fd2-carta:hover { transform: none; border-color: var(--hairline-strong); }
+
+/* ---------- Financeiro: a barra de filtros ----------
+   Mes, ano, busca e vencimento passam a ter a mesma cara: um
+   "poco" com contorno, tudo na mesma altura. */
+:where([data-design="novo"]) .fin-comp,
+:where([data-design="novo"]) .fin-venc {
+  height: 38px; background: var(--nv-poco); border: 1px solid var(--hairline-strong); border-radius: var(--r-ctl);
+}
+:where([data-design="novo"]) .fin-filtros .busca { height: 38px; }
+:where([data-design="novo"]) .fin-comp .agora { border-radius: 6px; font-weight: 600; }
+:where([data-design="novo"]) .fin-comp .voltar { border-radius: 6px; }
+/* dentro desses pocos o select nao tem moldura propria */
+:root[data-design="novo"] .fin-comp select,
+:root[data-design="novo"] .fin-venc select {
+  background-color: transparent; border: 0; box-shadow: none; height: 100%;
+  background-position: right 2px center;
+}
+
+/* ---------- Financeiro: a planilha de cobrancas ----------
+   Continua sendo a planilha do time, com a mesma faixa de titulo,
+   as mesmas colunas e as mesmas cores de status. O que sai e a
+   grade vertical e o roxo chapado: fica a linha fina e o status
+   continua colorido, que e o que importa bater o olho. */
+:where([data-design="novo"]) .fin-quadro { border-radius: var(--r-card); border: 1px solid var(--hairline); background: var(--surface); box-shadow: var(--shadow-1); }
+:where([data-design="novo"]) .fin-topo { background: linear-gradient(100deg, #0D111D 0%, #15163A 100%); border-bottom: 1px solid var(--hairline); }
+:where([data-design="novo"]) .fin-marca { background: transparent; border-right: 1px solid var(--hairline); padding: 14px 22px; min-width: 210px; }
+:where([data-design="novo"]) .fin-marca small { color: var(--accent-soft); }
+:where([data-design="novo"]) .fin-titulo { font-size: 16px; font-weight: 600; letter-spacing: .14em; color: #fff; }
+:where([data-design="novo"]) .fin-tab { font-size: 13.5px; }
+:where([data-design="novo"]) .fin-tab th {
+  background: var(--nv-base); color: var(--label-3); font-size: 11px; font-weight: 600; letter-spacing: .06em;
+  padding: 11px 12px; border-right: 0; border-bottom: 1px solid var(--hairline);
+}
+:where([data-design="novo"]) .fin-tab td {
+  background: transparent; padding: 12px; border-right: 0; border-top: 0; border-bottom: 1px solid var(--hairline);
+}
+:where([data-design="novo"]) .fin-tab tr:hover td { background: var(--fill-1); }
+:where([data-design="novo"]) .fin-tab tr:last-child td { border-bottom: 0; }
+:where([data-design="novo"]) .fin-st { border-radius: 7px; padding: 6px 8px; font-size: 12px; }
+:where([data-design="novo"]) .fin-editar { color: var(--accent-soft); border-radius: 7px; font-weight: 500; }
+:where([data-design="novo"]) .fin-chip { border-radius: 10px; }
+:where([data-design="novo"]) .fin-chip button { border-radius: 7px; }
+
+/* ---------- Operacao, Comercial e Agenda: filtros ---------- */
+:where([data-design="novo"]) .op-cab h2 { font-size: 17px; font-weight: 600; letter-spacing: -.016em; }
+:where([data-design="novo"]) .fd2-filtro { border-radius: var(--r-ctl); }
+
+/* ---------- quadro (Triagem) ---------- */
+:where([data-design="novo"]) .board { gap: 12px; }
+:where([data-design="novo"]) .coluna { background: var(--nv-base); border: 1px solid var(--hairline); border-radius: var(--r-card); padding: 10px; }
+:where([data-design="novo"]) .coluna-cab h3 { font-size: 12.5px; font-weight: 600; letter-spacing: .01em; }
+:where([data-design="novo"]) .cartao { background: var(--surface-2); border: 1px solid var(--hairline); border-radius: 12px; box-shadow: none; }
+:where([data-design="novo"]) .cartao:hover { border-color: var(--hairline-strong); box-shadow: var(--shadow-2); }
+
+/* ---------- Colaboradores ---------- */
+:where([data-design="novo"]) .eq-time-n { font-size: 56px; letter-spacing: -.04em; }
+:where([data-design="novo"]) .eq-chip { border-radius: 6px; }
+:where([data-design="novo"]) .eq-av { background: var(--surface-3); }
+
+/* ---------- escolhas em cartao (nivel de acesso, modulos, canais) ---------- */
+:where([data-design="novo"]) .papel-op,
+:where([data-design="novo"]) .canal-op { background: var(--nv-poco); border-width: 1px; border-radius: 12px; }
+:where([data-design="novo"]) .mod-op { background: var(--nv-poco); border-radius: var(--r-ctl); }
+:where([data-design="novo"]) .canal-op:hover:not(:disabled) { transform: none; box-shadow: none; }
+:where([data-design="novo"]) .av-filtro { border-width: 1px; border-radius: 8px; background: var(--nv-poco); }
+:where([data-design="novo"]) .av-pessoas { background: var(--nv-poco); border: 1px solid var(--hairline); }
+:where([data-design="novo"]) .av-pessoa { background: var(--surface-2); }
+:where([data-design="novo"]) .cv-link { background: var(--nv-poco); }
+:where([data-design="novo"]) .qr-box { background: var(--nv-poco); border: 1px solid var(--hairline); }
+:where([data-design="novo"]) .senha-nova { background: var(--nv-poco); border: 1px solid var(--hairline-strong); }
+
+/* ---------- Vagas e listas ---------- */
+:where([data-design="novo"]) .vg-item { padding: 16px 20px; }
+:where([data-design="novo"]) .vg-info h3 { font-size: 15px; }
+
+/* ---------- celular: tabela larga rola dentro do cartao ---------- */
+@media (max-width: 760px) {
+  :where([data-design="novo"]) .card { padding: 18px 16px; }
+  :where([data-design="novo"]) .kpi-num { font-size: 28px; }
+  :where([data-design="novo"]) .fin-titulo { font-size: 13px; letter-spacing: .08em; }
+  :where([data-design="novo"]) .fin-marca { min-width: 0; padding: 12px 14px; }
+}
