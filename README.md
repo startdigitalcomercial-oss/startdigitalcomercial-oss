@@ -187,3 +187,30 @@ node tools/mock-supabase.js &
 SUPABASE_URL=http://127.0.0.1:54321 node dev-server.js &
 node tools/test-fluxo.js
 ```
+
+---
+
+## Novo design (opcional, por pessoa)
+
+O painel tem duas "roupas": o **design clássico** e o **novo design**. É o mesmo
+sistema — as mesmas telas, os mesmos dados e as mesmas contas. O que muda é só o visual.
+
+- **Quem escolhe é cada pessoa.** Na primeira entrada aparece o convite
+  ("Experimentar novo design" / "Continuar como está"). A escolha fica guardada no
+  cadastro dela (`panel_users.design`) e não muda a tela de mais ninguém.
+- **Dá para trocar depois:** botão **Aparência** (na barra lateral, e no menu do
+  perfil no novo design). Lá também fica o **Rever tour**.
+- **O tour** tem 4 passos, dá para pular em qualquer um, e não volta sozinho.
+- **Deu problema no novo?** Aparência → Design clássico. Nenhum dado é perdido,
+  porque nenhum dado é diferente.
+
+Como funciona por dentro, em uma frase: tudo do novo design mora no `public/novo.css`
+e só vale quando o `<html>` tem `data-design="novo"` — quem põe e tira esse atributo
+é o `public/js/design.js`. Não existe tela duplicada nem regra duplicada.
+
+Para o futuro (sem tela ainda): gravar `design_modo` no ajuste `painel` muda a regra
+para todos — `opcional` (padrão), `novo_padrao` (quem nunca escolheu já entra no novo)
+ou `novo_todos` (todo mundo no novo, sem botão de voltar).
+
+Banco: `sql/2026-12-02-novo-design.sql` (três colunas a mais em `panel_users`).
+Testes: `node tools/test-design.js`.
