@@ -13,6 +13,7 @@ const aurea = require('./_lib/aurea');
 const webhook = require('./webhook');
 const perms = require('./_lib/perms');
 const aparencia = require('./_lib/aparencia.js');
+const gamificacao = require('./_lib/gamificacao.js');
 const vagas = require('./_lib/vagas');
 const campos = require('./_lib/campos');
 const porta = require('./_lib/porta');
@@ -570,6 +571,11 @@ module.exports = async function handler(req, res) {
         } catch (e) { /* sem o vínculo a tela segue igual */ }
       }
 
+      // GAMIFICACAO: esta pessoa e Closer ou SDR da equipe comercial?
+      // (usuario → colaborador vinculado → equipe). Serve para o menu
+      // mostrar a Gamificacao a quem e da equipe.
+      const gmMembro = await gamificacao.membroDoUsuario(euUsuario);
+
       return u.ok(res, {
         usuario: {
           nome: session.nome || 'Senha mestra',
@@ -578,13 +584,14 @@ module.exports = async function handler(req, res) {
           papel_nome: perms.NOMES[papel] || papel,
           mestra: !!session.mestra
         },
-        menu: perms.menuDaPessoa(papel, meusModulos),
+        menu: perms.menuComEquipe(perms.menuDaPessoa(papel, meusModulos), papel, euUsuario && euUsuario.modulos, gmMembro),
         // null = sem restrição de módulo (vale só o nível)
         modulos: meusModulos,
         colaborador: euColaborador,
         comercial: {
           gerente: perms.permite(papel, 'cm_participante_salvar'),
-          participante: simParticipante
+          participante: simParticipante,
+          membro: gmMembro
         },
         mostrar_automacao: painelCfg.mostrar_automacao === true,
         // qual design esta pessoa usa (novo ou classico), se ja viu o
