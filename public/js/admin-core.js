@@ -66,6 +66,9 @@ function sair() {
   localStorage.removeItem(LS);
   // apaga a marca das boas-vindas: entrar de novo cumprimenta de novo
   if (typeof bvEsquece === 'function') bvEsquece();
+  // e a copia do design: quem entrar depois neste computador nao
+  // deve herdar a aparencia de quem saiu
+  if (typeof designEsquece === 'function') designEsquece();
   TOKEN = '';
   document.getElementById('app').style.display = 'none';
   // 'grid' e nao 'block': a tela de entrada se centra sozinha com
@@ -136,6 +139,8 @@ document.getElementById('form-login').addEventListener('submit', async function 
     if (!data.ok) throw new Error(data.error);
     TOKEN = data.token;
     localStorage.setItem(LS, TOKEN);
+    // a tela ja nasce com o design que esta pessoa escolheu
+    if (typeof designAoEntrar === 'function') designAoEntrar(data.aparencia);
     document.getElementById('login-erro').innerHTML = '';
     if (data.trocar_senha) {
       alert('Esta é a sua senha inicial. Peça ao Dono do painel para trocá-la assim que puder — ' +

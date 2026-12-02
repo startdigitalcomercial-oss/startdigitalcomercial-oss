@@ -9,6 +9,10 @@ async function iniciar() {
   // quem não tem o módulo Vagas ele nem deve ser pedido.
   const eu = await escondeFinanceiroSeNaoPode();
 
+  // A aparencia desta pessoa (novo design ou classico), o convite e o
+  // tour. Se o arquivo do design nao subiu, o painel segue igual.
+  if (typeof designInicia === 'function') designInicia(eu);
+
   // Quem tem módulos restritos e NÃO tem o Dashboard cai direto na
   // primeira tela que pode ver, em vez de num erro de "sem acesso".
   if (eu && Array.isArray(eu.modulos) && eu.menu.indexOf('dashboard') < 0) {

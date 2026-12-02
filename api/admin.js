@@ -12,6 +12,7 @@ const convites = require('./_lib/convites');
 const aurea = require('./_lib/aurea');
 const webhook = require('./webhook');
 const perms = require('./_lib/perms');
+const aparencia = require('./_lib/aparencia.js');
 const vagas = require('./_lib/vagas');
 const campos = require('./_lib/campos');
 const porta = require('./_lib/porta');
@@ -472,7 +473,10 @@ module.exports = async function handler(req, res) {
           expires_in_hours: SESSION_HOURS,
           usuario: usuarioLimpo(pessoa),
           menu: perms.menuDaPessoa(pessoa.role, pessoa.modulos),
-          trocar_senha: pessoa.must_change === true
+          trocar_senha: pessoa.must_change === true,
+          // ja vai junto para a tela nascer com o design certo, sem
+          // piscar o classico antes de trocar para o novo
+          aparencia: aparencia.de(pessoa, await getSetting('painel', {}))
         });
       }
 
@@ -582,8 +586,29 @@ module.exports = async function handler(req, res) {
           gerente: perms.permite(papel, 'cm_participante_salvar'),
           participante: simParticipante
         },
-        mostrar_automacao: painelCfg.mostrar_automacao === true
+        mostrar_automacao: painelCfg.mostrar_automacao === true,
+        // qual design esta pessoa usa (novo ou classico), se ja viu o
+        // tour e se ainda falta mostrar o convite. E por PESSOA.
+        aparencia: aparencia.de(euUsuario, painelCfg)
       });
+    }
+
+    // ---------------------------------------------------- APARENCIA
+    // A pessoa escolhendo o proprio design, ou avisando que ja viu o
+    // tour. Mexe SO na linha dela mesma: nao recebe id de ninguem, de
+    // proposito — assim nao existe como trocar a tela de outro usuario.
+    if (action === 'aparencia_salvar') {
+      const body = await u.readBody(req);
+      const painelCfg = await getSetting('painel', {});
+      const eu = entrada.usuario || null;
+      const r = aparencia.remendo(body, painelCfg);
+      if (r.erro) return u.fail(res, 400, r.erro);
+      // Senha mestra nao tem linha em panel_users: a escolha fica so
+      // no navegador, e o servidor diz isso com guardado: "navegador".
+      if (!eu) return u.ok(res, { aparencia: aparencia.de(null, painelCfg) });
+      const linha = await db.update('panel_users', r.patch, { id: 'eq.' + eu.id });
+      const nova = Array.isArray(linha) ? linha[0] : linha;
+      return u.ok(res, { aparencia: aparencia.de(nova || Object.assign({}, eu, r.patch), painelCfg) });
     }
 
     // ---------------------------------------------------- QUADRO (KANBAN)
