@@ -56,6 +56,8 @@ const ROTAS = {
   '/startplay': '/play.html',
   '/meta': '/meta.html',
   '/gamificacao': '/gamificacao.html',
+  '/assinar': '/assinar.html',
+  '/verificar': '/verificar.html',
   '/placar': '/meta.html',
   '/termos': '/termos.html',
   '/black-week': '/black-week.html',
@@ -117,6 +119,9 @@ const server = http.createServer(async function (req, res) {
   // (vercel.json); aqui o espelho faz o mesmo, senao a pagina do
   // convite so funcionaria em producao.
   if (/^\/convite\/colaborador\/[A-Za-z0-9_-]+\/?$/.test(pathname)) pathname = '/convite.html';
+  // /assinar/TOKEN e /verificar/CODIGO — as paginas publicas dos contratos
+  if (/^\/assinar\/[A-Za-z0-9_-]+\/?$/.test(pathname)) pathname = '/assinar.html';
+  if (/^\/verificar\/[A-Za-z0-9-]+\/?$/.test(pathname)) pathname = '/verificar.html';
   if (ROTAS[pathname]) pathname = ROTAS[pathname];
   if (pathname === '/') pathname = '/index.html';
 
