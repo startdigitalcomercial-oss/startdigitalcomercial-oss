@@ -17,6 +17,10 @@ async function iniciar() {
   // menu, seja qual for o nivel de acesso. (Quem tranca e o servidor.)
   if (typeof gmAjustaMenu === 'function') gmAjustaMenu(eu);
 
+  // Contratos: o item nasce escondido e so aparece para quem gera,
+  // acompanha ou assina (closer, gestor do Comercial, signatario).
+  if (typeof ctAjustaMenu === 'function') ctAjustaMenu();
+
   // Quem tem módulos restritos e NÃO tem o Dashboard cai direto na
   // primeira tela que pode ver, em vez de num erro de "sem acesso".
   if (eu && Array.isArray(eu.modulos) && eu.menu.indexOf('dashboard') < 0) {

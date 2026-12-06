@@ -170,7 +170,8 @@ const TITULOS = {
   cmatendimento: 'Atendimento', cmsimulacoes: 'Simulações Comerciais',
   cmblackfriday: 'Black Friday — Black Week Start',
   meta: 'Meta em tempo real', metagerente: 'Gerenciador de Meta',
-  gamificacao: 'Gamificação Comercial'
+  gamificacao: 'Gamificação Comercial',
+  contratos: 'Contratos'
 };
 /* ---------------------------------------------- sanfona do menu
    Um grupo aberto por vez. O grupo da página em que você está abre
@@ -246,6 +247,7 @@ document.getElementById('abas').addEventListener('click', function (ev) {
     cmleads: (typeof carregaGmLeads === 'function' ? carregaGmLeads : (typeof carregaCmLeads === 'function' ? carregaCmLeads : null)),
     cmagenda: (typeof carregaGmAgenda === 'function' ? carregaGmAgenda : (typeof carregaCmAgenda === 'function' ? carregaCmAgenda : null)),
     gamificacao: (typeof carregaGamificacao === 'function' ? carregaGamificacao : null),
+    contratos: (typeof carregaContratos === 'function' ? carregaContratos : null),
     cmatendimento: (typeof carregaCmAtendimento === 'function' ? carregaCmAtendimento : null),
     cmsimulacoes: (typeof carregaSimulacoes === 'function' ? carregaSimulacoes : null),
     cmblackfriday: (typeof carregaCmBlackFriday === 'function' ? carregaCmBlackFriday : null),

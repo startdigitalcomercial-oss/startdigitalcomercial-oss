@@ -244,3 +244,41 @@ O caminho é sempre o mesmo: **SDR → Lead → Agenda → Closer → Reunião �
 Banco: `sql/2026-12-03-gamificacao-comercial.sql` (tabelas `gm_time`, `cm_leads`,
 `cm_reunioes` e quatro colunas a mais em `meta_lancamentos`).
 Testes: `node tools/test-gamificacao.js`.
+
+## Contratos e assinatura eletrônica própria
+
+Menu **Comercial → Contratos**. A closer preenche os dados, clica em **Gerar e enviar
+contrato** e o sistema faz o resto — sem Clicksign, Autentique, DocuSign nem nenhum
+outro serviço de fora.
+
+O caminho: **modelo aprovado → dados da closer → texto congelado → assinaturas internas →
+link do cliente → código de 6 dígitos → aceite → concluído → PDF com as evidências**.
+
+- **Modelos e signatários** (só o gestor): cole o texto aprovado do contrato e marque os
+  campos entre chaves (`{{cliente_nome}}`, `{{valor}}`, `{{servico}}`…). O sistema só
+  troca os campos; não mexe em cláusula. Os signatários internos são escolhidos entre os
+  usuários do painel — nenhum nome fica fixo no código.
+- **Configurar assinatura**: cada signatário entra com o próprio login, lê o termo,
+  marca o aceite e confirma a senha — uma única vez. Fica guardado quem autorizou,
+  quando, de onde e qual versão do termo. Dá para revogar; os contratos já assinados
+  não mudam.
+- **Contrato padrão** recebe a assinatura interna na hora. **Contrato personalizado**
+  espera a assinatura manual de cada signatário (dá para mudar essa regra nos ajustes).
+- **Cliente**: recebe o link `/assinar/…` por WhatsApp e e-mail, lê o contrato, pede o
+  código de 6 dígitos (vale 10 minutos, 5 tentativas, serve uma vez só), digita o nome
+  e aceita. O link vence (15 dias por padrão) e é trocado a cada reenvio.
+- **Integridade**: o texto congelado tem um código SHA-256. Se uma letra mudar, o código
+  não bate e o sistema avisa. Mudou algo no contrato? Gere uma **nova versão** — a
+  antiga fica como "Substituído".
+- **PDF final**: montado no servidor, com a página "Registro de Assinaturas e
+  Evidências". Qualquer pessoa confere em `/verificar/CTR-…` (mostra só se é válido,
+  as datas e o código — nunca o contrato).
+- **Sem F5**: a lista e o detalhe se atualizam sozinhos a cada poucos segundos.
+
+Isto é **assinatura eletrônica**, não assinatura digital com certificado ICP-Brasil.
+Peça ao jurídico para confirmar que o modelo tem a cláusula em que as partes aceitam
+esse método.
+
+Banco: `sql/2026-12-06-contratos.sql` (tabelas `ct_modelos`, `ct_signatarios`,
+`ct_autorizacoes`, `ct_contratos`, `ct_assinaturas`, `ct_eventos`). Nenhuma variável de
+ambiente nova. Testes: `node tools/test-contratos.js`.
