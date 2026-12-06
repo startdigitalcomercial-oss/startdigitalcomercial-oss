@@ -126,6 +126,12 @@ const ACOES = {
   gm_disponibilidade: 'livre', gm_agendar: 'livre', gm_reagendar: 'livre',
   gm_reuniao_status: 'livre', gm_venda_salvar: 'livre', gm_venda_excluir: 'livre',
   gm_equipe: 'livre', gm_membro_salvar: 'livre', gm_config: 'livre',
+  // CONTRATOS: quem pode o que e decidido dentro do api/comercial.js
+  // (closer ve os seus, gestor ve todos, signatario interno ve o que assina).
+  ct_eu: 'livre', ct_lista: 'livre', ct_detalhe: 'livre', ct_pdf: 'livre', ct_formulario: 'livre',
+  ct_gerar: 'livre', ct_reenviar: 'livre', ct_cancelar: 'livre', ct_assinar_interno: 'livre',
+  ct_minha_assinatura: 'livre', ct_autorizar: 'livre', ct_revogar: 'livre',
+  ct_admin: 'livre', ct_modelo_salvar: 'livre', ct_signatario_salvar: 'livre', ct_config: 'livre',
   cm_participantes: 'livre', cm_painel: 'livre', cm_dashboard: 'livre',
   cm_lead_salvar: 'livre', cm_lead_campo: 'livre', cm_lead_excluir: 'livre',
   cm_participante_salvar: 'comercial_gerir',
@@ -195,7 +201,7 @@ const MODULOS = [
   { chave: 'operacao', nome: 'Operação', grupo: 'operacao',
     abas: ['opdash', 'opgestores', 'oponboarding', 'opagenda'] },
   { chave: 'comercial', nome: 'Comercial', grupo: 'comercial',
-    abas: ['gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente'] },
+    abas: ['gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos'] },
   { chave: 'academy', nome: 'Start Academy', grupo: 'conteudo',
     abas: ['conteudo', 'quiz', 'mensagens'] },
   { chave: 'financeiro', nome: 'Financeiro', grupo: 'financeiro',
@@ -212,7 +218,7 @@ const MODULO_CHAVES = MODULOS.map(function (m) { return m.chave; });
 const PREFIXOS = [
   ['fin_', 'financeiro'], ['fc_', 'financeiro'], ['fg_', 'financeiro'],
   ['op_', 'operacao'], ['ob_', 'operacao'], ['ag_', 'operacao'],
-  ['cm_', 'comercial'], ['mt_', 'comercial'], ['gm_', 'comercial'],
+  ['cm_', 'comercial'], ['mt_', 'comercial'], ['gm_', 'comercial'], ['ct_', 'comercial'],
   ['sp_', 'colaboradores'], ['pl_', 'colaboradores'],
   ['aurea', 'automacao'], ['prequal', 'automacao'],
   ['vaga', 'vagas'], ['wa_', 'rh'], ['sms_', 'rh'],
@@ -245,6 +251,11 @@ const ACAO_MODULOS = {
 const SEM_MODULO = ['login', 'dica_senha', 'usuarios_eu', 'aparencia_salvar', 'logout_todos',
   'convite_info', 'convite_senha', 'cv_abrir', 'cv_identificar', 'cv_confirmar',
   'mt_tv', 'gm_tv',
+  // CONTRATOS: as portas publicas (o cliente assinando e a pagina de
+  // verificacao) e as do signatario interno, que pode nao ter o modulo
+  // Comercial e mesmo assim precisa autorizar e ver o que assina.
+  'ct_abrir', 'ct_codigo', 'ct_validar', 'ct_assinar', 'ct_pdf_publico', 'ct_verificar',
+  'ct_eu', 'ct_lista', 'ct_detalhe', 'ct_pdf', 'ct_assinar_interno', 'ct_minha_assinatura', 'ct_autorizar', 'ct_revogar',
   // Rotas que nem passam pela porta do painel: paginas do proprio
   // colaborador (beneficio, roleta) e retornos de servicos externos.
   'meu_space', 'sacar', 'webhook', 'play_roleta', 'play_girar', 'google_callback',
@@ -312,7 +323,7 @@ function menuDaPessoa(papel, modulos) {
 // os Leads e a Agenda do Comercial, seja qual for o nivel dele — desde
 // que o modulo Comercial nao tenha sido tirado. (E so o menu: o que
 // cada um VE la dentro e decidido no servidor, pedido por pedido.)
-const ABAS_DA_EQUIPE = ['gamificacao', 'cmleads', 'cmagenda'];
+const ABAS_DA_EQUIPE = ['gamificacao', 'cmleads', 'cmagenda', 'contratos'];
 function menuComEquipe(menu, papel, modulos, membro) {
   if (!membro) return menu;
   const lista = papel === 'dono' ? null : modulosLimpos(modulos);
@@ -372,14 +383,14 @@ function menuDoPapel(papel) {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oponboarding', 'opagenda',
-      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente',
+      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes', 'usuarios'];
   }
   if (papel === 'rh') {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oponboarding', 'opagenda',
-      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente',
+      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes'];
   }
   if (papel === 'avaliador') {

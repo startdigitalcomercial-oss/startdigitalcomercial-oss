@@ -121,6 +121,14 @@
       "destination": "/gamificacao.html"
     },
     {
+      "source": "/assinar/:token",
+      "destination": "/assinar.html"
+    },
+    {
+      "source": "/verificar/:codigo",
+      "destination": "/verificar.html"
+    },
+    {
       "source": "/placar",
       "destination": "/meta.html"
     },
@@ -161,6 +169,23 @@
     {
       "source": "/api/(.*)",
       "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/assinar/(.*)",
+      "headers": [
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow"
+        },
         {
           "key": "Cache-Control",
           "value": "no-store"

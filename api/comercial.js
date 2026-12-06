@@ -30,6 +30,7 @@ const porta = require('./_lib/porta');
 const perms = require('./_lib/perms');
 const meta = require('./_lib/meta');
 const gm = require('./_lib/gamificacao');
+const ct = require('./_lib/contratos');
 
 const FUNCOES = ['sdr', 'closer'];
 const FUNCOES_NOME = { sdr: 'SDR', closer: 'Closer' };
@@ -249,6 +250,16 @@ function conta(leads) {
 /* ============================================================
    as rotas
    ============================================================ */
+// Contratos: o freio das portas públicas (por endereço) e a resposta em PDF.
+const FREIO = {};
+function mandaPdf(res, r) {
+  res.statusCode = 200;
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', 'inline; filename="' + r.nome + '"');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(r.arquivo);
+}
+
 module.exports = async function handler(req, res) {
   u.setBaseFromReq(req);
   const url = new URL(req.url, 'http://x');
@@ -275,6 +286,34 @@ module.exports = async function handler(req, res) {
       return u.ok(res, dados);
     }
 
+    // ---------------------------------------------- CONTRATOS: PORTAS PÚBLICAS
+    // O cliente não tem login. Ele entra com o link secreto que recebeu
+    // (256 bits sorteados; no banco fica só o hash) e, para assinar,
+    // ainda precisa do código enviado ao WhatsApp ou e-mail dele.
+    // A página de verificação só diz se o documento existe e confere.
+    if (['ct_abrir', 'ct_codigo', 'ct_validar', 'ct_assinar', 'ct_pdf_publico', 'ct_verificar'].indexOf(action) >= 0) {
+      // freio simples contra robô: no máximo 40 pedidos por minuto por endereço
+      const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || '?').split(',')[0].trim();
+      const agora = Date.now();
+      const usos = (FREIO[ip] || []).filter(function (t) { return agora - t < 60000; });
+      usos.push(agora); FREIO[ip] = usos;
+      if (usos.length > 40) return u.fail(res, 429, 'Muitos pedidos em pouco tempo. Aguarde um minuto.');
+
+      const dizer = function (r) { return r && r.erro ? u.fail(res, r.status || 400, r.erro) : u.ok(res, r || {}); };
+      if (action === 'ct_verificar') return u.ok(res, await ct.verificar(params.codigo));
+      if (action === 'ct_abrir') return dizer(await ct.abrir(params.t, req));
+      if (action === 'ct_pdf_publico') {
+        const r = await ct.pdfPublico(params.t);
+        if (r.erro) return u.fail(res, r.status || 400, r.erro);
+        return mandaPdf(res, r);
+      }
+      if (req.method !== 'POST') return u.fail(res, 405, 'Metodo nao permitido');
+      const b = await u.readBody(req);
+      if (action === 'ct_codigo') return dizer(await ct.pedirCodigo(b.t, b.canal));
+      if (action === 'ct_validar') return dizer(await ct.validarCodigo(b.t, b.codigo, req));
+      return dizer(await ct.assinarCliente(b.t, b, req));
+    }
+
     // ---------------------------------------------- A TV DA GAMIFICAÇÃO
     // Mesma ideia da TV da Meta: sem login, com um código longo e
     // sorteado, e só LÊ o placar da equipe. Nada de lead, telefone,
@@ -291,6 +330,93 @@ module.exports = async function handler(req, res) {
 
     const aberta = await porta.abrir(req, res, action);
     if (!aberta) return;
+
+    // ---------------------------------------------- CONTRATOS (PAINEL)
+    // closer     = gera e acompanha os contratos DELA
+    // gestor     = vê todos, cuida de modelos e signatários
+    // signatário = pessoa da Start que assina; vê o que assina e
+    //              configura a própria autorização
+    if (action.indexOf('ct_') === 0) {
+      const membro = await gm.membroDoUsuario(aberta.usuario);
+      const gestor = aberta.papel === 'dono' || (perms.permite(aberta.papel, 'cm_participante_salvar') && !membro);
+      let signatario = false;
+      if (aberta.usuario) {
+        try { signatario = !!(await db.selectOne('ct_signatarios', { user_id: 'eq.' + aberta.usuario.id, ativo: 'is.true', select: 'id' })); } catch (e) { }
+      }
+      const closer = !!(membro && membro.funcao === 'closer');
+      const autor = { gestor: gestor, membro: membro, signatario: signatario, sessao: aberta.session, usuario: aberta.usuario,
+        nome: (aberta.session && aberta.session.mestra) ? '' : ((aberta.session && aberta.session.nome) || '') };
+      const dizer = function (r) { return r && r.erro ? u.fail(res, r.status || 400, r.erro) : u.ok(res, r || {}); };
+      const entra = gestor || closer || signatario;
+      const FORA_CT = 'Contratos é da equipe comercial: closers geram, o gestor acompanha.';
+
+      if (action === 'ct_eu') return u.ok(res, { gestor: gestor, closer: closer, signatario: signatario, entra: entra, mestra: !aberta.usuario });
+      if (action === 'ct_minha_assinatura') return u.ok(res, await ct.minhaAssinatura(aberta.usuario));
+      if (action === 'ct_autorizar') return dizer(await ct.autorizar(aberta.usuario, await u.readBody(req), req));
+      if (action === 'ct_revogar') return dizer(await ct.revogar(aberta.usuario));
+      if (!entra) return u.fail(res, 403, FORA_CT);
+
+      if (action === 'ct_lista') return dizer(await ct.lista(params, autor));
+      if (action === 'ct_detalhe') return dizer(await ct.detalhe(params.id, autor));
+      if (action === 'ct_pdf') {
+        const r = await ct.pdfInterno(params.id, autor);
+        if (r.erro) return u.fail(res, r.status || 400, r.erro);
+        return mandaPdf(res, r);
+      }
+      if (action === 'ct_assinar_interno') return dizer(await ct.assinarInterno(await u.readBody(req), autor, req));
+      if (action === 'ct_formulario') {
+        if (!gestor && !closer) return u.fail(res, 403, FORA_CT);
+        // O que o CRM já sabe: as vendas recentes (com o lead de onde vieram).
+        const hoje = meta.hojeSP().slice(0, 7);
+        const quemVende = gestor ? null : membro.id;
+        const vendas = (await gm.vendasDoCloser(quemVende, { mes: hoje })).concat(await gm.vendasDoCloser(quemVende, { mes: meta.mesAnterior(hoje) }));
+        // de qual lead veio cada venda (para já trazer telefone e CNPJ)
+        const vIds = vendas.map(function (v) { return v.id; });
+        const elos = vIds.length ? await db.select('meta_lancamentos', { id: 'in.(' + vIds.join(',') + ')', select: 'id,lead_id' }) : [];
+        const leadDe = {}; elos.forEach(function (e) { leadDe[e.id] = e.lead_id; });
+        vendas.forEach(function (v) { v.lead_id = leadDe[v.id] || null; });
+        const leadIds = vendas.map(function (v) { return v.lead_id; }).filter(Boolean);
+        const leads = leadIds.length ? await db.select('cm_leads', { id: 'in.(' + leadIds.join(',') + ')', select: 'id,nome,telefone,cnpj' }) : [];
+        const porLead = {}; leads.forEach(function (l) { porLead[l.id] = l; });
+        const time = await gm.equipe();
+        return u.ok(res, {
+          modelos: (await ct.modelos(true)).map(function (m) { return { id: m.id, nome: m.nome, padrao: m.padrao }; }),
+          closers: gestor ? time.filter(function (m) { return m.funcao === 'closer'; }).map(function (m) { return { id: m.id, nome: m.nome }; }) : [],
+          vendas: vendas.map(function (v) {
+            const l = porLead[v.lead_id] || {};
+            return { id: v.id, cliente: v.cliente, servico: v.servico, valor_centavos: v.valor_centavos, closer_id: v.closer_id, lead_id: v.lead_id || null,
+              telefone: l.telefone || '', cnpj: l.cnpj || '', created_at: v.created_at };
+          })
+        });
+      }
+      if (action === 'ct_gerar') return dizer(await ct.gerar(await u.readBody(req), autor, req));
+      if (action === 'ct_reenviar') { const b = await u.readBody(req); return dizer(await ct.reenviar(b.id, b.canais, autor)); }
+      if (action === 'ct_cancelar') { const b = await u.readBody(req); return dizer(await ct.cancelar(b.id, autor)); }
+
+      // ---- só o gestor ----
+      if (!gestor) return u.fail(res, 403, 'Só o gestor cuida de modelos, signatários e ajustes dos contratos.');
+      if (action === 'ct_admin') {
+        const [mods, sigs, cfg, users] = await Promise.all([ct.modelos(false), ct.signatarios(false), ct.config(),
+          db.select('panel_users', { active: 'is.true', select: 'id,name,email', order: 'name.asc' })]);
+        const dentro = {}; sigs.forEach(function (x) { dentro[x.user_id] = true; });
+        return u.ok(res, { modelos: mods, signatarios: sigs, config: cfg, campos: ct.CAMPOS,
+          usuarios_livres: users.filter(function (x) { return !dentro[x.id]; }).map(function (x) { return { id: x.id, nome: x.name }; }) });
+      }
+      if (action === 'ct_modelo_salvar') return dizer(await ct.salvaModelo(await u.readBody(req)));
+      if (action === 'ct_signatario_salvar') return dizer(await ct.salvaSignatario(await u.readBody(req)));
+      if (action === 'ct_config') {
+        const b = await u.readBody(req);
+        const patch = {};
+        if (b.auto_personalizado !== undefined) patch.auto_personalizado = b.auto_personalizado === true;
+        if (b.validade_dias !== undefined) {
+          const n = Number(b.validade_dias);
+          if (!(n >= 1 && n <= 90)) return u.fail(res, 400, 'A validade do link vai de 1 a 90 dias.');
+          patch.validade_dias = Math.round(n);
+        }
+        return u.ok(res, { config: await ct.salvaConfig(patch) });
+      }
+      return u.fail(res, 400, 'acao desconhecida: ' + action);
+    }
 
     // ---------------------------------------------- GAMIFICAÇÃO COMERCIAL
     // QUEM É QUEM aqui dentro:
