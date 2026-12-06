@@ -67,7 +67,7 @@ const DB = {
   ].map(function (r, i) { return { id: i + 1, key: r[0], name: r[1], color: r[2], position: r[3], kind: r[4] }; }),
 
   settings: [
-    { key: 'company', value: { name: 'StartDigital', primary_color: '#22c55e', logo_url: '', site: '', support_email: 'startdigitalcomercial@gmail.com' } },
+    { key: 'company', value: { name: 'StartDigital', primary_color: '#22c55e', logo_url: '', site: '', support_email: 'suporte@exemplo.test' } },
     { key: 'aurea', value: { nome: 'Aurea', ativa: true, pausa_primeira: 10000, pausa_entre_mensagens: 4000, auto_ao_receber_formulario: true, horario_comercial: false, hora_inicio: 8, hora_fim: 20, modelo: 'claude-sonnet-4-6', instancia_whatsapp: '', personalidade: 'Você é a Aurea, do time de recrutamento da StartDigital.\n\nCOMO VOCÊ ESCREVE\nComo uma pessoa de verdade no WhatsApp. Frases curtas.\nNUNCA use travessão (— ou –). Use vírgula, ponto ou quebre em duas frases.\nNão diz que é uma IA, um bot ou um assistente virtual.' } },
     { key: 'conhecimento', value: { texto: 'ONDE FICA\nA StartDigital fica em Praia Grande, São Paulo.\n\nHORÁRIO\n08h45 às 18h.\n\nMODELO DE TRABALHO\n100% presencial. Não temos vaga remota nem híbrida, nenhuma.\n\nCONTRATAÇÃO\nPor enquanto todas as vagas são no regime PJ.\n\nBENEFÍCIOS\n🏋️ TotalPass\n📚 Amazon — R$ 100,00 em livros a cada trimestre\n🎧 Spotify Premium\n🛡️ Seguro de vida sem custo\n🦷 Plano odontológico sem custo\n📈 Plano de carreira interno (PDI)\n💰 Bônus por meta anual\n🎖️ Premiações por tempo de empresa\n\nPRAZO DO PROCESSO SELETIVO\nNão existe data definida. O processo segue até ser concluído.' } },
     { key: 'origens', value: { lista: ['Formulário do site', 'Indeed', 'LinkedIn', 'Catho'] } },
@@ -291,6 +291,8 @@ const DB = {
   panel_users: [],
   panel_invites: [],
   // GAMIFICACAO COMERCIAL — a equipe, os leads de verdade e a agenda
+  // CONTRATOS — modelos, signatarios, autorizacoes, contratos, assinaturas e trilha
+  ct_modelos: [], ct_signatarios: [], ct_autorizacoes: [], ct_contratos: [], ct_assinaturas: [], ct_eventos: [],
   gm_time: [],
   cm_leads: [],
   cm_reunioes: [],
@@ -345,6 +347,12 @@ const DEFAULTS = {
   audit_log: function () { return { id: seq('audit_log'), detail: {}, created_at: agora() }; },
   broadcasts: function () { return { id: uuid(), total: 0, sent: 0, failed: 0, detail: {}, created_at: agora() }; },
   collaborators: function () { return { id: uuid(), token: uuid().replace(/-/g, ''), active: true, source: 'formulario', work_mode: null, welcomed_at: null, notes: null, accessibility: null, accessibility_detail: null, accessibility_support: null, created_at: agora(), updated_at: agora() }; },
+  ct_modelos: function () { return { id: uuid(), padrao: true, ativo: true, created_at: agora(), updated_at: agora() }; },
+  ct_signatarios: function () { return { id: uuid(), cargo: null, ordem: 0, ativo: true, created_at: agora() }; },
+  ct_autorizacoes: function () { return { id: uuid(), collaborator_id: null, nome_assinatura: null, ip: null, user_agent: null, criado_em: agora(), revogado_em: null }; },
+  ct_contratos: function () { return { id: uuid(), versao: 1, substitui_id: null, status: 'aguardando', tipo: 'padrao', pdf_hash: null, token_hash: null, expira_em: null, envio: {}, concluido_em: null, created_at: agora(), updated_at: agora() }; },
+  ct_assinaturas: function () { return { id: uuid(), user_id: null, papel: null, ordem: 0, status: 'pendente', metodo: null, autorizacao_id: null, assinado_em: null, ip: null, user_agent: null, hash_documento: null, nome_digitado: null, consentimento_versao: null, consentimento_texto: null, sessao: null, otp_hash: null, otp_expira: null, otp_tentativas: 0, otp_envios: 0, otp_ultimo: null, otp_canal: null, otp_validado_em: null, created_at: agora() }; },
+  ct_eventos: function () { return { id: uuid(), autor: null, ip: null, created_at: agora() }; },
   gm_time: function () { return { id: uuid(), ativo: true, meta_centavos: null, meta_qtd: null, foto: null, foto_v: 0, created_at: agora(), updated_at: agora() }; },
   cm_leads: function () { return { id: uuid(), instagram: null, cnpj: null, observacao: null, sdr_id: null, criado_por: null, excluido_em: null, created_at: agora(), updated_at: agora() }; },
   cm_reunioes: function () { return { id: uuid(), sdr_id: null, duracao_min: 60, status: 'agendada', status_em: null, reagendada: 0, criado_por: null, created_at: agora(), updated_at: agora() }; },
@@ -377,7 +385,7 @@ function seq(t) {
    "Clientes" nasce vazia no espelho local. */
 (function backfillClientes() {
   const chave = function (nome) {
-    return String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    return String(nome || '').normalize('NFD').replace(/[\u005cu0300-\u005cu036f]/g, '')
       .toLowerCase().replace(/\s+/g, ' ').trim();
   };
   const porChave = {};
@@ -717,6 +725,9 @@ const server = http.createServer(function (req, res) {
         panel_invites: function (r) { return 'conv|' + String(r.token_hash || ''); },
         // GAMIFICACAO: uma pessoa aparece uma vez so na equipe
         gm_time: function (r) { return 'gmtime|' + String(r.collaborator_id || ''); },
+        // CONTRATOS: a etiqueta do pedido nao se repete (duplo clique), nem o signatario
+        ct_contratos: function (r) { return 'ctidem|' + String(r.idem || ''); },
+        ct_signatarios: function (r) { return 'ctsig|' + String(r.user_id || ''); },
         // COMERCIAL: um usuario do painel vira UM participante ativo so.
         // Indice parcial igual ao do banco: desativado libera a vaga.
         sim_participantes: function (r) {
