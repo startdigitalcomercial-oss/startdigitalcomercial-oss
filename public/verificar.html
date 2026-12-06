@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Verificar documento — Start</title>
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" href="/favicon-32.png" sizes="32x32">
+<link rel="stylesheet" href="/ui.css">
+<style>
+  .vf { max-width: 560px; margin: 0 auto; padding: 48px 18px; }
+  .vf h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: -.02em; }
+  .vf dl { display: grid; grid-template-columns: 130px 1fr; gap: 10px 12px; margin: 18px 0 0; font-size: 14.5px; }
+  .vf dt { color: var(--label-3); }
+  .vf dd { margin: 0; overflow-wrap: anywhere; }
+  .vf code { font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="vf">
+  <div style="display:flex;align-items:center;gap:10px;font-weight:700;margin-bottom:20px"><img src="/favicon-32.png" alt="" width="26" height="26"> StartDigital</div>
+  <div class="card" id="caixa"><p class="muted">Conferindo…</p></div>
+  <p class="small muted" style="margin-top:16px;text-align:center">Esta página confirma apenas que o documento existe no sistema da Start e se o conteúdo confere com o registro. O contrato em si não é exibido aqui.</p>
+</div>
+<script>
+(function () {
+  var codigo = decodeURIComponent((location.pathname.split('/verificar/')[1] || '').replace(/\/+$/, ''));
+  var caixa = document.getElementById('caixa');
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function data(iso) { return iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—'; }
+  fetch('/api/comercial?action=ct_verificar&codigo=' + encodeURIComponent(codigo), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
+    if (!d.ok || !d.existe) {
+      caixa.innerHTML = '<h1>Documento não encontrado</h1><p class="muted">Não existe documento com o código <b>' + esc(codigo) + '</b> no sistema da Start. Confira se o código foi digitado corretamente.</p>';
+      return;
+    }
+    caixa.innerHTML = '<h1>' + (d.integro ? '✅ Documento válido no sistema Start' : '⚠️ O conteúdo não confere com o registro') + '</h1>' +
+      '<dl><dt>Código</dt><dd><b>' + esc(d.codigo) + '</b> (versão ' + d.versao + ')</dd>' +
+      '<dt>Status</dt><dd><b>' + esc(d.status_nome) + '</b></dd>' +
+      '<dt>Gerado em</dt><dd>' + data(d.gerado_em) + '</dd>' +
+      '<dt>Concluído em</dt><dd>' + data(d.concluido_em) + '</dd>' +
+      '<dt>Assinaturas</dt><dd>' + d.assinaturas + ' de ' + d.total + '</dd>' +
+      '<dt>Hash (SHA-256)</dt><dd><code>' + esc(d.hash) + '</code><br><span class="small muted">' + (d.integro ? 'Corresponde ao conteúdo registrado ✅ — compare com o hash impresso no seu PDF.' : 'NÃO corresponde.') + '</span></dd></dl>';
+  }).catch(function () { caixa.innerHTML = '<p class="muted">Sem conexão. Tente de novo.</p>'; });
+})();
+</script>
+</body>
+</html>

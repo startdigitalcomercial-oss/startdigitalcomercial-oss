@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Contrato com a Start</title>
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" href="/favicon-32.png" sizes="32x32">
+<link rel="stylesheet" href="/ui.css">
+<style>
+  body { min-height: 100vh; }
+  .as { max-width: 820px; margin: 0 auto; padding: 28px 18px 60px; }
+  .as-marca { display: flex; align-items: center; gap: 10px; margin-bottom: 22px; font-weight: 700; letter-spacing: -.01em; }
+  .as h1 { margin: 0 0 6px; font-size: 28px; font-weight: 700; letter-spacing: -.026em; }
+  .as-sub { color: var(--label-2); margin: 0 0 20px; font-size: 14.5px; }
+  .as-doc { background: #fff; color: #16181d; border-radius: 14px; padding: 30px 32px; font-size: 14.5px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere;
+    max-height: 62vh; overflow-y: auto; box-shadow: var(--shadow-2); }
+  .as-partes { display: grid; gap: 8px; margin: 14px 0 0; }
+  .as-parte { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+  .as-parte i { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 12px; flex: none;
+    background: var(--orange-tint); color: var(--orange-soft); }
+  .as-parte.ok i { background: var(--green-tint); color: var(--green-soft); }
+  .as-parte small { color: var(--label-3); }
+  .as-passo { margin-top: 16px; }
+  .as-passo h2 { font-size: 17px; }
+  .as-check { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; line-height: 1.5; cursor: pointer; margin-top: 12px; }
+  .as-check input { margin-top: 2px; }
+  .as-codigo { letter-spacing: .5em; font-size: 22px !important; text-align: center; font-variant-numeric: tabular-nums; max-width: 240px; }
+  .as-ok { text-align: center; padding: 36px 20px; }
+  .as-ok .bola { width: 64px; height: 64px; border-radius: 50%; margin: 0 auto 14px; display: grid; place-items: center; background: var(--green-tint); color: var(--green); font-size: 30px; }
+  .as-pe { margin-top: 26px; text-align: center; font-size: 12.5px; color: var(--label-3); line-height: 1.6; }
+  .as-hash { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; word-break: break-all; color: var(--label-3); }
+  @media (max-width: 560px) { .as-doc { padding: 20px 18px; font-size: 14px; } .as h1 { font-size: 23px; } }
+</style>
+</head>
+<body>
+<div class="as">
+  <div class="as-marca"><img src="/favicon-32.png" alt="" width="26" height="26"> StartDigital</div>
+  <div id="tela"><div class="loading-page">Abrindo o contrato…</div></div>
+  <div class="as-pe">Assinatura eletrônica realizada no sistema da Start Digital.<br>Este link é pessoal: não o encaminhe a outras pessoas.</div>
+</div>
+<script>
+/* A PÁGINA DO CLIENTE. Tudo que vale é decidido no servidor: esta
+   tela só mostra e pergunta. O link (token) nunca vai para outro
+   site (referrer desligado) e nenhuma chave mora aqui. */
+(function () {
+  var token = (location.pathname.split('/assinar/')[1] || '').replace(/\/+$/, '');
+  var tela = document.getElementById('tela');
+  var D = null;
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function $(id) { return document.getElementById(id); }
+  function pede(action, body) {
+    var url = '/api/comercial?action=' + action + (body ? '' : '&t=' + encodeURIComponent(token));
+    return fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ t: token }, body)) } : { cache: 'no-store' })
+      .then(function (r) { return r.json(); });
+  }
+  function aviso(titulo, texto) { tela.innerHTML = '<div class="card as-ok"><h1>' + esc(titulo) + '</h1><p class="as-sub">' + esc(texto) + '</p></div>'; }
+  function erro(msg) { var e = $('as-erro'); if (e) e.innerHTML = msg ? '<div class="alert alert-erro" style="margin:12px 0 0">' + esc(msg) + '</div>' : ''; }
+  function partes() {
+    return '<div class="as-partes">' + D.partes.map(function (p) {
+      return '<div class="as-parte' + (p.ok ? ' ok' : '') + '"><i>' + (p.ok ? '✓' : '…') + '</i><span><b>' + esc(p.nome) + '</b> <small>' + esc(p.papel) + ' — ' + (p.ok ? 'assinado' : 'pendente') + '</small></span></div>';
+    }).join('') + '</div>';
+  }
+
+  function desenha() {
+    if (D.status === 'concluido' || D.assinou) return fim();
+    var canais = [];
+    if (D.canais.whatsapp) canais.push(['whatsapp', 'WhatsApp ' + D.canais.whatsapp]);
+    if (D.canais.email) canais.push(['email', 'E-mail ' + D.canais.email]);
+    tela.innerHTML =
+      '<h1>Contrato com a Start</h1>' +
+      '<p class="as-sub">' + esc(D.codigo) + ' · ' + esc(D.servico) + ' · ' + esc(D.valor) + '. Leia o documento inteiro antes de assinar.</p>' +
+      '<div class="as-doc" id="as-doc" tabindex="0">' + esc(D.corpo) + '</div>' +
+      '<div class="card as-passo"><h2>Quem assina</h2>' + partes() + '</div>' +
+      '<div class="card as-passo"><h2>1. Leitura</h2>' +
+        '<label class="as-check"><input type="checkbox" id="as-li"> <span>Confirmo que li e concordo com o contrato.</span></label></div>' +
+      '<div class="card as-passo"><h2>2. Verificação de identidade</h2>' +
+        (D.verificado ? '<div class="alert alert-ok" style="margin:12px 0 0">Código confirmado. Você já pode assinar.</div>' :
+        '<p class="as-sub" style="margin:6px 0 12px">Vamos enviar um código de 6 dígitos para confirmar que é você.</p>' +
+        '<div class="row row-wrap">' + canais.map(function (c) { return '<button type="button" class="btn btn-ghost btn-sm" data-canal="' + c[0] + '">Enviar por ' + esc(c[1]) + '</button>'; }).join('') + '</div>' +
+        '<div id="as-otp" style="display:none;margin-top:14px"><p class="small" id="as-otp-txt"></p>' +
+          '<div class="row row-wrap"><input type="text" class="as-codigo" id="as-cod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" aria-label="Código de 6 dígitos">' +
+          '<button type="button" class="btn" id="as-validar">Confirmar código</button></div></div>') + '</div>' +
+      '<div class="card as-passo"><h2>3. Assinar contrato</h2>' +
+        '<div class="field" style="margin-top:12px"><label for="as-nome">Seu nome completo</label><input type="text" id="as-nome" autocomplete="name" value="' + esc(D.responsavel) + '"></div>' +
+        '<label class="as-check"><input type="checkbox" id="as-aceite"> <span>' + esc(D.consentimento.texto) + '</span></label>' +
+        '<div class="row" style="margin-top:16px"><button type="button" class="btn btn-lg" id="as-assinar"' + (D.verificado ? '' : ' disabled') + '>Assinar contrato</button></div>' +
+        '<div id="as-erro"></div>' +
+        '<p class="as-hash" style="margin-top:14px">Código de integridade do documento (SHA-256): ' + esc(D.hash) + '</p></div>';
+
+    tela.querySelectorAll('[data-canal]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        b.disabled = true; erro('');
+        pede('ct_codigo', { canal: b.dataset.canal }).then(function (r) {
+          b.disabled = false;
+          if (!r.ok) return erro(r.error);
+          $('as-otp').style.display = 'block';
+          $('as-otp-txt').textContent = 'Enviamos um código de 6 dígitos para ' + (r.canal === 'email' ? 'o e-mail ' : 'o WhatsApp ') + r.destino + '. Ele vale por ' + r.minutos + ' minutos.';
+          $('as-cod').focus();
+        }).catch(function () { b.disabled = false; erro('Sem conexão. Tente de novo.'); });
+      });
+    });
+    if ($('as-validar')) $('as-validar').addEventListener('click', function () {
+      erro('');
+      pede('ct_validar', { codigo: $('as-cod').value }).then(function (r) {
+        if (!r.ok) return erro(r.error);
+        D.verificado = true; var li = $('as-li').checked, nome = $('as-nome').value; desenha(); $('as-li').checked = li; $('as-nome').value = nome;
+      }).catch(function () { erro('Sem conexão. Tente de novo.'); });
+    });
+    $('as-assinar').addEventListener('click', function () {
+      var b = $('as-assinar'); erro('');
+      if (!$('as-li').checked) return erro('Marque, no passo 1, que você leu e concorda com o contrato.');
+      if (!$('as-aceite').checked) return erro('Marque que está de acordo para assinar.');
+      b.disabled = true;                      // um clique só
+      pede('ct_assinar', { nome: $('as-nome').value, li: true, aceite: true, hash: D.hash }).then(function (r) {
+        if (!r.ok) { b.disabled = false; return erro(r.error); }
+        if (r.link) { location.replace(r.link); return; }
+        D.assinou = true; fim();
+      }).catch(function () { b.disabled = false; erro('Sem conexão. Tente de novo.'); });
+    });
+  }
+
+  function fim() {
+    var pronto = D.status === 'concluido';
+    tela.innerHTML = '<div class="card as-ok"><div class="bola">✓</div>' +
+      '<h1>' + (pronto ? 'Contrato concluído' : 'Sua assinatura foi registrada') + '</h1>' +
+      '<p class="as-sub">' + esc(D.codigo) + (pronto ? ' — assinado por todas as partes.' : ' — assim que todas as partes assinarem, você recebe a cópia final.') + '</p>' +
+      partes() +
+      (pronto ? '<div class="row" style="justify-content:center;margin-top:20px"><a class="btn btn-lg" href="/api/comercial?action=ct_pdf_publico&t=' + encodeURIComponent(token) + '" target="_blank" rel="noopener">Baixar PDF do contrato</a></div>' : '') +
+      '<p class="as-hash" style="margin-top:18px">SHA-256: ' + esc(D.hash) + '<br>Verificação pública: ' + esc(D.verificar) + '</p></div>';
+  }
+
+  if (!token) return aviso('Link incompleto', 'Abra o link exatamente como você recebeu.');
+  pede('ct_abrir').then(function (r) {
+    if (!r.ok) return aviso('Não foi possível abrir o contrato', r.error || 'Tente de novo em instantes.');
+    D = r; desenha();
+  }).catch(function () { aviso('Sem conexão', 'Confira a internet e abra o link de novo.'); });
+})();
+</script>
+</body>
+</html>
