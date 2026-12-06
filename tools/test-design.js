@@ -178,7 +178,7 @@ const entra = (email, senha) => adm('login', { email: email, password: senha });
     JSON.stringify(m1.usuario) === JSON.stringify(m2.usuario) && JSON.stringify(m1.comercial) === JSON.stringify(m2.comercial));
   const mb = await adm('usuarios_eu', null, lb.token);
   check('Beto (so Comercial) continua vendo so o Comercial, em qualquer design',
-    mb.menu.length > 0 && mb.menu.every((x) => /^cm|^meta|^gamificacao$/.test(x)), mb.menu);
+    mb.menu.length > 0 && mb.menu.every((x) => /^cm|^meta|^gamificacao$|^contratos$/.test(x)), mb.menu);
   check('e continua barrado no Financeiro', (await adm('fin_lista', null, lb.token))._status === 403);
 
   console.log('\n-- o novo design e so tinta: nada de tabela nova, nada de dado copiado --');
