@@ -30,6 +30,41 @@ function ctEnvio(e) {
   return um('E-mail', e.email) + ' ' + um('WhatsApp', e.whatsapp);
 }
 const ctPainel = function () { return document.getElementById('painel-contratos'); };
+// "30 de nov. de 2026 14:57" — do jeito que aparece nos cartões
+function ctDataCurta(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(',', '');
+}
+const CT_OK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+const CT_ESPERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.6V12l2.8 1.8"/></svg>';
+// O estilo dos cartões mora aqui (um arquivo só para a tela inteira).
+(function ctEstilo() {
+  if (document.getElementById('ct-estilo')) return;
+  const e = document.createElement('style'); e.id = 'ct-estilo';
+  e.textContent =
+    '.ct-titulo{font-size:17px;font-weight:700;letter-spacing:-.01em;margin:4px 0 12px}' +
+    '.ct-grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(212px,1fr));gap:12px}' +
+    '.ct-card{display:flex;flex-direction:column;min-width:0;min-height:176px;padding:12px 0 10px;border-radius:12px;background:var(--surface);border:1px solid var(--hairline);cursor:pointer;text-align:left;transition:border-color .15s,transform .15s,box-shadow .15s}' +
+    '.ct-card:hover{border-color:var(--hairline-strong);transform:translateY(-1px);box-shadow:var(--shadow-1)}' +
+    '.ct-card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}' +
+    '.ct-card>span{display:block;padding:0 13px}' +
+    '.ct-card-nome{font-weight:700;font-size:14.5px;line-height:1.25;color:var(--label);overflow:hidden;display:-webkit-box!important;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}' +
+    '.ct-card-data{font-size:12px;color:var(--label-2);margin-top:3px}' +
+    '.ct-faixa{margin:8px 0 8px;padding:5px 13px!important;font-size:12.5px;font-weight:600;background:var(--fill-2);color:var(--label)}' +
+    '.ct-faixa-concluido{background:var(--blue-tint,rgba(10,132,255,.16));color:var(--blue-soft,var(--label))}' +
+    '.ct-faixa-cancelado,.ct-faixa-expirado{background:var(--red-tint,rgba(255,69,58,.16));color:var(--red-soft,var(--label))}' +
+    '.ct-partes{flex:1}' +
+    '.ct-parte{display:flex;align-items:center;gap:6px;font-size:13px;line-height:1.2;padding:3px 0;color:var(--label);min-width:0}' +
+    '.ct-parte svg{flex:none;width:14px;height:14px;fill:none;stroke:var(--label-3);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}' +
+    '.ct-parte.ok svg{stroke:var(--accent);stroke-width:2.2}' +
+    '.ct-parte span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.ct-card-pe{margin-top:8px;font-size:12px;color:var(--label-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.ct-bonus{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}' +
+    '.ct-bonus label{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border-radius:12px;border:1px solid var(--hairline);background:var(--surface-2);cursor:pointer}' +
+    '.ct-bonus small{display:block;color:var(--label-2);white-space:pre-line;margin-top:2px;font-size:12.5px;line-height:1.4}' +
+    '.ct-cnpj-aviso{font-size:13px;margin-top:6px;min-height:18px;color:var(--label-2)}';
+  document.head.appendChild(e);
+})();
 
 // Signatário interno pode não ter o módulo Comercial: o menu aparece
 // para ele mesmo assim, só com o que é dele. (Quem tranca é o servidor.)
@@ -108,26 +143,32 @@ function ctDesenhaLista() {
       (closers.length > 1 ? '<select id="ct-cl" style="width:auto;height:44px" aria-label="Closer"><option value="">Todas as closers</option>' +
         closers.map(function (n) { return '<option' + (f.closer === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' : '') +
       '<span style="flex:1"></span>' +
-      (CT.eu.gestor ? '<button class="btn btn-ghost" id="ct-ajustes">Modelos e signatários</button>' : '') +
+      (CT.eu.gestor ? '<button class="btn btn-ghost" id="ct-bonus">Bônus</button><button class="btn btn-ghost" id="ct-ajustes">Modelos e signatários</button>' : '') +
       (CT.eu.gestor || CT.eu.closer ? '<button class="btn" id="ct-novo">+ Novo contrato</button>' : '') + '</div>' +
-    '<div class="card" style="padding:8px 8px 4px"><div style="overflow-x:auto"><table class="tbl" style="min-width:820px"><thead><tr><th>Cliente</th><th>Serviço</th><th style="text-align:right">Valor</th><th>Closer</th><th>Status</th><th>Assinaturas</th><th>Data</th><th></th></tr></thead><tbody>' +
-      (linhas.length ? linhas.map(function (c) {
-        return '<tr><td><b>' + esc(c.cliente_nome) + '</b><div class="small muted" style="white-space:nowrap">' + esc(c.codigo) + (c.versao > 1 ? ' · v' + c.versao : '') + (c.tipo === 'personalizado' ? ' · personalizado' : '') + '</div></td>' +
-          '<td>' + esc(c.servico) + '</td><td style="text-align:right;font-variant-numeric:tabular-nums">' + ctDinheiro(c.valor_centavos) + '</td><td>' + esc(c.closer_nome || '—') + '</td>' +
-          '<td>' + ctTag(c.status, c.status_nome) + '</td>' +
-          '<td title="' + esc(c.partes.map(function (p) { return (p.ok ? '✅ ' : '⏳ ') + p.nome; }).join('  ')) + '"><b>' + c.assinadas + '/' + c.total + '</b></td>' +
-          '<td style="white-space:nowrap">' + ctData(c.created_at) + '</td>' +
-          '<td style="text-align:right"><button class="btn btn-sm btn-ghost" data-ct-abre="' + c.id + '">Abrir</button></td></tr>';
-      }).join('') : '<tr><td colspan="8" class="muted" style="padding:26px 14px">' + (d.contratos.length ? 'Nenhum contrato com esses filtros.' : 'Nenhum contrato ainda. Clique em <b>+ Novo contrato</b> para gerar o primeiro.') + '</td></tr>') +
-    '</tbody></table></div></div>';
+    '<h2 class="ct-titulo">Documentos da Start</h2>' +
+    (linhas.length ? '<div class="ct-grade">' + linhas.map(function (c) {
+      const aberto = c.status === 'aguardando' || c.status === 'parcial';
+      const faixa = c.status === 'concluido' ? 'Assinado' : (aberto ? 'Aguardando (' + c.assinadas + ' de ' + c.total + ')' : c.status_nome);
+      return '<div class="ct-card" role="button" tabindex="0" data-ct-abre="' + c.id + '" title="' + esc(c.codigo + (c.closer_nome ? ' · ' + c.closer_nome : '')) + '">' +
+        '<span class="ct-card-nome">' + esc(c.cliente_nome) + (c.versao > 1 ? ' (v' + c.versao + ')' : '') + '</span>' +
+        '<span class="ct-card-data">' + ctDataCurta(c.created_at) + '</span>' +
+        '<span class="ct-faixa ct-faixa-' + c.status + '">' + esc(faixa) + '</span>' +
+        '<span class="ct-partes">' + c.partes.map(function (p) { return '<span class="ct-parte' + (p.ok ? ' ok' : '') + '">' + (p.ok ? CT_OK : CT_ESPERA) + '<span>' + esc(p.nome) + '</span></span>'; }).join('') + '</span>' +
+        '<span class="ct-card-pe">' + esc(c.servico) + ' · ' + ctDinheiro(c.valor_centavos) + '</span></div>';
+    }).join('') + '</div>'
+    : '<div class="card"><p class="muted" style="margin:0">' + (d.contratos.length ? 'Nenhum contrato com esses filtros.' : 'Nenhum contrato ainda. Clique em <b>+ Novo contrato</b> para gerar o primeiro.') + '</p></div>');
   const $ = function (id) { return document.getElementById(id); };
   $('ct-q').addEventListener('input', function () { f.q = $('ct-q').value; ctDesenhaLista(); });
   if (foco) { $('ct-q').focus(); $('ct-q').setSelectionRange(f.q.length, f.q.length); }
   $('ct-st').addEventListener('change', function () { f.status = $('ct-st').value; ctDesenhaLista(); });
   if ($('ct-cl')) $('ct-cl').addEventListener('change', function () { f.closer = $('ct-cl').value; ctDesenhaLista(); });
   if ($('ct-novo')) $('ct-novo').addEventListener('click', function () { ctNovo(null); });
-  if ($('ct-ajustes')) $('ct-ajustes').addEventListener('click', ctAjustes);
-  ctPainel().querySelectorAll('[data-ct-abre]').forEach(function (b) { b.addEventListener('click', function () { ctDetalhe(b.dataset.ctAbre, true); }); });
+  if ($('ct-ajustes')) $('ct-ajustes').addEventListener('click', function () { ctAjustes(); });
+  if ($('ct-bonus')) $('ct-bonus').addEventListener('click', function () { ctAjustes('bonus'); });
+  ctPainel().querySelectorAll('[data-ct-abre]').forEach(function (b) {
+    b.addEventListener('click', function () { ctDetalhe(b.dataset.ctAbre, true); });
+    b.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ctDetalhe(b.dataset.ctAbre, true); } });
+  });
   ctMinhaAssinatura();
 }
 
@@ -184,26 +225,66 @@ async function ctNovo(base) {
       f.modelos.map(function (m) { return '<option value="' + m.id + '">' + esc(m.nome) + (m.padrao ? '' : ' (personalizado)') + '</option>'; }).join('') + '</select></div>' +
       (f.closers.length ? '<div class="field"><label for="cn-closer">Closer responsável</label><select id="cn-closer"><option value="">—</option>' +
         f.closers.map(function (c) { return '<option value="' + c.id + '"' + (base.closer_id === c.id ? ' selected' : '') + '>' + esc(c.nome) + '</option>'; }).join('') + '</select></div>' : '<div></div>') + '</div>' +
+    '<div class="grid grid-2"><div class="field"><label for="cn-doc">CPF ou CNPJ</label><input type="text" id="cn-doc" value="' + esc(base.documento || '') + '" maxlength="20" autocomplete="off" placeholder="Digite o CNPJ e os dados da empresa vêm sozinhos">' +
+      '<div class="ct-cnpj-aviso" id="cn-doc-aviso" role="status"></div></div>' +
+      campo('cn-resp', 'Quem assina pelo cliente <span class="req">*</span>', base.responsavel, 'maxlength="160"') + '</div>' +
     '<div class="grid grid-2">' + campo('cn-cliente', 'Cliente <span class="req">*</span>', base.cliente_nome, 'maxlength="160"') + campo('cn-razao', 'Razão social', base.razao_social, 'maxlength="200"') + '</div>' +
-    '<div class="grid grid-2">' + campo('cn-doc', 'CPF ou CNPJ', base.documento, 'inputmode="numeric"') + campo('cn-resp', 'Quem assina pelo cliente <span class="req">*</span>', base.responsavel, 'maxlength="160"') + '</div>' +
+    campo('cn-end', 'Endereço', base.endereco, 'maxlength="300" placeholder="Rua, número, bairro, cidade/UF, CEP"') +
     '<div class="grid grid-2">' + campo('cn-email', 'E-mail', base.email, 'inputmode="email"') + campo('cn-zap', 'WhatsApp', base.whatsapp, 'inputmode="tel" placeholder="(13) 99999-0000"') + '</div>' +
     '<div class="grid grid-3">' + campo('cn-servico', 'Serviço contratado <span class="req">*</span>', base.servico, 'maxlength="200"') +
       campo('cn-valor', 'Valor <span class="req">*</span>', base.valor_centavos ? (base.valor_centavos / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '', 'inputmode="decimal" placeholder="3.500,00"') +
       '<div class="field"><label for="cn-inicio">Data de início</label><input type="date" id="cn-inicio" value="' + esc(base.data_inicio || '') + '"></div></div>' +
     '<div class="field"><label for="cn-cond">Condições comerciais</label><textarea id="cn-cond" maxlength="2000" style="min-height:70px">' + esc(base.condicoes || '') + '</textarea></div>' +
     '<div class="field"><label for="cn-obs">Observações</label><input type="text" id="cn-obs" maxlength="1000" value="' + esc(base.observacoes || '') + '"></div>' +
+    ((f.bonus || []).length ? '<div class="field"><label>Bônus deste contrato</label><div class="ct-bonus">' +
+      f.bonus.map(function (b) {
+        const marcado = (base.bonus || []).some(function (x) { return x.id === b.id; });
+        return '<label><input type="checkbox" data-cn-bonus="' + b.id + '"' + (marcado ? ' checked' : '') + '><span><b>' + esc(b.nome) + '</b>' + (b.descricao ? '<small>' + esc(b.descricao) + '</small>' : '') + '</span></label>';
+      }).join('') + '</div><div class="small muted" style="margin-top:6px">Os bônus marcados entram no texto do contrato.</div></div>'
+      : (CT.eu.gestor ? '<div class="small muted">Nenhum bônus cadastrado ainda. Cadastre em Contratos → Bônus para oferecer aqui.</div>' : '')) +
     '<div class="row"><button class="btn btn-lg" id="cn-gerar">Gerar e enviar contrato</button><span class="small muted">O cliente recebe o link por WhatsApp e e-mail.</span></div>' +
     '<div id="cn-saida"></div></form></div>';
   const $ = function (id) { return document.getElementById(id); };
   let venda = null;
   $('ct-voltar').addEventListener('click', carregaContratos);
+
+  // CNPJ: com as 14 posições digitadas, busca os dados públicos da empresa.
+  // Só preenche campo vazio (ou que a própria busca tinha preenchido antes):
+  // o que a closer digitou à mão nunca é apagado. CPF não tem busca.
+  const auto = {};
+  let ultimoCnpj = '';
+  const poe = function (id, valor) {
+    const el = $(id); if (!el || !valor) return;
+    if (el.value.trim() && el.value !== auto[id]) return;
+    el.value = valor; auto[id] = valor;
+  };
+  const buscaCnpj = async function () {
+    const limpo = $('cn-doc').value.toUpperCase().replace(/[^0-9A-Z]/g, ''), aviso = $('cn-doc-aviso');
+    if (limpo.length !== 14) { if (limpo.length < 14) { ultimoCnpj = ''; aviso.textContent = limpo.length === 11 ? 'CPF: preencha os dados à mão.' : ''; } return; }
+    if (limpo === ultimoCnpj) return;
+    ultimoCnpj = limpo; aviso.textContent = 'Buscando os dados da empresa…';
+    try {
+      const r = await apiCm('ct_cnpj', { params: { cnpj: limpo } });
+      if (ultimoCnpj !== limpo || !$('cn-doc')) return;
+      $('cn-doc').value = r.cnpj;
+      poe('cn-razao', r.razao_social); poe('cn-cliente', r.fantasia || r.razao_social); poe('cn-end', r.endereco);
+      // contato: o e-mail do cadastro entra só como sugestão; telefone só se for celular
+      // (o fixo da Receita não recebe WhatsApp). É por esses dois que o cliente
+      // recebe o link e o código — por isso o aviso pede para conferir.
+      poe('cn-email', r.email); if (/^\d{2}9\d{8}$/.test(r.telefone)) poe('cn-zap', r.telefone);
+      if (r.socios.length === 1) poe('cn-resp', r.socios[0]);
+      aviso.textContent = (r.ativa ? '✅ ' : '⚠️ ') + r.razao_social + ' — situação: ' + (r.situacao || 'não informada') + (r.ativa ? '.' : '. Atenção: a empresa não está ativa na Receita.') + (r.email || r.telefone ? ' Confira se o e-mail e o telefone são do cliente mesmo (no cadastro da Receita às vezes são do contador).' : ' Confira os dados antes de gerar.');
+    } catch (e) { if (ultimoCnpj === limpo && $('cn-doc-aviso')) $('cn-doc-aviso').textContent = '⚠️ ' + e.message; }
+  };
+  $('cn-doc').addEventListener('input', buscaCnpj);
+  $('cn-doc').addEventListener('blur', buscaCnpj);
   if ($('cn-venda')) $('cn-venda').addEventListener('change', function () {
     venda = f.vendas[Number($('cn-venda').value)] || null;
     if (!venda) return;
     $('cn-cliente').value = venda.cliente; $('cn-servico').value = venda.servico || '';
     $('cn-valor').value = (venda.valor_centavos / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
     if (venda.telefone) $('cn-zap').value = venda.telefone;
-    if (venda.cnpj) $('cn-doc').value = venda.cnpj;
+    if (venda.cnpj) { $('cn-doc').value = venda.cnpj; buscaCnpj(); }
     if ($('cn-closer') && venda.closer_id) $('cn-closer').value = venda.closer_id;
   });
   $('ct-form').addEventListener('submit', async function (ev) {
@@ -213,6 +294,8 @@ async function ctNovo(base) {
       const r = await apiCm('ct_gerar', { body: {
         idem: idem, modelo_id: $('cn-modelo').value, closer_id: $('cn-closer') ? $('cn-closer').value : undefined,
         cliente_nome: $('cn-cliente').value, razao_social: $('cn-razao').value, documento: $('cn-doc').value, responsavel: $('cn-resp').value,
+        endereco: $('cn-end').value,
+        bonus_ids: Array.prototype.map.call(ctPainel().querySelectorAll('[data-cn-bonus]:checked'), function (x) { return x.dataset.cnBonus; }),
         email: $('cn-email').value, whatsapp: $('cn-zap').value, servico: $('cn-servico').value, valor: $('cn-valor').value,
         data_inicio: $('cn-inicio').value, condicoes: $('cn-cond').value, observacoes: $('cn-obs').value,
         venda_id: venda ? venda.id : (base.venda_id || undefined), lead_id: venda ? venda.lead_id : (base.lead_id || undefined), substitui_id: base.substitui_id || undefined } });
@@ -259,7 +342,8 @@ async function ctDetalhe(id, forca) {
         (meu && c.status !== 'concluido' && c.status !== 'cancelado' && c.status !== 'substituido' ? '<button class="btn btn-sm btn-danger" id="ct-cancelar">Cancelar contrato</button>' : '') + '</div>' +
       (c.integro ? '' : '<div class="alert alert-erro" style="margin:12px 0 0"><strong>Atenção:</strong> o texto guardado não confere com o código de integridade registrado.</div>') + '</div>' +
     '<div class="card"><h2>Dados</h2><dl class="kv" style="margin:12px 0 0">' +
-      [['Serviço', c.servico], ['Valor', ctDinheiro(c.valor_centavos)], ['Closer', c.closer_nome || '—'], ['Quem assina', c.responsavel], ['Razão social', c.razao_social || '—'], ['CPF/CNPJ', c.documento || '—'],
+      [['Serviço', c.servico], ['Valor', ctDinheiro(c.valor_centavos)], ['Closer', c.closer_nome || '—'], ['Quem assina', c.responsavel], ['Razão social', c.razao_social || '—'], ['CPF/CNPJ', c.documento || '—'], ['Endereço', c.endereco || '—'],
+        ['Bônus', (c.bonus || []).length ? c.bonus.map(function (b) { return b.nome; }).join(', ') : '—'],
         ['E-mail', c.email || '—'], ['WhatsApp', c.whatsapp || '—'], ['Início', c.data_inicio ? c.data_inicio.slice(8, 10) + '/' + c.data_inicio.slice(5, 7) + '/' + c.data_inicio.slice(0, 4) : '—'],
         ['Modelo', c.modelo_nome], ['Criado', ctData(c.created_at, true) + ' por ' + (c.criado_por_nome || '—')], ['Integridade', 'SHA-256 ' + c.hash_curto + (c.integro ? ' ✅' : ' ⚠️')]]
         .map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + esc(k[1]) + '</dd>'; }).join('') + '</dl></div></div>' +
@@ -304,12 +388,12 @@ async function ctDetalhe(id, forca) {
 }
 
 /* ---------------- AJUSTES (só o gestor) ---------------- */
-async function ctAjustes() {
+async function ctAjustes(foco) {
   CT.vista = 'ajustes';
   ctPainel().innerHTML = '<div class="loading-page">Carregando…</div>';
   let d; try { d = await apiCm('ct_admin'); } catch (e) { toast(e.message, true); return carregaContratos(); }
-  const salva = async function (acao, corpo, recado) { try { await apiCm(acao, { body: corpo }); toast(recado); ctAjustes(); } catch (e) { toast(e.message, true); } };
-  ctPainel().innerHTML = '<div class="row" style="margin:14px 0"><button class="btn btn-sm btn-ghost" id="ct-voltar">← Contratos</button><strong style="font-size:18px">Modelos e signatários</strong></div>' +
+  const salva = async function (acao, corpo, recado, volta) { try { await apiCm(acao, { body: corpo }); toast(recado); ctAjustes(volta); } catch (e) { toast(e.message, true); } };
+  ctPainel().innerHTML = '<div class="row" style="margin:14px 0"><button class="btn btn-sm btn-ghost" id="ct-voltar">← Contratos</button><strong style="font-size:18px">Modelos, bônus e signatários</strong></div>' +
     '<div class="card"><h2>Modelos de contrato</h2><p class="sub">Cole aqui o texto <b>aprovado</b>. O sistema só troca os campos entre chaves — não altera cláusula nenhuma. Campos: ' +
       d.campos.map(function (c) { return '<code>{{' + c + '}}</code>'; }).join(' ') + '</p>' +
       d.modelos.map(function (m) {
@@ -317,6 +401,12 @@ async function ctAjustes() {
           '<span class="tag ' + (m.padrao ? 'tag-verde' : 'tag-roxo') + '">' + (m.padrao ? 'padrão' : 'personalizado') + '</span>' + (m.ativo ? '' : ' <span class="tag">desativado</span>') + '</summary>' + ctFormModelo(m) + '</details>';
       }).join('') +
       '<details style="border-top:1px solid var(--hairline);padding:12px 0"' + (d.modelos.length ? '' : ' open') + '><summary style="cursor:pointer"><b>+ Novo modelo</b></summary>' + ctFormModelo({ id: '', nome: '', corpo: '', padrao: true, ativo: true }) + '</details></div>' +
+    '<div class="card" id="ct-cartao-bonus"><h2>Bônus</h2><p class="sub">O que pode ser oferecido junto com o contrato (ex.: uma campanha). Na hora de gerar, a closer marca quais entram. ' +
+      'Para escolher <b>onde</b> eles aparecem no texto, escreva <code>{{bonus}}</code> no modelo; sem esse campo, entram num bloco ao final do contrato. Mudar um bônus aqui não muda contrato já gerado.</p>' +
+      (d.bonus || []).map(function (b) {
+        return '<details style="border-top:1px solid var(--hairline);padding:12px 0"><summary style="cursor:pointer"><b>' + esc(b.nome) + '</b>' + (b.ativo ? '' : ' <span class="tag">desativado</span>') + '</summary>' + ctFormBonus(b) + '</details>';
+      }).join('') +
+      '<details style="border-top:1px solid var(--hairline);padding:12px 0"' + ((d.bonus || []).length && foco !== 'bonus' ? '' : ' open') + '><summary style="cursor:pointer"><b>+ Novo bônus</b></summary>' + ctFormBonus({ id: '', nome: '', descricao: '', ativo: true }) + '</details></div>' +
     '<div class="card"><h2>Signatários internos</h2><p class="sub">Quem assina pela Start em todo contrato. Cada pessoa autoriza a assinatura automática uma única vez, no próprio login (Contratos → Configurar assinatura).</p>' +
       d.signatarios.map(function (s) {
         return '<div class="row row-wrap" style="border-top:1px solid var(--hairline);padding:11px 0"><div style="flex:1 1 180px"><b>' + esc(s.nome) + '</b><div class="small muted">' + esc(s.cargo || 'sem cargo informado') + '</div></div>' +
@@ -338,10 +428,24 @@ async function ctAjustes() {
         padrao: fm.querySelector('[name=padrao]').checked, ativo: fm.querySelector('[name=ativo]').checked }, 'Modelo salvo. Os contratos já gerados não mudam.');
     });
   });
+  ctPainel().querySelectorAll('form[data-ct-bonus]').forEach(function (fm) {
+    fm.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      salva('ct_bonus_salvar', { id: fm.dataset.ctBonus || undefined, nome: fm.querySelector('[name=nome]').value, descricao: fm.querySelector('[name=descricao]').value,
+        ativo: fm.querySelector('[name=ativo]').checked }, 'Bônus salvo.', 'bonus');
+    });
+  });
+  if (foco === 'bonus' && $('ct-cartao-bonus')) $('ct-cartao-bonus').scrollIntoView({ block: 'start' });
   ctPainel().querySelectorAll('[data-ct-sig]').forEach(function (b) { b.addEventListener('click', function () { salva('ct_signatario_salvar', { id: b.dataset.ctSig, ativo: b.dataset.para === '1' }, 'Salvo.'); }); });
   if ($('ct-form-sig')) $('ct-form-sig').addEventListener('submit', function (ev) { ev.preventDefault(); salva('ct_signatario_salvar', { user_id: $('cs-user').value, cargo: $('cs-cargo').value, ordem: d.signatarios.length + 1 }, 'Signatário incluído. Agora a pessoa precisa autorizar no login dela.'); });
   $('cc-auto').addEventListener('change', function () { salva('ct_config', { auto_personalizado: $('cc-auto').checked }, 'Regra salva.'); });
   $('cc-dias').addEventListener('change', function () { salva('ct_config', { validade_dias: Number($('cc-dias').value) }, 'Validade salva.'); });
+}
+function ctFormBonus(b) {
+  return '<form data-ct-bonus="' + esc(b.id) + '" style="display:grid;gap:12px;margin-top:12px">' +
+    '<div class="field"><label>Nome do bônus</label><input type="text" name="nome" maxlength="120" value="' + esc(b.nome) + '" placeholder="Posicione"></div>' +
+    '<div class="field"><label>O que o cliente recebe</label><textarea name="descricao" maxlength="3000" style="min-height:90px" placeholder="Uma linha para cada item do bônus">' + esc(b.descricao) + '</textarea></div>' +
+    '<div class="row row-wrap"><label class="row" style="gap:8px;cursor:pointer"><input type="checkbox" name="ativo"' + (b.ativo ? ' checked' : '') + '> Ativo (aparece para as closers)</label><span style="flex:1"></span><button class="btn btn-sm">Salvar bônus</button></div></form>';
 }
 function ctFormModelo(m) {
   return '<form data-ct-modelo="' + esc(m.id) + '" style="display:grid;gap:12px;margin-top:12px">' +
