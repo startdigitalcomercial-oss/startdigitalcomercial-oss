@@ -39,7 +39,7 @@ async function banco(tabela, metodo, query, corpo) {
 }
 const ultimoEmail = async () => (await (await fetch('http://127.0.0.1:54322/__ultimo-email')).json());
 const idem = () => crypto.randomUUID();
-const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoes', 'ct_signatarios', 'ct_modelos', 'meta_lancamentos', 'cm_reunioes', 'cm_leads', 'gm_time'];
+const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoes', 'ct_signatarios', 'ct_modelos', 'ct_bonus', 'meta_lancamentos', 'cm_reunioes', 'cm_leads', 'gm_time'];
 
 (async function () {
   console.log('\n=== CONTRATOS E ASSINATURA ELETRÔNICA ===\n');
@@ -212,7 +212,8 @@ const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoe
   check('o hash do contrato continua o mesmo depois de tudo', fim.hash === linha.hash && fim.corpo === linha.corpo);
   const vf = await cm('ct_verificar', null, '', { codigo: g1.codigo });
   check('a verificacao publica confirma: existe, concluido, integro, 4 de 4', vf.existe === true && vf.status === 'concluido' && vf.integro === true && vf.assinaturas === 4 && vf.hash === linha.hash);
-  check('e NAO mostra o contrato, nomes nem valores', !/Exemplo|Pessoa|350000|corpo|responsavel|email/i.test(JSON.stringify(vf)));
+  check('mostra o titulo, a base legal e quem assinou (nome, papel e data) — como no PDF', /^Contrato /.test(vf.titulo) && /Lei 14\.063\/2020/.test(vf.base_legal) && vf.signatarios.length === 4 && vf.signatarios.every((x) => x.ok && x.nome && x.em));
+  check('e NAO mostra o texto do contrato, valor, e-mail, telefone, documento nem IP', !/350000|corpo|"email"|whatsapp|documento|"ip"|user_agent|exemplo\.test|99999/i.test(JSON.stringify(vf)));
   check('codigo que nao existe: "nao encontrado"', (await cm('ct_verificar', null, '', { codigo: 'CTR-2026-ZZZZZZ' })).existe === false);
   await banco('ct_contratos', 'PATCH', 'id=eq.' + g1.id, { corpo: linha.corpo + ' (adulterado)' });
   check('se alguem mexer no texto guardado, a verificacao acusa', (await cm('ct_verificar', null, '', { codigo: g1.codigo })).integro === false && (await cm('ct_detalhe', null, T, { id: g1.id })).contrato.integro === false);
@@ -251,6 +252,61 @@ const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoe
   const f = await cm('ct_formulario', null, BARBARA.token);
   check('o formulario ja traz os modelos ativos e as vendas da closer para preencher sozinho', f.ok && f.modelos.length === 2 && f.vendas.some((v) => v.cliente === 'Cliente da Venda' && v.servico === 'Website' && v.valor_centavos === 200000) && f.closers.length === 0);
 
+  console.log('\n-- bonus --');
+  check('closer nao cadastra bonus (so o gestor)', (await cm('ct_bonus_salvar', { nome: 'Bonus da closer' }, BARBARA.token))._status === 403);
+  check('bonus sem nome e recusado', (await cm('ct_bonus_salvar', { nome: '', descricao: 'x' }, T)).ok === false);
+  const b1 = await cm('ct_bonus_salvar', { nome: 'Posicione', descricao: 'Diagnóstico de posicionamento\nRoteiro de conteúdo para 30 dias' }, T);
+  const b2 = await cm('ct_bonus_salvar', { nome: 'Implementação de follow-up', descricao: 'Pré-qualificação e cadência de mensagens' }, T);
+  const b3 = await cm('ct_bonus_salvar', { nome: 'Bônus antigo', descricao: '' }, T);
+  await cm('ct_bonus_salvar', { id: b3.id, ativo: false }, T);
+  const fb = await cm('ct_formulario', null, BARBARA.token);
+  check('o formulario da closer traz so os bonus ativos', b1.ok && b2.ok && fb.bonus.length === 2 && fb.bonus.every((x) => x.nome !== 'Bônus antigo'));
+  check('o gestor ve todos, inclusive o desativado', (await cm('ct_admin', null, T)).bonus.length === 3);
+  const mSem = (await cm('ct_admin', null, T)).modelos.filter((m) => m.ativo && m.padrao)[0];
+  const mCom = await cm('ct_modelo_salvar', { nome: 'Aceleração com bônus', corpo: 'CONTRATO {{codigo}}\n\nCONTRATANTE: {{razao_social}}, com sede em {{endereco}}, por {{responsavel}}.\n\nSERVIÇO: {{servico}} por {{valor}}.\n\nCLÁUSULA DE BÔNUS\n{{bonus}}\n\nFim.' }, T);
+  check('o modelo aceita os campos novos {{bonus}} e {{endereco}}', mCom.ok === true);
+  const BASE = { cliente_nome: 'Empresa Exemplo', razao_social: 'Empresa Exemplo Ltda', documento: '11.222.333/0001-81', responsavel: 'Pessoa Exemplo', email: 'cliente@exemplo.test', servico: 'Aceleração em vendas', valor: '5.000,00', data_inicio: '2027-01-10', condicoes: 'A vista.' };
+  check('modelo que pede endereco nao gera sem endereco', /endereco/.test((await cm('ct_gerar', Object.assign({ idem: idem(), modelo_id: mCom.id }, BASE), BARBARA.token)).error || ''));
+  const gb = await cm('ct_gerar', Object.assign({ idem: idem(), modelo_id: mCom.id, endereco: 'Avenida Exemplo, 1000, Praia Grande/SP', bonus_ids: [b1.id, b2.id] }, BASE), BARBARA.token);
+  const db1 = await cm('ct_detalhe', null, BARBARA.token, { id: gb.id });
+  check('os bonus escolhidos entram no lugar de {{bonus}}, com nome e descricao', gb.ok && /CLÁUSULA DE BÔNUS\n• Implementação de follow-up\nPré-qualificação/.test(db1.contrato.corpo) && /• Posicione\nDiagnóstico de posicionamento\nRoteiro/.test(db1.contrato.corpo) && !/\{\{/.test(db1.contrato.corpo));
+  check('o contrato guarda a copia dos bonus e o endereco', db1.contrato.bonus.length === 2 && db1.contrato.endereco === 'Avenida Exemplo, 1000, Praia Grande/SP' && /com sede em Avenida Exemplo, 1000/.test(db1.contrato.corpo));
+  check('a trilha registra quais bonus entraram', db1.eventos.some((e) => /bônus: .*Posicione/.test(e.texto)));
+  await cm('ct_bonus_salvar', { id: b1.id, nome: 'Posicione 2.0', descricao: 'Outra coisa' }, T);
+  check('mudar o bonus no catalogo NAO muda contrato ja gerado', /• Posicione\nDiagnóstico/.test((await cm('ct_detalhe', null, BARBARA.token, { id: gb.id })).contrato.corpo));
+  const gs = await cm('ct_gerar', Object.assign({ idem: idem(), modelo_id: mCom.id, endereco: 'Rua Um, 1' }, BASE), BARBARA.token);
+  check('sem bonus marcado, o modelo com {{bonus}} diz que nao ha bonus (nao fica buraco)', (await cm('ct_detalhe', null, BARBARA.token, { id: gs.id })).contrato.corpo.indexOf(ct.SEM_BONUS) > 0);
+  const ga = await cm('ct_gerar', Object.assign({ idem: idem(), modelo_id: mSem.id, bonus_ids: [b2.id] }, BASE), BARBARA.token);
+  check('modelo SEM {{bonus}}: os bonus marcados vao num bloco ao final', /BÔNUS INCLUÍDOS NESTE CONTRATO\n\n• Implementação de follow-up/.test((await cm('ct_detalhe', null, BARBARA.token, { id: ga.id })).contrato.corpo));
+  const gn = await cm('ct_gerar', Object.assign({ idem: idem(), modelo_id: mSem.id }, BASE), BARBARA.token);
+  check('modelo SEM {{bonus}} e sem bonus marcado: o texto fica exatamente como era', !/BÔNUS|bônus/.test((await cm('ct_detalhe', null, BARBARA.token, { id: gn.id })).contrato.corpo));
+  check('bonus desativado ou inventado nao entra', (await cm('ct_gerar', Object.assign({ idem: idem(), modelo_id: mSem.id, bonus_ids: [b3.id] }, BASE), BARBARA.token)).ok === false);
+
+  console.log('\n-- busca do CNPJ --');
+  check('visitante nao consulta CNPJ', (await cm('ct_cnpj', null, FORA.token, { cnpj: '11222333000181' }))._status === 403);
+  check('CNPJ com digito errado e barrado antes de consultar', (await cm('ct_cnpj', null, BARBARA.token, { cnpj: '11.222.333/0001-82' })).ok === false && (await cm('ct_cnpj', null, BARBARA.token, { cnpj: '123' })).ok === false);
+  const q1 = await cm('ct_cnpj', null, BARBARA.token, { cnpj: '11.222.333/0001-81' });
+  check('CNPJ valido traz razao social, endereco montado, e-mail, telefone e o socio', q1.ok && q1.razao_social === 'EMPRESA EXEMPLO LTDA' && q1.fantasia === 'Exemplo Digital' &&
+    q1.endereco === 'Avenida Presidente Kennedy, 1000, Sala 12, Guilhermina, Praia Grande/SP, CEP 11702-200' && q1.email === 'contato@exemplo.test' && q1.telefone === '1333330000' && q1.socios[0] === 'Pessoa Exemplo da Silva' && q1.ativa === true, q1);
+  const q2 = await cm('ct_cnpj', null, BARBARA.token, { cnpj: '11444777000161' });
+  check('se o primeiro servico cai, o reserva responde', q2.ok && q2.razao_social === 'OUTRA EMPRESA EXEMPLO S.A.' && q2.endereco === 'Rua das Flores, 55, Centro, São Paulo/SP, CEP 01001-000' && q2.telefone === '1140000000' && q2.socios.length === 2, q2);
+  check('empresa baixada vem marcada como nao ativa (a tela avisa)', (await cm('ct_cnpj', null, BARBARA.token, { cnpj: '22333444000181' })).ativa === false);
+  check('CNPJ que nao existe: aviso claro, sem travar', (await cm('ct_cnpj', null, BARBARA.token, { cnpj: '55666777000181' }))._status === 404);
+  check('CNPJ novo com letras: o digito e conferido e a mascara sai certa', ct.cnpjValido('12.ABC.345/0001-88') === true && ct.cnpjValido('12.ABC.345/0001-87') === false && ct.docFormatado('12abc345000188') === '12.ABC.345/0001-88');
+  const gl = await cm('ct_gerar', Object.assign({ idem: idem(), modelo_id: mSem.id }, BASE, { documento: '12.ABC.345/0001-88' }), BARBARA.token);
+  check('contrato com CNPJ de letras guarda o documento inteiro', gl.ok && (await cm('ct_detalhe', null, BARBARA.token, { id: gl.id })).contrato.documento === '12.ABC.345/0001-88');
+
+  console.log('\n-- rodape do PDF --');
+  const pNovo = (await cm('ct_pdf', null, BARBARA.token, { id: gb.id })).pdf.toString('latin1');
+  check('PDF de contrato em aberto: rodape com a marca, a lei, o hash e o link — e diz que ainda aguarda', /StartDigital/.test(pNovo) && /Lei 14\.063\/2020 e Regulamento 910\/2014\/EC/.test(pNovo) && pNovo.indexOf('Hash do documento original \\(SHA-256\\): ' + ct.sha256(db1.contrato.corpo)) > 0 && /\/verificar\/CTR-/.test(pNovo) && /Documento aguardando assinaturas/.test(pNovo) && !/Assinado com assinatura/.test(pNovo));
+  check('o logo e desenhado em vetor (degrade + raio), nao e imagem colada', /\/Sh1 sh/.test(pNovo) && /\/ShadingType 2/.test(pNovo) && !/\/Subtype \/Image/.test(pNovo));
+  const velho = (await banco('ct_contratos', 'GET', 'select=*&id=eq.' + g1.id))[0];
+  const assVelho = await banco('ct_assinaturas', 'GET', 'select=*&order=ordem.asc&contrato_id=eq.' + g1.id);
+  check('contrato concluido agora fecha com o rodape novo: "Assinado com assinatura eletronica, conforme Art. 4o, II..."', !!velho.concluido_em && velho.pdf_layout === ct.PDF_LAYOUT && /Assinado com assinatura eletr.nica, conforme Art\. 4., II da Lei 14\.063\/2020/.test(ct.montaPdf(velho, assVelho).toString('latin1')), [velho.status, velho.pdf_layout, (ct.montaPdf(velho, assVelho).toString('latin1').match(/\((Assinado|Documento agu)[^)]{0,80}/) || [])[0]]);
+  check('o PDF final continua batendo com o hash guardado na conclusao', crypto.createHash('sha256').update((await cm('ct_pdf', null, BARBARA.token, { id: g1.id })).pdf).digest('hex') === velho.pdf_hash);
+  const antigo = ct.montaPdf(Object.assign({}, velho, { pdf_layout: 1 }), assVelho).toString('latin1');
+  check('contrato concluido ANTES desta mudanca continua saindo com o desenho antigo (igual ao que o cliente recebeu)', !/Sh1 sh/.test(antigo) && !/Hash do documento original/.test(antigo) && /p.gina 1 de/.test(antigo));
+
   console.log('\n-- arquivos --');
   const raiz = path.join(__dirname, '..');
   const sql = fs.readFileSync(path.join(raiz, 'sql', '2026-12-06-contratos.sql'), 'utf8').replace(/--.*$/gm, '');
@@ -260,6 +316,10 @@ const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoe
   const PUB = ['ct_abrir', 'ct_codigo', 'ct_validar', 'ct_assinar', 'ct_pdf_publico', 'ct_verificar'];
   check('toda acao ct_ esta classificada (' + acoes.length + '), e as publicas estao declaradas de proposito', acoes.length >= 20 && acoes.filter((a) => PUB.indexOf(a) < 0).every((a) => perms.ACOES[a] === 'livre') && PUB.every((a) => perms.SEM_MODULO.indexOf(a) >= 0), acoes.filter((a) => PUB.indexOf(a) < 0 && !perms.ACOES[a]));
   const lib = fs.readFileSync(path.join(raiz, 'api', '_lib', 'contratos.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const sql2 = fs.readFileSync(path.join(raiz, 'sql', '2026-12-07-contratos-bonus.sql'), 'utf8').replace(/--.*$/gm, '');
+  check('a migracao dos bonus cria ct_bonus com RLS e so acrescenta colunas em ct_contratos', /create table if not exists public\.ct_bonus/.test(sql2) && /alter table public\.ct_bonus\s+enable row level security/.test(sql2) && (sql2.match(/alter table public\.ct_contratos add column if not exists/g) || []).length === 3 && !/drop\s|delete\s+from|alter table public\.(?!ct_)/i.test(sql2));
+  const tela = fs.readFileSync(path.join(raiz, 'public', 'assinar.html'), 'utf8');
+  check('a comemoracao da assinatura respeita quem pediu menos animacao e nao carrega nada de fora', /prefers-reduced-motion/.test(tela) && /as-festa/.test(tela) && !/<script[^>]+src=|https?:\/\/(?!www\.w3\.org)/.test(tela));
   check('nenhum provedor externo de assinatura no codigo', !/clicksign|zapsign|docusign|autentique|d4sign|adobe/i.test(lib + fonte));
   check('continua sem funcao nova na Vercel (12 arquivos em api/) e sem dependencia', fs.readdirSync(path.join(raiz, 'api')).filter((x) => /\.js$/.test(x)).length === 12 && !JSON.parse(fs.readFileSync(path.join(raiz, 'package.json'), 'utf8')).dependencies);
   const pag = fs.readFileSync(path.join(raiz, 'public', 'assinar.html'), 'utf8');
