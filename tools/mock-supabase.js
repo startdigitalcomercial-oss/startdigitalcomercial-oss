@@ -292,7 +292,7 @@ const DB = {
   panel_invites: [],
   // GAMIFICACAO COMERCIAL — a equipe, os leads de verdade e a agenda
   // CONTRATOS — modelos, signatarios, autorizacoes, contratos, assinaturas e trilha
-  ct_modelos: [], ct_signatarios: [], ct_autorizacoes: [], ct_contratos: [], ct_assinaturas: [], ct_eventos: [],
+  ct_modelos: [], ct_signatarios: [], ct_autorizacoes: [], ct_contratos: [], ct_assinaturas: [], ct_eventos: [], ct_bonus: [],
   gm_time: [],
   cm_leads: [],
   cm_reunioes: [],
@@ -350,9 +350,10 @@ const DEFAULTS = {
   ct_modelos: function () { return { id: uuid(), padrao: true, ativo: true, created_at: agora(), updated_at: agora() }; },
   ct_signatarios: function () { return { id: uuid(), cargo: null, ordem: 0, ativo: true, created_at: agora() }; },
   ct_autorizacoes: function () { return { id: uuid(), collaborator_id: null, nome_assinatura: null, ip: null, user_agent: null, criado_em: agora(), revogado_em: null }; },
-  ct_contratos: function () { return { id: uuid(), versao: 1, substitui_id: null, status: 'aguardando', tipo: 'padrao', pdf_hash: null, token_hash: null, expira_em: null, envio: {}, concluido_em: null, created_at: agora(), updated_at: agora() }; },
+  ct_contratos: function () { return { id: uuid(), versao: 1, substitui_id: null, status: 'aguardando', tipo: 'padrao', endereco: null, bonus: [], pdf_layout: 1, pdf_hash: null, token_hash: null, expira_em: null, envio: {}, concluido_em: null, created_at: agora(), updated_at: agora() }; },
   ct_assinaturas: function () { return { id: uuid(), user_id: null, papel: null, ordem: 0, status: 'pendente', metodo: null, autorizacao_id: null, assinado_em: null, ip: null, user_agent: null, hash_documento: null, nome_digitado: null, consentimento_versao: null, consentimento_texto: null, sessao: null, otp_hash: null, otp_expira: null, otp_tentativas: 0, otp_envios: 0, otp_ultimo: null, otp_canal: null, otp_validado_em: null, created_at: agora() }; },
   ct_eventos: function () { return { id: uuid(), autor: null, ip: null, created_at: agora() }; },
+  ct_bonus: function () { return { id: uuid(), descricao: '', ativo: true, created_at: agora(), updated_at: agora() }; },
   gm_time: function () { return { id: uuid(), ativo: true, meta_centavos: null, meta_qtd: null, foto: null, foto_v: 0, created_at: agora(), updated_at: agora() }; },
   cm_leads: function () { return { id: uuid(), instagram: null, cnpj: null, observacao: null, sdr_id: null, criado_por: null, excluido_em: null, created_at: agora(), updated_at: agora() }; },
   cm_reunioes: function () { return { id: uuid(), sdr_id: null, duracao_min: 60, status: 'agendada', status_em: null, reagendada: 0, criado_por: null, created_at: agora(), updated_at: agora() }; },
