@@ -381,6 +381,7 @@ module.exports = async function handler(req, res) {
         const time = await gm.equipe();
         return u.ok(res, {
           modelos: (await ct.modelos(true)).map(function (m) { return { id: m.id, nome: m.nome, padrao: m.padrao }; }),
+          bonus: await ct.bonus(true),
           closers: gestor ? time.filter(function (m) { return m.funcao === 'closer'; }).map(function (m) { return { id: m.id, nome: m.nome }; }) : [],
           vendas: vendas.map(function (v) {
             const l = porLead[v.lead_id] || {};
@@ -389,6 +390,11 @@ module.exports = async function handler(req, res) {
           })
         });
       }
+      // Busca os dados da empresa pelo CNPJ (só quem gera contrato usa).
+      if (action === 'ct_cnpj') {
+        if (!gestor && !closer) return u.fail(res, 403, FORA_CT);
+        return dizer(await ct.consultaCnpj(params.cnpj));
+      }
       if (action === 'ct_gerar') return dizer(await ct.gerar(await u.readBody(req), autor, req));
       if (action === 'ct_reenviar') { const b = await u.readBody(req); return dizer(await ct.reenviar(b.id, b.canais, autor)); }
       if (action === 'ct_cancelar') { const b = await u.readBody(req); return dizer(await ct.cancelar(b.id, autor)); }
@@ -396,13 +402,14 @@ module.exports = async function handler(req, res) {
       // ---- só o gestor ----
       if (!gestor) return u.fail(res, 403, 'Só o gestor cuida de modelos, signatários e ajustes dos contratos.');
       if (action === 'ct_admin') {
-        const [mods, sigs, cfg, users] = await Promise.all([ct.modelos(false), ct.signatarios(false), ct.config(),
+        const [mods, sigs, cfg, bns, users] = await Promise.all([ct.modelos(false), ct.signatarios(false), ct.config(), ct.bonus(false),
           db.select('panel_users', { active: 'is.true', select: 'id,name,email', order: 'name.asc' })]);
         const dentro = {}; sigs.forEach(function (x) { dentro[x.user_id] = true; });
-        return u.ok(res, { modelos: mods, signatarios: sigs, config: cfg, campos: ct.CAMPOS,
+        return u.ok(res, { modelos: mods, signatarios: sigs, config: cfg, bonus: bns, campos: ct.CAMPOS,
           usuarios_livres: users.filter(function (x) { return !dentro[x.id]; }).map(function (x) { return { id: x.id, nome: x.name }; }) });
       }
       if (action === 'ct_modelo_salvar') return dizer(await ct.salvaModelo(await u.readBody(req)));
+      if (action === 'ct_bonus_salvar') return dizer(await ct.salvaBonus(await u.readBody(req)));
       if (action === 'ct_signatario_salvar') return dizer(await ct.salvaSignatario(await u.readBody(req)));
       if (action === 'ct_config') {
         const b = await u.readBody(req);
