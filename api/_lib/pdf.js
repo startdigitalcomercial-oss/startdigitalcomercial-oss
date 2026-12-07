@@ -74,7 +74,25 @@ const ESTILOS = {
 };
 
 /* blocos: [{ t: 'h1'|'h2'|'p'|'b'|'pq'|'linha'|'pagina', x: 'texto' }]
-   opts:   { rodape: 'texto que vai no pe de toda pagina' }            */
+   opts:   { rodape: 'texto que vai no pe de toda pagina' }
+           ou { pe: { marca: 'StartDigital', linhas: ['...', '...', '...'] } }
+           — o pe com o logo (o raio da Start, desenhado em vetor: nao
+             e imagem colada) e ate tres linhas pequenas ao lado.        */
+
+// O raio da Start num quadro 512x512 (o mesmo desenho do icone do site).
+const RAIO = [[256, 96], [256, 200], [472, 200], [256, 416], [256, 312], [40, 312]];
+function desenhaMarca(x, y, lado) {
+  const n = function (v) { return (Math.round(v * 100) / 100).toString(); };
+  const r = lado * 0.22, k = r * 0.5523, x1 = x + lado, y1 = y + lado;
+  // quadrado de cantos redondos, pintado com o degrade azul → uva
+  let s = 'q ' + n(x + r) + ' ' + n(y) + ' m ' + n(x1 - r) + ' ' + n(y) + ' l ' + n(x1 - r + k) + ' ' + n(y) + ' ' + n(x1) + ' ' + n(y + r - k) + ' ' + n(x1) + ' ' + n(y + r) + ' c ' +
+    n(x1) + ' ' + n(y1 - r) + ' l ' + n(x1) + ' ' + n(y1 - r + k) + ' ' + n(x1 - r + k) + ' ' + n(y1) + ' ' + n(x1 - r) + ' ' + n(y1) + ' c ' +
+    n(x + r) + ' ' + n(y1) + ' l ' + n(x + r - k) + ' ' + n(y1) + ' ' + n(x) + ' ' + n(y1 - r + k) + ' ' + n(x) + ' ' + n(y1 - r) + ' c ' +
+    n(x) + ' ' + n(y + r) + ' l ' + n(x) + ' ' + n(y + r - k) + ' ' + n(x + r - k) + ' ' + n(y) + ' ' + n(x + r) + ' ' + n(y) + ' c h W n /Sh1 sh Q\n';
+  // o raio branco por cima (no PDF o eixo y cresce para cima)
+  s += '1 g ' + RAIO.map(function (p, i) { return n(x + p[0] / 512 * lado) + ' ' + n(y + lado - p[1] / 512 * lado) + (i ? ' l' : ' m'); }).join(' ') + ' h f\n';
+  return s;
+}
 function gera(blocos, opts) {
   opts = opts || {};
   const util = L - 2 * MARGEM;
@@ -127,12 +145,29 @@ function gera(blocos, opts) {
       partes.push(bytesDe(it.txt));
       partes.push(Buffer.from(') Tj ET\n', 'latin1'));
     });
-    const pe = (opts.rodape ? opts.rodape + '  ·  ' : '') + 'página ' + (i + 1) + ' de ' + total;
-    partes.push(Buffer.from('0.75 G 0.6 w ' + MARGEM + ' ' + (MARGEM + 22) + ' m ' + num(L - MARGEM) + ' ' + (MARGEM + 22) + ' l S\nBT /F1 8 Tf 0.4 g ' + MARGEM + ' ' + (MARGEM + 8) + ' Td (', 'latin1'));
-    partes.push(bytesDe(pe));
-    partes.push(Buffer.from(') Tj ET\n', 'latin1'));
+    let recursos = '/Font << /F1 3 0 R /F2 4 0 R >>';
+    if (opts.pe) {
+      // PE COM A MARCA: linha fina, o logo a esquerda e os dizeres ao lado
+      const base = 34, lado = 24, xTxt = MARGEM + 104;
+      const escreve = function (fonte, tam, cinza, x, y, txt) {
+        partes.push(Buffer.from('BT /' + fonte + ' ' + tam + ' Tf ' + cinza + ' g ' + num(x) + ' ' + num(y) + ' Td (', 'latin1'));
+        partes.push(bytesDe(txt)); partes.push(Buffer.from(') Tj ET\n', 'latin1'));
+      };
+      partes.push(Buffer.from('0.82 G 0.6 w ' + MARGEM + ' ' + (base + 34) + ' m ' + num(L - MARGEM) + ' ' + (base + 34) + ' l S\n' + desenhaMarca(MARGEM, base + 1, lado), 'latin1'));
+      escreve('F2', 9.5, '0.12', MARGEM + lado + 6, base + 9, opts.pe.marca || '');
+      (opts.pe.linhas || []).slice(0, 3).forEach(function (ln, k) { escreve('F1', 6.6, '0.38', xTxt, base + 20 - k * 9.4, ln); });
+      const pg = 'página ' + (i + 1) + ' de ' + total;
+      escreve('F1', 6.6, '0.38', L - MARGEM - largura(pg, 6.6, false), base - 8, pg);
+      recursos += ' /Shading << /Sh1 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [' + MARGEM + ' ' + (base + 1 + lado) + ' ' + (MARGEM + lado) + ' ' + (base + 1) +
+        '] /Function << /FunctionType 2 /Domain [0 1] /C0 [0.122 0.29 0.659] /C1 [0.741 0.443 0.875] /N 1 >> /Extend [true true] >> >>';
+    } else {
+      const pe = (opts.rodape ? opts.rodape + '  ·  ' : '') + 'página ' + (i + 1) + ' de ' + total;
+      partes.push(Buffer.from('0.75 G 0.6 w ' + MARGEM + ' ' + (MARGEM + 22) + ' m ' + num(L - MARGEM) + ' ' + (MARGEM + 22) + ' l S\nBT /F1 8 Tf 0.4 g ' + MARGEM + ' ' + (MARGEM + 8) + ' Td (', 'latin1'));
+      partes.push(bytesDe(pe));
+      partes.push(Buffer.from(') Tj ET\n', 'latin1'));
+    }
     const fluxo = Buffer.concat(partes);
-    objeto(idPagina(i), '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + L + ' ' + A + '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' + (idPagina(i) + 1) + ' 0 R >>');
+    objeto(idPagina(i), '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + L + ' ' + A + '] /Resources << ' + recursos + ' >> /Contents ' + (idPagina(i) + 1) + ' 0 R >>');
     desloc[idPagina(i) + 1] = pos;
     poe((idPagina(i) + 1) + ' 0 obj\n<< /Length ' + fluxo.length + ' >>\nstream\n'); poe(fluxo); poe('\nendstream\nendobj\n');
   });
