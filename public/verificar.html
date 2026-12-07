@@ -4,43 +4,111 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="light">
 <title>Verificar documento — Start</title>
 <link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" href="/favicon-32.png" sizes="32x32">
-<link rel="stylesheet" href="/ui.css">
 <style>
-  .vf { max-width: 560px; margin: 0 auto; padding: 48px 18px; }
-  .vf h1 { margin: 0 0 6px; font-size: 24px; letter-spacing: -.02em; }
-  .vf dl { display: grid; grid-template-columns: 130px 1fr; gap: 10px 12px; margin: 18px 0 0; font-size: 14.5px; }
-  .vf dt { color: var(--label-3); }
-  .vf dd { margin: 0; overflow-wrap: anywhere; }
-  .vf code { font-size: 12px; }
+  /* Página de validação: fundo branco, como um documento. Estilo
+     próprio (não usa o tema escuro do painel). */
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #fff; color: #1d2230; font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+  .vf { max-width: 860px; margin: 0 auto; padding: 26px 20px 56px; }
+  .vf-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; margin-bottom: 26px; border-bottom: 1px solid #e3e6ec; }
+  .vf-marca { display: flex; align-items: center; gap: 9px; font-weight: 700; font-size: 16px; letter-spacing: -.01em; }
+  .vf-topo small { color: #5b6272; font-size: 13px; }
+  h1 { margin: 0; font-size: 22px; line-height: 1.25; letter-spacing: -.01em; text-transform: uppercase; overflow-wrap: anywhere; }
+  .vf-criado { color: #5b6272; margin: 3px 0 12px; font-size: 14.5px; }
+  .vf-faixa { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 7px 12px; border-radius: 4px; background: #e9ebef; color: #1d2230; font-size: 14.5px; text-align: center; }
+  .vf-faixa svg { width: 16px; height: 16px; flex: none; }
+  .vf-faixa.ok { background: #e3ecff; color: #173a8f; }
+  .vf-faixa.ruim { background: #fde8e8; color: #9b1c1c; }
+  .vf-caixas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .vf-caixa { position: relative; border: 1px solid #dfe3ea; border-radius: 8px; padding: 11px 44px 12px 14px; min-width: 0; }
+  .vf-caixa h2 { display: flex; align-items: center; gap: 7px; margin: 0 0 4px; font-size: 15px; font-weight: 700; }
+  .vf-caixa h2 svg { width: 17px; height: 17px; flex: none; fill: none; stroke: #1d2230; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .vf-caixa code { display: block; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .08em; color: #3a4152; overflow-wrap: anywhere; }
+  .vf-copia { position: absolute; top: 8px; right: 8px; width: 30px; height: 30px; display: grid; place-items: center; border: 0; border-radius: 6px; background: transparent; color: #5b6272; cursor: pointer; }
+  .vf-copia:hover { background: #eef0f4; color: #1d2230; }
+  .vf-copia:focus-visible { outline: 2px solid #2f5bd8; outline-offset: 1px; }
+  .vf-copia svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .vf-secao { margin: 26px 0 8px; font-size: 15px; font-weight: 700; }
+  .vf-lista { border: 1px solid #dfe3ea; border-radius: 8px; overflow: hidden; }
+  .vf-linha { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-top: 1px solid #eceef2; font-size: 14.5px; }
+  .vf-linha:first-child { border-top: 0; }
+  .vf-linha svg { width: 17px; height: 17px; flex: none; fill: none; stroke: #7a8192; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .vf-linha.ok svg { stroke: #2f5bd8; stroke-width: 2.3; }
+  .vf-linha b { font-weight: 600; }
+  .vf-linha span { color: #5b6272; }
+  .vf-linha em { margin-left: auto; font-style: normal; color: #5b6272; font-size: 13.5px; text-align: right; white-space: nowrap; }
+  .vf-nota { margin-top: 14px; padding: 11px 14px; border-radius: 8px; background: #f4f6f9; color: #3a4152; font-size: 13.5px; }
+  .vf-nota.ruim { background: #fde8e8; color: #9b1c1c; }
+  .vf-pe { margin-top: 28px; padding-top: 16px; border-top: 1px solid #e3e6ec; color: #5b6272; font-size: 12.5px; line-height: 1.6; }
+  .vf-vazio { text-align: center; padding: 48px 10px; }
+  .vf-vazio p { color: #5b6272; max-width: 460px; margin: 8px auto 0; }
+  @media (max-width: 620px) { .vf-caixas { grid-template-columns: 1fr; } h1 { font-size: 19px; } .vf-linha { flex-wrap: wrap; } .vf-linha em { margin-left: 27px; width: 100%; text-align: left; } .vf-topo small { display: none; } }
 </style>
 </head>
 <body>
 <div class="vf">
-  <div style="display:flex;align-items:center;gap:10px;font-weight:700;margin-bottom:20px"><img src="/favicon-32.png" alt="" width="26" height="26"> StartDigital</div>
-  <div class="card" id="caixa"><p class="muted">Conferindo…</p></div>
-  <p class="small muted" style="margin-top:16px;text-align:center">Esta página confirma apenas que o documento existe no sistema da Start e se o conteúdo confere com o registro. O contrato em si não é exibido aqui.</p>
+  <div class="vf-topo"><div class="vf-marca"><img src="/favicon-32.png" alt="" width="26" height="26"> StartDigital</div><small>Validação de documento</small></div>
+  <div id="caixa"><p style="color:#5b6272">Conferindo…</p></div>
 </div>
 <script>
+/* PÁGINA PÚBLICA DE VALIDAÇÃO. Mostra o que também está no PDF: nome
+   do documento, quando foi criado, quem assinou e o hash. NÃO mostra
+   o texto do contrato, valor, e-mail, telefone, documento nem IP. */
 (function () {
   var codigo = decodeURIComponent((location.pathname.split('/verificar/')[1] || '').replace(/\/+$/, ''));
   var caixa = document.getElementById('caixa');
-  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
-  function data(iso) { return iso ? new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' }) : '—'; }
+  function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function extenso(iso) {
+    if (!iso) return '';
+    var d = new Date(iso), o = { timeZone: 'America/Sao_Paulo' };
+    return d.toLocaleDateString('pt-BR', Object.assign({ day: 'numeric', month: 'long', year: 'numeric' }, o)) + ' às ' + d.toLocaleTimeString('pt-BR', Object.assign({ hour: '2-digit', minute: '2-digit' }, o));
+  }
+  var COPIA = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></svg>';
+  var CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+  var RELOGIO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.6V12l2.8 1.8"/></svg>';
+  function caixinha(titulo, icone, valor, rotulo) {
+    return '<div class="vf-caixa"><h2>' + icone + titulo + '</h2><code>' + esc(valor) + '</code>' +
+      '<button type="button" class="vf-copia" data-copia="' + esc(valor) + '" aria-label="Copiar ' + rotulo + '" title="Copiar">' + COPIA + '</button></div>';
+  }
   fetch('/api/comercial?action=ct_verificar&codigo=' + encodeURIComponent(codigo), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (d) {
     if (!d.ok || !d.existe) {
-      caixa.innerHTML = '<h1>Documento não encontrado</h1><p class="muted">Não existe documento com o código <b>' + esc(codigo) + '</b> no sistema da Start. Confira se o código foi digitado corretamente.</p>';
+      caixa.innerHTML = '<div class="vf-vazio"><h1>Documento não encontrado</h1><p>Não existe documento com o código <b>' + esc(codigo) + '</b> no sistema da Start. Confira se o código foi digitado corretamente.</p></div>';
       return;
     }
-    caixa.innerHTML = '<h1>' + (d.integro ? '✅ Documento válido no sistema Start' : '⚠️ O conteúdo não confere com o registro') + '</h1>' +
-      '<dl><dt>Código</dt><dd><b>' + esc(d.codigo) + '</b> (versão ' + d.versao + ')</dd>' +
-      '<dt>Status</dt><dd><b>' + esc(d.status_nome) + '</b></dd>' +
-      '<dt>Gerado em</dt><dd>' + data(d.gerado_em) + '</dd>' +
-      '<dt>Concluído em</dt><dd>' + data(d.concluido_em) + '</dd>' +
-      '<dt>Assinaturas</dt><dd>' + d.assinaturas + ' de ' + d.total + '</dd>' +
-      '<dt>Hash (SHA-256)</dt><dd><code>' + esc(d.hash) + '</code><br><span class="small muted">' + (d.integro ? 'Corresponde ao conteúdo registrado ✅ — compare com o hash impresso no seu PDF.' : 'NÃO corresponde.') + '</span></dd></dl>';
-  }).catch(function () { caixa.innerHTML = '<p class="muted">Sem conexão. Tente de novo.</p>'; });
+    var todos = d.total > 0 && d.assinaturas === d.total, parado = d.status === 'cancelado' || d.status === 'substituido' || d.status === 'expirado';
+    var faixa = parado ? esc(d.status_nome) + ' — ' + d.assinaturas + ' de ' + d.total + ' assinaturas' : 'Assinado por <b>' + d.assinaturas + '</b> de <b>' + d.total + '</b> signatários';
+    caixa.innerHTML =
+      '<h1>' + esc(d.titulo) + (d.versao > 1 ? ' (versão ' + d.versao + ')' : '') + '</h1>' +
+      '<p class="vf-criado">Criado em ' + extenso(d.gerado_em) + (d.concluido_em ? ' · Concluído em ' + extenso(d.concluido_em) : '') + '</p>' +
+      '<div class="vf-faixa' + (parado ? ' ruim' : (todos ? ' ok' : '')) + '">' +
+        (todos && !parado ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+          : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" fill="currentColor"/><path d="M12 7v6.4" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="16.8" r="1.25" fill="#fff"/></svg>') +
+        '<span>' + faixa + '</span></div>' +
+      '<div class="vf-caixas">' +
+        caixinha('Hash SHA256', '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="15.5" r="3.6"/><path d="m10.6 12.9 8.6-8.6M15.4 8.1l2.6 2.6M18 5.5l2 2"/></svg>', d.hash, 'o hash') +
+        caixinha('Identificador', '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.6h7.2l4.2 4.2v12.6H7z"/><path d="M14 3.6v4.4h4.4"/><rect x="9.6" y="13.2" width="5.6" height="4.2" rx=".8"/><path d="M10.8 13.2v-1.3a1.6 1.6 0 0 1 3.2 0v1.3"/></svg>', d.codigo, 'o identificador') +
+      '</div>' +
+      '<div class="vf-nota' + (d.integro ? '' : ' ruim') + '">' + (d.integro
+        ? '<b>Documento íntegro.</b> O conteúdo guardado no sistema da Start confere com o hash acima. Compare com o hash impresso no rodapé do seu PDF: se forem iguais, é o mesmo documento.'
+        : '<b>Atenção:</b> o conteúdo guardado NÃO confere com o hash registrado.') + '</div>' +
+      '<div class="vf-secao">Signatários</div><div class="vf-lista">' +
+        d.signatarios.map(function (a) {
+          return '<div class="vf-linha' + (a.ok ? ' ok' : '') + '">' + (a.ok ? CHECK : RELOGIO) + '<div><b>' + esc(a.nome) + '</b>' + (a.papel ? ' <span>· ' + esc(a.papel) + '</span>' : '') + '</div>' +
+            '<em>' + (a.ok ? 'Assinou em ' + extenso(a.em) : 'Aguardando assinatura') + '</em></div>';
+        }).join('') + '</div>' +
+      '<div class="vf-pe">Assinatura eletrônica realizada no sistema da Start Digital, conforme ' + esc(d.base_legal) + '.<br>' +
+        'Esta página não exibe o conteúdo do contrato — apenas confirma que ele existe, quem assinou e que não foi alterado.</div>';
+    caixa.querySelectorAll('[data-copia]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var fim = function () { b.title = 'Copiado!'; b.style.color = '#1f7a45'; setTimeout(function () { b.title = 'Copiar'; b.style.color = ''; }, 1600); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(b.dataset.copia).then(fim, function () {});
+        else { var t = document.createElement('textarea'); t.value = b.dataset.copia; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); fim(); } catch (e) {} t.remove(); }
+      });
+    });
+  }).catch(function () { caixa.innerHTML = '<p style="color:#5b6272">Sem conexão. Tente de novo.</p>'; });
 })();
 </script>
 </body>
