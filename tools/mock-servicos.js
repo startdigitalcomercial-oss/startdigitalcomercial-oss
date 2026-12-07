@@ -163,6 +163,33 @@ const server = http.createServer(async function (req, res) {
   }
   if (url.pathname === '/__presencas') return json(global.__waPresenca || []);
 
+  // ---------------- consulta de CNPJ (dois servicos publicos) ----------------
+  // 11222333000181 → o primeiro servico responde
+  // 11444777000161 → o primeiro cai, o reserva responde
+  // 22333444000181 → empresa baixada   ·   qualquer outro → nao existe
+  if (url.pathname.indexOf('/api/cnpj/v1/') === 0) {
+    const n = url.pathname.split('/').pop();
+    global.__cnpjChamadas = (global.__cnpjChamadas || 0) + 1;
+    if (n === '11444777000161') return json({ message: 'fora do ar' }, 500);
+    if (n === '11222333000181' || n === '22333444000181') return json({
+      cnpj: n, razao_social: 'EMPRESA EXEMPLO LTDA', nome_fantasia: 'EXEMPLO DIGITAL',
+      descricao_situacao_cadastral: n === '22333444000181' ? 'BAIXADA' : 'ATIVA',
+      descricao_tipo_de_logradouro: 'AVENIDA', logradouro: 'PRESIDENTE KENNEDY', numero: '1000', complemento: 'SALA 12',
+      bairro: 'GUILHERMINA', municipio: 'PRAIA GRANDE', uf: 'SP', cep: '11702200',
+      ddd_telefone_1: '1333330000', email: 'CONTATO@EXEMPLO.TEST', qsa: [{ nome_socio: 'PESSOA EXEMPLO DA SILVA', qualificacao_socio: 'Sócio-Administrador' }]
+    });
+    return json({ message: 'CNPJ nao encontrado' }, 404);
+  }
+  if (url.pathname.indexOf('/cnpj2/') === 0) {
+    const n = url.pathname.split('/').pop();
+    if (n === '11444777000161') return json({
+      razao_social: 'OUTRA EMPRESA EXEMPLO S.A.', socios: [{ nome: 'PRIMEIRA SOCIA' }, { nome: 'SEGUNDO SOCIO' }],
+      estabelecimento: { nome_fantasia: null, situacao_cadastral: 'Ativa', tipo_logradouro: 'RUA', logradouro: 'DAS FLORES', numero: '55', complemento: null,
+        bairro: 'CENTRO', cep: '01001000', ddd1: '11', telefone1: '40000000', email: null, cidade: { nome: 'São Paulo' }, estado: { sigla: 'SP' } }
+    });
+    return json({ detalhes: 'nao encontrado' }, 404);
+  }
+
   // ---------------- Resend (e-mail) ----------------
   if (url.pathname === '/__ultimo-email') {
     return json(global.__resend || {});
