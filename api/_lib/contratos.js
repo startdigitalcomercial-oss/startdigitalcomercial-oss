@@ -52,8 +52,13 @@ const STATUS_NOME = {
   aguardando: 'Aguardando assinatura', parcial: 'Parcialmente assinado', concluido: 'Concluído',
   cancelado: 'Cancelado', expirado: 'Expirado', substituido: 'Substituído'
 };
-const CAMPOS = ['cliente_nome', 'razao_social', 'documento', 'cnpj', 'cpf', 'responsavel', 'email', 'whatsapp',
-  'servico', 'valor', 'condicoes', 'data_inicio', 'closer', 'observacoes', 'codigo', 'data_hoje'];
+const CAMPOS = ['cliente_nome', 'razao_social', 'documento', 'cnpj', 'cpf', 'endereco', 'responsavel', 'email', 'whatsapp',
+  'servico', 'valor', 'condicoes', 'bonus', 'data_inicio', 'closer', 'observacoes', 'codigo', 'data_hoje'];
+// O desenho atual do PDF. Contrato concluido guarda com qual desenho
+// foi fechado, para continuar saindo igual ao que o cliente recebeu.
+const PDF_LAYOUT = 2;
+const BASE_LEGAL = 'Art. 4º, II da Lei 14.063/2020 e Regulamento 910/2014/EC';
+const SEM_BONUS = 'Não há bônus adicionais neste contrato.';
 
 const OTP_MINUTOS = 10, OTP_TENTATIVAS = 5, OTP_ENVIOS = 5, OTP_INTERVALO_S = 45, ACEITE_MINUTOS = 20;
 const ALFABETO = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -78,9 +83,26 @@ function dataHoraBr(iso) {
 }
 function dataBr(ymd) { return /^\d{4}-\d{2}-\d{2}/.test(String(ymd || '')) ? ymd.slice(8, 10) + '/' + ymd.slice(5, 7) + '/' + ymd.slice(0, 4) : ''; }
 function dinheiro(centavos) { return (Number(centavos || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
+// CPF e so numero. CNPJ pode ter letras (o formato novo da Receita):
+// 12 posicoes de letra ou numero + 2 digitos verificadores.
+function docLimpo(v) {
+  const t = String(v == null ? '' : v).toUpperCase().replace(/[^0-9A-Z]/g, '');
+  return /[A-Z]/.test(t) && !/^[0-9A-Z]{12}\d{2}$/.test(t) ? t.replace(/[A-Z]/g, '') : t;
+}
+function cnpjValido(v) {
+  const c = docLimpo(v);
+  if (!/^[0-9A-Z]{12}\d{2}$/.test(c) || /^(.)\1{13}$/.test(c)) return false;
+  const dv = function (base) {
+    let soma = 0, peso = 2;
+    for (let i = base.length - 1; i >= 0; i--) { soma += (base.charCodeAt(i) - 48) * peso; peso = peso === 9 ? 2 : peso + 1; }
+    const r = soma % 11; return r < 2 ? 0 : 11 - r;
+  };
+  const d1 = dv(c.slice(0, 12)), d2 = dv(c.slice(0, 12) + d1);
+  return c.slice(12) === String(d1) + String(d2);
+}
 function docFormatado(d) {
-  d = soNumeros(d);
-  if (d.length === 14) return d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5');
+  d = docLimpo(d);
+  if (d.length === 14) return d.replace(/^(.{2})(.{3})(.{3})(.{4})(\d{2})$/, '$1.$2.$3/$4-$5');
   if (d.length === 11) return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, '$1.$2.$3-$4');
   return d;
 }
@@ -136,6 +158,92 @@ async function salvaModelo(body) {
   const linha = id ? await db.update('ct_modelos', patch, { id: 'eq.' + id }) : await db.insert('ct_modelos', patch);
   if (!linha) return { erro: 'Modelo não encontrado.', status: 404 };
   return { id: linha.id };
+}
+
+/* ---------------- bônus ---------------- */
+// O catálogo de bônus (ex.: "Posicione"). O gestor cadastra; a closer
+// só marca quais entram naquele contrato.
+async function bonus(soAtivos) {
+  const q = { select: '*', order: 'nome.asc' };
+  if (soAtivos) q.ativo = 'is.true';
+  return (await db.select('ct_bonus', q)).map(function (b) {
+    return { id: b.id, nome: b.nome, descricao: b.descricao || '', ativo: b.ativo !== false };
+  });
+}
+async function salvaBonus(body) {
+  body = body || {};
+  const id = limpa(body.id, 60);
+  const patch = { updated_at: agoraIso() };
+  if (!id || body.nome !== undefined) {
+    patch.nome = limpa(body.nome, 120);
+    if (!patch.nome) return { erro: 'Dê um nome ao bônus.' };
+  }
+  if (!id || body.descricao !== undefined) patch.descricao = String(body.descricao == null ? '' : body.descricao).replace(/\r\n/g, '\n').replace(/\n{2,}/g, '\n').trim().slice(0, 3000);
+  if (body.ativo !== undefined) patch.ativo = body.ativo !== false;
+  const linha = id ? await db.update('ct_bonus', patch, { id: 'eq.' + id }) : await db.insert('ct_bonus', patch);
+  if (!linha) return { erro: 'Bônus não encontrado.', status: 404 };
+  return { id: linha.id };
+}
+// Como os bônus entram no texto do contrato.
+function textoDosBonus(lista) {
+  return (lista || []).map(function (b) { return '• ' + b.nome + (b.descricao ? '\n' + b.descricao : ''); }).join('\n\n');
+}
+
+/* ---------------- busca do CNPJ ---------------- */
+// Consulta os dados públicos da empresa (os mesmos do cartão CNPJ da
+// Receita) para a closer não digitar tudo. Dois serviços públicos e
+// gratuitos, um de reserva do outro. Se nenhum responder, a tela só
+// avisa e a pessoa preenche à mão — a busca nunca trava o contrato.
+async function buscaJson(url) {
+  const corta = new AbortController();
+  const t = setTimeout(function () { corta.abort(); }, 7000);
+  try {
+    const r = await fetch(url, { headers: { Accept: 'application/json', 'User-Agent': 'StartDigital-CRM' }, signal: corta.signal });
+    if (r.status === 404 || r.status === 400) return { nao: true };
+    if (!r.ok) return null;
+    return await r.json();
+  } catch (e) { return null; } finally { clearTimeout(t); }
+}
+function titulo(t) {
+  return String(t || '').toLowerCase().replace(/(^|[\s\-\/(])([a-zà-ú])/g, function (_, a, b) { return a + b.toUpperCase(); })
+    .replace(/\b(D[aeo]s?|E)\b/g, function (x) { return x.toLowerCase(); }).trim();
+}
+function montaEndereco(p) {
+  const rua = [titulo([p.tipo, p.logradouro].filter(Boolean).join(' ')), p.numero].filter(Boolean).join(', ');
+  const cep = soNumeros(p.cep).replace(/^(\d{5})(\d{3})$/, '$1-$2');
+  return [rua, titulo(p.complemento), titulo(p.bairro), [titulo(p.cidade), String(p.uf || '').toUpperCase()].filter(Boolean).join('/'), cep ? 'CEP ' + cep : '']
+    .filter(Boolean).join(', ');
+}
+async function consultaCnpj(doc) {
+  const cnpj = docLimpo(doc);
+  if (cnpj.length !== 14) return { erro: 'O CNPJ tem 14 posições.' };
+  if (!cnpjValido(cnpj)) return { erro: 'Esse CNPJ não confere. Veja se algum número ficou trocado.' };
+  const base1 = (process.env.CNPJ_API_URL || 'https://brasilapi.com.br/api/cnpj/v1').replace(/\/+$/, '');
+  const base2 = (process.env.CNPJ_API_URL_2 || 'https://publica.cnpj.ws/cnpj').replace(/\/+$/, '');
+  let d = await buscaJson(base1 + '/' + cnpj), saida = null;
+  if (d && !d.nao && d.razao_social) {
+    saida = { razao_social: d.razao_social, fantasia: d.nome_fantasia, situacao: d.descricao_situacao_cadastral,
+      endereco: montaEndereco({ tipo: d.descricao_tipo_de_logradouro, logradouro: d.logradouro, numero: d.numero, complemento: d.complemento, bairro: d.bairro, cidade: d.municipio, uf: d.uf, cep: d.cep }),
+      email: d.email, telefone: d.ddd_telefone_1, socios: (d.qsa || []).map(function (x) { return x.nome_socio; }) };
+  } else {
+    const nao1 = !!(d && d.nao);
+    d = await buscaJson(base2 + '/' + cnpj);
+    const e = (d && d.estabelecimento) || null;
+    if (d && !d.nao && d.razao_social && e) {
+      saida = { razao_social: d.razao_social, fantasia: e.nome_fantasia, situacao: e.situacao_cadastral,
+        endereco: montaEndereco({ tipo: e.tipo_logradouro, logradouro: e.logradouro, numero: e.numero, complemento: e.complemento, bairro: e.bairro, cidade: (e.cidade || {}).nome, uf: (e.estado || {}).sigla, cep: e.cep }),
+        email: e.email, telefone: String(e.ddd1 || '') + String(e.telefone1 || ''), socios: (d.socios || []).map(function (x) { return x.nome; }) };
+    } else if (nao1 || (d && d.nao)) return { erro: 'Não achei esse CNPJ na Receita. Confira o número ou preencha à mão.', status: 404 };
+    else return { erro: 'A consulta do CNPJ não respondeu agora. Preencha à mão ou tente de novo em instantes.', status: 503 };
+  }
+  const fone = soNumeros(saida.telefone);
+  return {
+    cnpj: docFormatado(cnpj), razao_social: limpa(saida.razao_social, 200), fantasia: limpa(titulo(saida.fantasia), 160),
+    situacao: limpa(titulo(saida.situacao), 40), ativa: /^ativa$/i.test(String(saida.situacao || '').trim()),
+    endereco: limpa(saida.endereco, 300), email: u.isEmail(String(saida.email || '').toLowerCase()) ? String(saida.email).toLowerCase() : '',
+    telefone: fone.length >= 10 && fone.length <= 11 ? fone : '',
+    socios: (saida.socios || []).filter(Boolean).slice(0, 8).map(function (n) { return limpa(titulo(n), 160); })
+  };
 }
 
 // Troca os {{campos}} pelos valores. Devolve também o que ficou sem valor.
@@ -306,7 +414,8 @@ async function gerar(body, autor, req) {
   if (!modelo) return { erro: 'Escolha um modelo de contrato.' };
 
   const dados = {
-    cliente_nome: limpa(body.cliente_nome, 160), razao_social: limpa(body.razao_social, 200), documento: soNumeros(body.documento),
+    cliente_nome: limpa(body.cliente_nome, 160), razao_social: limpa(body.razao_social, 200), documento: docLimpo(body.documento),
+    endereco: limpa(body.endereco, 300),
     responsavel: limpa(body.responsavel, 160), email: limpa(body.email, 200).toLowerCase(), whatsapp: soNumeros(body.whatsapp),
     servico: limpa(body.servico, 200), condicoes: String(body.condicoes == null ? '' : body.condicoes).trim().slice(0, 2000),
     data_inicio: /^\d{4}-\d{2}-\d{2}$/.test(String(body.data_inicio || '')) ? body.data_inicio : null,
@@ -315,6 +424,13 @@ async function gerar(body, autor, req) {
   if (!dados.cliente_nome) return { erro: 'Diga o nome do cliente.' };
   if (!dados.responsavel) return { erro: 'Diga quem assina pelo cliente.' };
   if (dados.documento && dados.documento.length !== 11 && dados.documento.length !== 14) return { erro: 'Confira o CPF ou CNPJ.' };
+  if (dados.documento.length === 11 && /[A-Z]/.test(dados.documento)) return { erro: 'Confira o CPF.' };
+
+  // BÔNUS: o contrato guarda uma CÓPIA do que foi escolhido agora.
+  const pedidos = Array.isArray(body.bonus_ids) ? body.bonus_ids.map(function (x) { return limpa(x, 60); }).filter(Boolean).slice(0, 20) : [];
+  const escolhidos = pedidos.length ? (await bonus(true)).filter(function (b) { return pedidos.indexOf(b.id) >= 0; })
+    .map(function (b) { return { id: b.id, nome: b.nome, descricao: b.descricao }; }) : [];
+  if (escolhidos.length !== pedidos.filter(function (x, i) { return pedidos.indexOf(x) === i; }).length) return { erro: 'Um dos bônus escolhidos não existe mais. Recarregue a tela.' };
   if (dados.email && !u.isEmail(dados.email)) return { erro: 'Confira o e-mail do cliente.' };
   if (dados.whatsapp && (dados.whatsapp.length < 10 || dados.whatsapp.length > 13)) return { erro: 'Confira o WhatsApp do cliente (com DDD).' };
   // sem nenhum contato não há como mandar o link nem o código de verificação
@@ -350,7 +466,12 @@ async function gerar(body, autor, req) {
   }
 
   // O TEXTO DEFINITIVO. A partir daqui ele não muda mais.
-  const r = preenche(modelo.corpo, Object.assign({}, dados, {
+  // Bônus: entram onde o modelo tiver {{bonus}}. Se o modelo não tiver
+  // esse campo e a closer marcou bônus, eles vão num bloco ao final.
+  const temCampoBonus = /\{\{\s*bonus\s*\}\}/.test(modelo.corpo);
+  const corpoModelo = modelo.corpo + (escolhidos.length && !temCampoBonus ? '\n\nBÔNUS INCLUÍDOS NESTE CONTRATO\n\n{{bonus}}' : '');
+  const r = preenche(corpoModelo, Object.assign({}, dados, {
+    bonus: escolhidos.length ? textoDosBonus(escolhidos) : SEM_BONUS,
     documento: docFormatado(dados.documento), cnpj: docFormatado(dados.documento), cpf: docFormatado(dados.documento),
     razao_social: dados.razao_social || dados.cliente_nome, whatsapp: dados.whatsapp,
     valor: dinheiro(centavos), data_inicio: dataBr(dados.data_inicio), closer: closerNome, codigo: codigo, data_hoje: dataBr(meta.hojeSP())
@@ -366,10 +487,11 @@ async function gerar(body, autor, req) {
   const c = await db.insert('ct_contratos', Object.assign({}, dados, {
     codigo: codigo, versao: versao, substitui_id: anterior ? anterior.id : null, status: 'aguardando', tipo: tipo,
     modelo_id: modelo.id, modelo_nome: modelo.nome, valor_centavos: centavos,
-    corpo: r.texto, hash: sha256(r.texto), closer_id: closerId, closer_nome: closerNome,
+    corpo: r.texto, hash: sha256(r.texto), bonus: escolhidos, closer_id: closerId, closer_nome: closerNome,
     criado_por: uid, criado_por_nome: autor.nome || 'senha mestra', venda_id: venda, lead_id: lead, idem: idem, envio: {}
   }));
-  await evento(c.id, 'criado', 'Contrato ' + codigo + ' (versão ' + versao + ') gerado por ' + (autor.nome || 'senha mestra') + ' — modelo "' + modelo.nome + '"', autor.nome, q.ip);
+  await evento(c.id, 'criado', 'Contrato ' + codigo + ' (versão ' + versao + ') gerado por ' + (autor.nome || 'senha mestra') + ' — modelo "' + modelo.nome + '"' +
+    (escolhidos.length ? ' — bônus: ' + escolhidos.map(function (b) { return b.nome; }).join(', ') : ''), autor.nome, q.ip);
   if (anterior && anterior.status !== 'cancelado') {
     await db.update('ct_contratos', { status: 'substituido', updated_at: agoraIso() }, { id: 'eq.' + anterior.id });
     await evento(anterior.id, 'substituido', 'Substituído pela versão ' + versao + ' (' + codigo + ')', autor.nome, q.ip);
@@ -440,6 +562,7 @@ async function detalhe(id, autor) {
   return {
     contrato: { id: c.id, codigo: c.codigo, versao: c.versao, status: st, status_nome: STATUS_NOME[st], tipo: c.tipo, modelo_nome: c.modelo_nome,
       cliente_nome: c.cliente_nome, razao_social: c.razao_social || '', documento: docFormatado(c.documento), responsavel: c.responsavel,
+      endereco: c.endereco || '', bonus: Array.isArray(c.bonus) ? c.bonus : [],
       email: c.email || '', whatsapp: c.whatsapp || '', servico: c.servico, valor_centavos: Number(c.valor_centavos) || 0, condicoes: c.condicoes || '',
       data_inicio: c.data_inicio, observacoes: c.observacoes || '', closer_id: c.closer_id, closer_nome: c.closer_nome || '', criado_por_nome: c.criado_por_nome || '',
       created_at: c.created_at, concluido_em: c.concluido_em, expira_em: c.expira_em, envio: c.envio || {}, corpo: c.corpo,
@@ -617,12 +740,14 @@ async function assinarCliente(token, body, req) {
 // O PDF oficial sai daqui, do servidor, a partir do texto congelado e
 // dos registros de assinatura. Mesmo conteúdo = mesmo arquivo.
 function montaPdf(c, ass) {
+  // contrato já concluído sai com o desenho com que foi fechado; os demais, com o atual
+  const layout = c.concluido_em ? (Number(c.pdf_layout) || 1) : PDF_LAYOUT;
   const blocos = [{ t: 'h1', x: 'Contrato ' + c.codigo + (c.versao > 1 ? ' — versão ' + c.versao : '') }];
   String(c.corpo).split(/\n{2,}/).forEach(function (par) { if (par.trim()) blocos.push({ t: 'p', x: par.trim() }); });
   blocos.push({ t: 'pagina' }, { t: 'h1', x: 'Registro de Assinaturas e Evidências' },
     { t: 'p', x: 'Documento: ' + c.codigo + ' (versão ' + c.versao + ')\nGerado em: ' + dataHoraBr(c.created_at) + '\nModelo: ' + (c.modelo_nome || '') +
       ' (' + (c.tipo === 'padrao' ? 'contrato padrão' : 'contrato personalizado') + ')\nSHA-256 do conteúdo: ' + c.hash },
-    { t: 'pq', x: 'Assinatura eletrônica realizada no sistema da Start Digital. Não se trata de assinatura digital com certificado ICP-Brasil.' }, { t: 'linha' });
+    { t: 'pq', x: 'Assinatura eletrônica realizada no sistema da Start Digital' + (layout >= 2 ? ', conforme ' + BASE_LEGAL : '') + '. Não se trata de assinatura digital com certificado ICP-Brasil.' }, { t: 'linha' });
   ass.forEach(function (a) {
     blocos.push({ t: 'h2', x: a.nome + (a.papel ? ' — ' + a.papel : '') });
     blocos.push({ t: 'p', x: a.status === 'assinado'
@@ -631,7 +756,17 @@ function montaPdf(c, ass) {
       : 'Assinatura pendente.' });
   });
   blocos.push({ t: 'linha' }, { t: 'pq', x: 'Para conferir se este documento corresponde ao registro: ' + u.appUrl() + '/verificar/' + c.codigo });
-  return pdf.gera(blocos, { rodape: c.codigo + ' · ' + u.appUrl().replace(/^https?:\/\//, '') + '/verificar/' + c.codigo });
+  if (layout < 2) return pdf.gera(blocos, { rodape: c.codigo + ' · ' + u.appUrl().replace(/^https?:\/\//, '') + '/verificar/' + c.codigo });
+  const todos = ass.length > 0 && ass.every(function (a) { return a.status === 'assinado'; });
+  return pdf.gera(blocos, { pe: {
+    marca: 'StartDigital',
+    linhas: [
+      todos ? 'Assinado com assinatura eletrônica, conforme ' + BASE_LEGAL + '.'
+        : 'Documento aguardando assinaturas (' + ass.filter(function (a) { return a.status === 'assinado'; }).length + ' de ' + ass.length + '). Assinatura eletrônica, conforme ' + BASE_LEGAL + '.',
+      'Hash do documento original (SHA-256): ' + c.hash,
+      'Validação: ' + u.appUrl() + '/verificar/' + c.codigo
+    ]
+  } });
 }
 
 async function fechaSeCompleto(contratoId) {
@@ -644,8 +779,8 @@ async function fechaSeCompleto(contratoId) {
     return { concluido: false };
   }
   const agora = agoraIso();
-  const arquivo = montaPdf(Object.assign({}, c, { concluido_em: agora }), ass);
-  await db.update('ct_contratos', { status: 'concluido', concluido_em: agora, pdf_hash: crypto.createHash('sha256').update(arquivo).digest('hex'), updated_at: agora }, { id: 'eq.' + c.id });
+  const arquivo = montaPdf(Object.assign({}, c, { concluido_em: agora, status: 'concluido', pdf_layout: PDF_LAYOUT }), ass);
+  await db.update('ct_contratos', { status: 'concluido', concluido_em: agora, pdf_layout: PDF_LAYOUT, pdf_hash: crypto.createHash('sha256').update(arquivo).digest('hex'), updated_at: agora }, { id: 'eq.' + c.id });
   await evento(c.id, 'concluido', 'Contrato concluído: todas as assinaturas registradas. PDF final gerado.', 'sistema');
   // a cópia final vai por um link NOVO (o link de assinatura deixa de valer)
   const link = await novoLink(c.id, 30);
@@ -670,22 +805,27 @@ async function pdfPublico(token) {
   return { arquivo: montaPdf(x.c, x.ass), nome: x.c.codigo + '.pdf' };
 }
 
-// Página pública de verificação: diz se o documento existe e está
-// íntegro. NÃO mostra o contrato, nem nomes, nem valores.
+// Página pública de verificação: quem tem o código do contrato confere
+// se ele existe, se está íntegro e quem já assinou. Mostra nomes e
+// datas (o que também está no PDF). NÃO mostra o texto do contrato,
+// valor, e-mail, telefone, documento nem IP.
 async function verificar(codigo) {
   codigo = String(codigo || '').toUpperCase().trim();
   if (!/^CTR-\d{4}-[A-Z0-9]{6}$/.test(codigo)) return { existe: false };
-  const c = await db.selectOne('ct_contratos', { codigo: 'eq.' + codigo, select: 'id,codigo,versao,status,corpo,hash,expira_em,created_at,concluido_em' });
+  const c = await db.selectOne('ct_contratos', { codigo: 'eq.' + codigo, select: 'id,codigo,versao,status,cliente_nome,corpo,hash,expira_em,created_at,concluido_em' });
   if (!c) return { existe: false };
-  const ass = await db.select('ct_assinaturas', { contrato_id: 'eq.' + c.id, select: 'tipo,status,hash_documento' });
+  const ass = await db.select('ct_assinaturas', { contrato_id: 'eq.' + c.id, select: 'tipo,nome,papel,status,assinado_em,hash_documento,ordem', order: 'ordem.asc' });
   const st = statusDe(c, ass);
   return { existe: true, codigo: c.codigo, versao: c.versao, status: st, status_nome: STATUS_NOME[st],
-    gerado_em: c.created_at, concluido_em: c.concluido_em, hash: c.hash, integro: sha256(c.corpo) === c.hash,
-    assinaturas: ass.filter(function (a) { return a.status === 'assinado'; }).length, total: ass.length };
+    titulo: 'Contrato ' + c.cliente_nome, gerado_em: c.created_at, concluido_em: c.concluido_em, hash: c.hash, integro: sha256(c.corpo) === c.hash,
+    base_legal: BASE_LEGAL,
+    assinaturas: ass.filter(function (a) { return a.status === 'assinado'; }).length, total: ass.length,
+    signatarios: ass.map(function (a) { return { nome: a.nome, papel: a.papel || '', ok: a.status === 'assinado', em: a.assinado_em }; }) };
 }
 
 module.exports = {
-  CONSENTIMENTO, TERMO, STATUS_NOME, CAMPOS, sha256, preenche, statusDe, docFormatado, mascaraEmail, mascaraFone,
+  CONSENTIMENTO, TERMO, STATUS_NOME, CAMPOS, PDF_LAYOUT, BASE_LEGAL, SEM_BONUS, sha256, preenche, statusDe, docFormatado, docLimpo, cnpjValido, mascaraEmail, mascaraFone,
+  bonus, salvaBonus, textoDosBonus, consultaCnpj,
   config, salvaConfig, modelos, salvaModelo, signatarios, salvaSignatario, minhaAssinatura, autorizar, revogar,
   gerar, lista, detalhe, reenviar, cancelar, assinarInterno, abrir, pedirCodigo, validarCodigo, assinarCliente,
   pdfInterno, pdfPublico, verificar, montaPdf
