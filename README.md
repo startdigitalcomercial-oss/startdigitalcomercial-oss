@@ -274,11 +274,26 @@ link do cliente → código de 6 dígitos → aceite → concluído → PDF com 
   Evidências". Qualquer pessoa confere em `/verificar/CTR-…` (mostra só se é válido,
   as datas e o código — nunca o contrato).
 - **Sem F5**: a lista e o detalhe se atualizam sozinhos a cada poucos segundos.
+- **Lista em cartões**: cada contrato é um cartão com o cliente, a data, a faixa
+  "Aguardando (2 de 3)" ou "Assinado" e os signatários com ✓ ou relógio.
+- **Busca do CNPJ**: em Novo contrato, ao digitar o CNPJ o sistema consulta os dados
+  públicos da empresa (BrasilAPI, com o cnpj.ws de reserva) e preenche razão social,
+  endereço e contato — só nos campos vazios. CPF não tem busca. Se a consulta não
+  responder, é só preencher à mão.
+- **Bônus**: o gestor cadastra os bônus (Contratos → Bônus); a closer marca quais entram
+  naquele contrato. Eles aparecem onde o modelo tiver `{{bonus}}` — ou num bloco ao
+  final, se o modelo não tiver esse campo. O contrato guarda uma cópia: mudar o bônus
+  depois não muda contrato já gerado.
+- **Rodapé do PDF**: logo da Start, "Assinado com assinatura eletrônica, conforme
+  Art. 4º, II da Lei 14.063/2020 e Regulamento 910/2014/EC", o hash do documento
+  original e o link de validação. Contrato concluído antes desta mudança continua
+  saindo com o desenho antigo, igual ao que o cliente recebeu.
 
 Isto é **assinatura eletrônica**, não assinatura digital com certificado ICP-Brasil.
 Peça ao jurídico para confirmar que o modelo tem a cláusula em que as partes aceitam
 esse método.
 
 Banco: `sql/2026-12-06-contratos.sql` (tabelas `ct_modelos`, `ct_signatarios`,
-`ct_autorizacoes`, `ct_contratos`, `ct_assinaturas`, `ct_eventos`). Nenhuma variável de
-ambiente nova. Testes: `node tools/test-contratos.js`.
+`ct_autorizacoes`, `ct_contratos`, `ct_assinaturas`, `ct_eventos`) e
+`sql/2026-12-07-contratos-bonus.sql` (tabela `ct_bonus` e três colunas em
+`ct_contratos`). Nenhuma variável de ambiente nova. Testes: `node tools/test-contratos.js`.
