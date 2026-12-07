@@ -132,6 +132,7 @@ const ACOES = {
   ct_gerar: 'livre', ct_reenviar: 'livre', ct_cancelar: 'livre', ct_assinar_interno: 'livre',
   ct_minha_assinatura: 'livre', ct_autorizar: 'livre', ct_revogar: 'livre',
   ct_admin: 'livre', ct_modelo_salvar: 'livre', ct_signatario_salvar: 'livre', ct_config: 'livre',
+  ct_cnpj: 'livre', ct_bonus_salvar: 'livre',
   cm_participantes: 'livre', cm_painel: 'livre', cm_dashboard: 'livre',
   cm_lead_salvar: 'livre', cm_lead_campo: 'livre', cm_lead_excluir: 'livre',
   cm_participante_salvar: 'comercial_gerir',
