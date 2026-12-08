@@ -133,6 +133,7 @@ const ACOES = {
   ct_minha_assinatura: 'livre', ct_autorizar: 'livre', ct_revogar: 'livre',
   ct_admin: 'livre', ct_modelo_salvar: 'livre', ct_signatario_salvar: 'livre', ct_config: 'livre',
   ct_cnpj: 'livre', ct_bonus_salvar: 'livre',
+  ct_docx: 'livre', ct_link: 'livre', ct_previa: 'livre', ct_modelo_texto: 'livre',
   cm_participantes: 'livre', cm_painel: 'livre', cm_dashboard: 'livre',
   cm_lead_salvar: 'livre', cm_lead_campo: 'livre', cm_lead_excluir: 'livre',
   cm_participante_salvar: 'comercial_gerir',
@@ -256,7 +257,7 @@ const SEM_MODULO = ['login', 'dica_senha', 'usuarios_eu', 'aparencia_salvar', 'l
   // verificacao) e as do signatario interno, que pode nao ter o modulo
   // Comercial e mesmo assim precisa autorizar e ver o que assina.
   'ct_abrir', 'ct_codigo', 'ct_validar', 'ct_assinar', 'ct_pdf_publico', 'ct_verificar',
-  'ct_eu', 'ct_lista', 'ct_detalhe', 'ct_pdf', 'ct_assinar_interno', 'ct_minha_assinatura', 'ct_autorizar', 'ct_revogar',
+  'ct_eu', 'ct_lista', 'ct_detalhe', 'ct_pdf', 'ct_docx', 'ct_assinar_interno', 'ct_minha_assinatura', 'ct_autorizar', 'ct_revogar',
   // Rotas que nem passam pela porta do painel: paginas do proprio
   // colaborador (beneficio, roleta) e retornos de servicos externos.
   'meu_space', 'sacar', 'webhook', 'play_roleta', 'play_girar', 'google_callback',
