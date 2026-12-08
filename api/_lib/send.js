@@ -7,6 +7,84 @@
 'use strict';
 
 const u = require('./util');
+const db = require('./db');
+
+// ============================================================
+// O SERVIDOR DO WHATSAPP (Evolution API): endereço + chave
+//
+// Vale primeiro o que foi salvo no painel (Ajustes → WhatsApp);
+// se não houver, valem as variáveis EVOLUTION_API_URL e
+// EVOLUTION_API_KEY da Vercel, como sempre foi.
+//
+// A chave salva no painel fica na tabela settings (chave
+// "whatsapp_servidor"), que só o servidor lê. Ela nunca é
+// devolvida para a tela.
+// ============================================================
+let EVO = null, EVO_ATE = 0;
+function evoDoAmbiente() {
+  const base = (process.env.EVOLUTION_API_URL || '').replace(/\/+$/, '');
+  return { base: base, key: process.env.EVOLUTION_API_KEY || '', origem: base ? 'vercel' : '' };
+}
+async function carregaEvo(forca) {
+  if (!forca && EVO && Date.now() < EVO_ATE) return EVO;
+  let salvo = null;
+  try {
+    const linha = await db.selectOne('settings', { key: 'eq.whatsapp_servidor', select: 'value' });
+    salvo = linha && linha.value;
+  } catch (e) { salvo = null; }            // sem banco: segue com as variáveis
+  EVO = salvo && salvo.api_url && salvo.api_key
+    ? { base: String(salvo.api_url).replace(/\/+$/, ''), key: String(salvo.api_key), origem: 'painel' }
+    : evoDoAmbiente();
+  EVO_ATE = Date.now() + 30000;             // relê a cada meio minuto
+  return EVO;
+}
+// Confere o endereço digitado. Só https (e nada de endereço interno).
+function enderecoEvo(bruto) {
+  let t = String(bruto == null ? '' : bruto).trim();
+  if (!t) return { erro: 'Informe o endereço do servidor (começa com https://).' };
+  if (!/^https?:\/\//i.test(t)) t = 'https://' + t;
+  let url; try { url = new URL(t); } catch (e) { return { erro: 'Esse endereço não parece válido. Ex.: https://meu-servidor.exemplo.com' }; }
+  const local = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|0\.0\.0\.0)/i.test(url.hostname);
+  const emProducao = !!process.env.VERCEL;
+  if (url.username || url.password) return { erro: 'O endereço não pode ter usuário e senha dentro.' };
+  if (emProducao && (url.protocol !== 'https:' || local)) return { erro: 'O endereço precisa ser público e começar com https://.' };
+  return { url: (url.origin + url.pathname).replace(/\/+$/, '') };
+}
+// Testa e salva o servidor informado no painel. Só grava se o servidor
+// responder E aceitar a chave — um erro de digitação não derruba o que
+// estava funcionando.
+async function salvaServidorEvo(body) {
+  body = body || {};
+  if (body.limpar === true) {
+    await db.upsert('settings', { key: 'whatsapp_servidor', value: {} }, 'key');
+    const e = await carregaEvo(true);
+    return { api_url: e.base, tem_chave: !!e.key, origem: e.origem };
+  }
+  const end = enderecoEvo(body.api_url);
+  if (end.erro) return { erro: end.erro };
+  let chave = String(body.api_key == null ? '' : body.api_key).trim();
+  if (!chave) {                               // em branco = manter a chave já salva no painel
+    const atual = await carregaEvo(true);
+    if (atual.origem === 'painel') chave = atual.key;
+  }
+  if (chave.length < 8 || /\s/.test(chave)) return { erro: 'Informe a chave de API do servidor (sem espaços).' };
+  const corta = new AbortController();
+  const t = setTimeout(function () { corta.abort(); }, 9000);
+  let instancias = 0;
+  try {
+    const r = await fetch(end.url + '/instance/fetchInstances', { headers: { apikey: chave }, signal: corta.signal });
+    if (r.status === 401 || r.status === 403) return { erro: 'O servidor respondeu, mas recusou a chave de API. Confira se copiou a chave inteira.', status: 400 };
+    if (!r.ok) return { erro: 'O servidor respondeu com erro ' + r.status + '. Confira se o endereço é o da Evolution API.', status: 400 };
+    const d = await r.json().catch(function () { return null; });
+    if (!Array.isArray(d) && !(d && Array.isArray(d.instances))) return { erro: 'Esse endereço respondeu, mas não parece ser uma Evolution API.', status: 400 };
+    instancias = (Array.isArray(d) ? d : d.instances).length;
+  } catch (e) {
+    return { erro: 'Não consegui falar com esse servidor (' + (e.name === 'AbortError' ? 'demorou demais para responder' : e.message) + '). Veja se ele já terminou de instalar e se o endereço está certo.', status: 502 };
+  } finally { clearTimeout(t); }
+  await db.upsert('settings', { key: 'whatsapp_servidor', value: { api_url: end.url, api_key: chave, salvo_em: new Date().toISOString() } }, 'key');
+  await carregaEvo(true);
+  return { api_url: end.url, tem_chave: true, origem: 'painel', instancias: instancias };
+}
 
 // ---------------- E-MAIL (Resend) ----------------
 async function sendEmail(opts) {
@@ -74,11 +152,12 @@ function erroEvolution(data, status) {
 }
 
 async function sendWhatsApp(opts) {
-  const base = (process.env.EVOLUTION_API_URL || '').replace(/\/+$/, '');
-  const apiKey = process.env.EVOLUTION_API_KEY;
+  const evo = await carregaEvo();
+  const base = evo.base;
+  const apiKey = evo.key;
   const instance = opts.instance || process.env.EVOLUTION_INSTANCE;
   if (!base || !apiKey) {
-    return { status: 'pendente_manual', provider: 'evolution', error: 'EVOLUTION_API_URL / EVOLUTION_API_KEY nao configuradas' };
+    return { status: 'pendente_manual', provider: 'evolution', error: 'Servidor do WhatsApp nao configurado (Ajustes > WhatsApp)' };
   }
   if (!instance) {
     return { status: 'pendente_manual', provider: 'evolution', error: 'Instancia do WhatsApp nao escolhida (configure no painel, aba Ajustes)' };
@@ -168,11 +247,12 @@ async function sendWhatsApp(opts) {
 // texto do aviso como legenda embaixo da foto, igual a gente faz a mao.
 // ------------------------------------------------------------
 async function sendWhatsAppImagem(opts) {
-  const base = (process.env.EVOLUTION_API_URL || '').replace(/\/+$/, '');
-  const apiKey = process.env.EVOLUTION_API_KEY;
+  const evo = await carregaEvo();
+  const base = evo.base;
+  const apiKey = evo.key;
   const instance = opts.instance || process.env.EVOLUTION_INSTANCE;
   if (!base || !apiKey) {
-    return { status: 'pendente_manual', provider: 'evolution', error: 'EVOLUTION_API_URL / EVOLUTION_API_KEY nao configuradas' };
+    return { status: 'pendente_manual', provider: 'evolution', error: 'Servidor do WhatsApp nao configurado (Ajustes > WhatsApp)' };
   }
   if (!instance) {
     return { status: 'pendente_manual', provider: 'evolution', error: 'Instancia do WhatsApp nao escolhida' };
@@ -239,8 +319,9 @@ async function sendWhatsAppImagem(opts) {
 // suportam uma ou outra.
 // ------------------------------------------------------------
 async function waDigitando(telefone, instancia, milissegundos) {
-  const base = (process.env.EVOLUTION_API_URL || '').replace(/\/+$/, '');
-  const apiKey = process.env.EVOLUTION_API_KEY;
+  const evo = await carregaEvo();
+  const base = evo.base;
+  const apiKey = evo.key;
   const inst = instancia || process.env.EVOLUTION_INSTANCE;
   if (!base || !apiKey || !inst) return { ok: false };
   const number = u.normalizePhone(telefone);
@@ -279,8 +360,9 @@ async function sendWhatsAppComPausa(opts) {
 
 // Pergunta para a Evolution se um numero realmente existe no WhatsApp.
 async function waNumeroExiste(telefone, instancia) {
-  const base = (process.env.EVOLUTION_API_URL || '').replace(/\/+$/, '');
-  const apiKey = process.env.EVOLUTION_API_KEY;
+  const evo = await carregaEvo();
+  const base = evo.base;
+  const apiKey = evo.key;
   const inst = instancia || process.env.EVOLUTION_INSTANCE;
   if (!base || !apiKey || !inst) return { ok: false, error: 'Evolution nao configurada.' };
   const number = u.normalizePhone(telefone);
@@ -308,8 +390,9 @@ async function waNumeroExiste(telefone, instancia) {
 }
 
 async function listWhatsAppInstances() {
-  const base = (process.env.EVOLUTION_API_URL || '').replace(/\/+$/, '');
-  const apiKey = process.env.EVOLUTION_API_KEY;
+  const evo = await carregaEvo();
+  const base = evo.base;
+  const apiKey = evo.key;
   if (!base || !apiKey) return [];
   try {
     const res = await fetch(base + '/instance/fetchInstances', { headers: { apikey: apiKey } });
@@ -567,7 +650,7 @@ function providerStatus() {
   const temTwilio = !!(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM);
   return {
     email: !!process.env.RESEND_API_KEY,
-    whatsapp: !!(process.env.EVOLUTION_API_URL && process.env.EVOLUTION_API_KEY),
+    whatsapp: !!(evoBase() && evoKey()),
     sms: temComtele || temTwilio,
     // qual provedor de SMS o sistema esta enxergando agora
     sms_provider: temComtele ? 'Comtele' : (temTwilio ? 'Twilio' : null)
@@ -584,17 +667,15 @@ module.exports = {
 // GESTÃO DA INSTÂNCIA DO WHATSAPP (Evolution API)
 // Criar, mostrar o QR code, ver o estado e ligar o webhook.
 // ============================================================
-function evoBase() {
-  return (process.env.EVOLUTION_API_URL || '').replace(/\/+$/, '');
-}
-function evoKey() {
-  return process.env.EVOLUTION_API_KEY || '';
-}
+// (quem chama já passou por carregaEvo(); sem isso, valem as variáveis)
+function evoBase() { return (EVO || evoDoAmbiente()).base; }
+function evoKey() { return (EVO || evoDoAmbiente()).key; }
 function evoPronta() {
   return !!(evoBase() && evoKey());
 }
 
 async function evoFetch(caminho, opts) {
+  await carregaEvo();
   opts = opts || {};
   const res = await fetch(evoBase() + caminho, {
     method: opts.method || 'GET',
@@ -609,7 +690,8 @@ async function evoFetch(caminho, opts) {
 
 // cria a instância e já devolve o QR code
 async function waCriarInstancia(nome) {
-  if (!evoPronta()) return { ok: false, error: 'EVOLUTION_API_URL / EVOLUTION_API_KEY nao configuradas.' };
+  await carregaEvo();
+  if (!evoPronta()) return { ok: false, error: 'Servidor do WhatsApp nao configurado (Ajustes > WhatsApp).' };
   const r = await evoFetch('/instance/create', {
     method: 'POST',
     body: { instanceName: nome, qrcode: true, integration: 'WHATSAPP-BAILEYS' }
@@ -632,6 +714,7 @@ async function waCriarInstancia(nome) {
 
 // pede o QR code de uma instância que já existe
 async function waQrCode(nome) {
+  await carregaEvo();
   if (!evoPronta()) return { ok: false, error: 'Evolution nao configurada.' };
   const r = await evoFetch('/instance/connect/' + encodeURIComponent(nome));
   if (!r.ok) {
@@ -649,6 +732,7 @@ async function waQrCode(nome) {
 
 // estado da conexão: open / connecting / close
 async function waEstado(nome) {
+  await carregaEvo();
   if (!evoPronta()) return { ok: false, error: 'Evolution nao configurada.' };
   const r = await evoFetch('/instance/connectionState/' + encodeURIComponent(nome));
   if (!r.ok) return { ok: false, error: 'HTTP ' + r.status };
@@ -658,6 +742,7 @@ async function waEstado(nome) {
 
 // apaga a instância de vez (o QR antigo morre com ela)
 async function waApagarInstancia(nome) {
+  await carregaEvo();
   if (!evoPronta()) return { ok: false, error: 'Evolution nao configurada.' };
   const r = await evoFetch('/instance/delete/' + encodeURIComponent(nome), { method: 'DELETE' });
   // 404 = ja nao existe, o que para nos e sucesso
@@ -668,6 +753,7 @@ async function waApagarInstancia(nome) {
 // Recomeça do zero: desconecta, apaga e cria de novo.
 // É o que resolve instância travada em "connecting" que nunca aceita o QR.
 async function waRecriar(nome) {
+  await carregaEvo();
   if (!evoPronta()) return { ok: false, error: 'Evolution nao configurada.' };
   await waDesconectar(nome).catch(function () { return null; });
   await waApagarInstancia(nome).catch(function () { return null; });
@@ -684,6 +770,7 @@ async function waRecriar(nome) {
 
 // apaga todas as instâncias menos a que o sistema usa
 async function waLimparOutras(manter) {
+  await carregaEvo();
   if (!evoPronta()) return { ok: false, error: 'Evolution nao configurada.' };
   const todas = await listWhatsAppInstances();
   const alvos = todas.filter(function (i) { return i.name && i.name !== manter; });
@@ -698,6 +785,7 @@ async function waLimparOutras(manter) {
 }
 
 async function waDesconectar(nome) {
+  await carregaEvo();
   if (!evoPronta()) return { ok: false, error: 'Evolution nao configurada.' };
   const r = await evoFetch('/instance/logout/' + encodeURIComponent(nome), { method: 'DELETE' });
   return { ok: r.ok, error: r.ok ? null : 'HTTP ' + r.status };
@@ -705,6 +793,7 @@ async function waDesconectar(nome) {
 
 // liga o webhook da instância no nosso endereço (tenta v2, cai para v1)
 async function waWebhook(nome, url) {
+  await carregaEvo();
   if (!evoPronta()) return { ok: false, error: 'Evolution nao configurada.' };
   const eventos = ['MESSAGES_UPSERT'];
 
@@ -729,6 +818,7 @@ async function waWebhook(nome, url) {
 // Sem isso a gente configura no escuro: manda o pedido, ela responde
 // "ok", e ninguem confere se o endereco que ficou la e o nosso.
 async function waWebhookAtual(nome) {
+  await carregaEvo();
   if (!evoPronta()) return { ok: false, error: 'Evolution nao configurada.' };
   const r = await evoFetch('/webhook/find/' + encodeURIComponent(nome), { method: 'GET' });
   if (!r.ok) {
@@ -751,6 +841,9 @@ module.exports.waEstado = waEstado;
 module.exports.waDesconectar = waDesconectar;
 module.exports.waWebhook = waWebhook;
 module.exports.evoPronta = evoPronta;
+module.exports.carregaEvo = carregaEvo;
+module.exports.salvaServidorEvo = salvaServidorEvo;
+module.exports.enderecoEvo = enderecoEvo;
 module.exports.waApagarInstancia = waApagarInstancia;
 module.exports.waRecriar = waRecriar;
 module.exports.waLimparOutras = waLimparOutras;

@@ -81,6 +81,7 @@ const ACOES = {
   settings_save: 'ajustes', aurea_config_save: 'ajustes', wa_conectar: 'ajustes',
   wa_recriar: 'ajustes', wa_limpar: 'ajustes', wa_desconectar: 'ajustes',
   wa_webhook: 'ajustes', wa_qr: 'ajustes', wa_diagnostico: 'ajustes',
+  wa_servidor: 'ajustes', wa_servidor_salvar: 'ajustes',
 
   // --- gestao de usuarios: so o dono ---
   usuarios: 'usuarios', usuario_salvar: 'usuarios', usuario_excluir: 'usuarios',

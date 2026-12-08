@@ -76,6 +76,12 @@ Todo commit novo no GitHub gera um deploy automático.
 | `EVOLUTION_INSTANCE` | Nome da instância. Também pode ser escolhido no painel, em Ajustes | para WhatsApp |
 | `TWILIO_ACCOUNT_SID` `TWILIO_AUTH_TOKEN` `TWILIO_FROM` | Envio de SMS | para SMS |
 
+**WhatsApp sem mexer na Vercel:** o endereço e a chave da Evolution API também podem ser
+informados no painel, em **Ajustes → WhatsApp → Servidor do WhatsApp**. O sistema testa a
+conexão antes de salvar e passa a valer na hora (sem Redeploy). Se houver os dois, vale o
+do painel; "Voltar a usar o da Vercel" apaga o do painel. A chave fica guardada só no
+banco do servidor e nunca volta para a tela. Teste: `node tools/test-whatsapp-servidor.js`.
+
 **Sem chave de um canal o sistema não quebra.** Ele grava a mensagem com a situação
 `pendente_manual`, e você envia na mão. O e-mail do Resend sem domínio verificado só
 chega no endereço do dono da conta.
