@@ -254,8 +254,8 @@ function conta(leads) {
 const FREIO = {};
 function mandaPdf(res, r) {
   res.statusCode = 200;
-  res.setHeader('Content-Type', 'application/pdf');
-  res.setHeader('Content-Disposition', 'inline; filename="' + r.nome + '"');
+  res.setHeader('Content-Type', r.tipo || 'application/pdf');
+  res.setHeader('Content-Disposition', (r.tipo ? 'attachment' : 'inline') + '; filename="' + r.nome + '"');
   res.setHeader('Cache-Control', 'no-store');
   res.end(r.arquivo);
 }
@@ -363,7 +363,15 @@ module.exports = async function handler(req, res) {
         if (r.erro) return u.fail(res, r.status || 400, r.erro);
         return mandaPdf(res, r);
       }
+      // DOCX: a cópia editável (uso interno). Sai do mesmo texto congelado do contrato.
+      if (action === 'ct_docx') {
+        const r = await ct.docxInterno(params.id, autor);
+        if (r.erro) return u.fail(res, r.status || 400, r.erro);
+        return mandaPdf(res, r);
+      }
       if (action === 'ct_assinar_interno') return dizer(await ct.assinarInterno(await u.readBody(req), autor, req));
+      // Copiar o link de assinatura de UM signatário (quem confere a posse do contrato é a biblioteca).
+      if (action === 'ct_link') return dizer(await ct.linkDoSignatario(await u.readBody(req), autor));
       if (action === 'ct_formulario') {
         if (!gestor && !closer) return u.fail(res, 403, FORA_CT);
         // O que o CRM já sabe: as vendas recentes (com o lead de onde vieram).
@@ -396,6 +404,13 @@ module.exports = async function handler(req, res) {
         return dizer(await ct.consultaCnpj(params.cnpj));
       }
       if (action === 'ct_gerar') return dizer(await ct.gerar(await u.readBody(req), autor, req));
+      // Prévia: o mesmo caminho do "gerar", sem gravar nada.
+      if (action === 'ct_previa') return dizer(await ct.gerar(await u.readBody(req), autor, req, { previa: true }));
+      // O texto do modelo, para a closer ajustar uma CÓPIA (o modelo mestre só muda em ct_modelo_salvar, do gestor).
+      if (action === 'ct_modelo_texto') {
+        if (!gestor && !closer) return u.fail(res, 403, FORA_CT);
+        return dizer(await ct.textoDoModelo(params.id));
+      }
       if (action === 'ct_reenviar') { const b = await u.readBody(req); return dizer(await ct.reenviar(b.id, b.canais, autor)); }
       if (action === 'ct_cancelar') { const b = await u.readBody(req); return dizer(await ct.cancelar(b.id, autor)); }
 
