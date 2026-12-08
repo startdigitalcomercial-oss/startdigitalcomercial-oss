@@ -534,6 +534,10 @@ module.exports = async function handler(req, res) {
     const session = entrada.session;
     const papel = entrada.papel;
 
+    // O servidor do WhatsApp pode vir do painel (Ajustes) ou da Vercel:
+    // deixa carregado para as telas saberem se o WhatsApp esta pronto.
+    await send.carregaEvo();
+
     // quem sou eu (a tela usa para montar o menu e mostrar o nome)
     if (action === 'usuarios_eu') {
       // A Automacao existe inteira por baixo — este ajuste so decide se
@@ -1398,6 +1402,17 @@ module.exports = async function handler(req, res) {
     // ==========================================================
     // WHATSAPP — conectar por QR code
     // ==========================================================
+    // O servidor do WhatsApp (Evolution) informado pelo painel. A chave
+    // entra, mas nunca volta: a tela só fica sabendo SE há chave.
+    if (action === 'wa_servidor') {
+      const evo = await send.carregaEvo(true);
+      return u.ok(res, { api_url: evo.base, tem_chave: !!evo.key, origem: evo.origem });
+    }
+    if (action === 'wa_servidor_salvar') {
+      const r = await send.salvaServidorEvo(await u.readBody(req));
+      if (r.erro) return u.fail(res, r.status || 400, r.erro);
+      return u.ok(res, r);
+    }
     if (action === 'wa_status') {
       const instancias = await send.listWhatsAppInstances();
       const w = await getSetting('whatsapp', {});
