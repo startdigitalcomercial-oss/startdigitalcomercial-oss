@@ -118,12 +118,21 @@ async function carregaWhatsApp() {
   if (!box) return;
   let d;
   try { d = await api('wa_status'); }
-  catch (e) { box.innerHTML = '<div class="alert alert-erro" style="margin:0">' + esc(e.message) + '</div>'; return; }
+  catch (e) {
+    // "fetch failed" = o servidor do WhatsApp não atendeu. Mostra o que é
+    // e deixa o formulário do servidor à mão, para conferir o endereço.
+    box.innerHTML = '<div class="alert alert-erro" style="margin:0">' + (/fetch failed/i.test(e.message)
+      ? '<strong>O servidor do WhatsApp não respondeu.</strong> O endereço pode estar errado, ou o servidor ainda não terminou de instalar. Confira abaixo.'
+      : esc(e.message)) + '</div>';
+    waServidor(box, true);
+    return;
+  }
 
   if (!d.configurada) {
     box.innerHTML = '<div class="alert alert-aviso" style="margin:0">' +
-      'Faltam as variáveis <code>EVOLUTION_API_URL</code> e <code>EVOLUTION_API_KEY</code> na Vercel. ' +
-      'Depois de colocar, faça Redeploy e volte aqui.</div>';
+      '<strong>Falta dizer qual é o servidor do WhatsApp.</strong> Informe abaixo o endereço e a chave da Evolution API ' +
+      '(ou coloque as variáveis <code>EVOLUTION_API_URL</code> e <code>EVOLUTION_API_KEY</code> na Vercel e faça Redeploy).</div>';
+    waServidor(box, true);
     return;
   }
 
@@ -171,6 +180,46 @@ async function carregaWhatsApp() {
       : '');
 
   ligaWhatsApp(inst);
+  waServidor(box, false);
+}
+
+/* O SERVIDOR do WhatsApp (Evolution API): endereço e chave, informados
+   aqui mesmo — sem precisar mexer na Vercel. Só quem cuida dos Ajustes
+   vê este bloco. A chave entra e nunca volta para a tela. */
+async function waServidor(box, aberto) {
+  let s;
+  try { s = await api('wa_servidor'); } catch (e) { return; }      // sem permissão: o bloco não aparece
+  const velho = document.getElementById('wa-servidor');
+  if (velho) velho.remove();
+  const onde = s.origem === 'painel' ? 'informado aqui no painel' : (s.origem === 'vercel' ? 'vindo das variáveis da Vercel' : 'ainda não informado');
+  box.insertAdjacentHTML('beforeend',
+    '<details id="wa-servidor" style="margin-top:16px;border-top:1px solid var(--hairline);padding-top:14px"' + (aberto ? ' open' : '') + '>' +
+    '<summary style="cursor:pointer"><b>Servidor do WhatsApp</b> <span class="small muted">' + (s.api_url ? esc(s.api_url.replace(/^https?:\/\//, '')) + ' · ' : '') + onde + '</span></summary>' +
+    '<form id="wa-servidor-form" style="display:grid;gap:12px;margin-top:12px;max-width:560px">' +
+      '<div class="field"><label for="wa-srv-url">Endereço da Evolution API</label><input type="url" id="wa-srv-url" placeholder="https://seu-servidor.exemplo.com" value="' + esc(s.origem === 'painel' ? s.api_url : '') + '" autocomplete="off"></div>' +
+      '<div class="field"><label for="wa-srv-chave">Chave de API</label><input type="password" id="wa-srv-chave" autocomplete="new-password" placeholder="' + (s.origem === 'painel' ? 'Em branco = manter a chave já salva' : 'Cole a chave do servidor') + '"></div>' +
+      '<div class="row row-wrap"><button class="btn btn-sm" id="wa-srv-salvar">Testar e salvar</button>' +
+        (s.origem === 'painel' ? '<button type="button" class="btn btn-sm btn-ghost" id="wa-srv-limpar">Voltar a usar o da Vercel</button>' : '') + '</div>' +
+      '<div class="small muted">O sistema testa a conexão antes de salvar. Vale na hora, sem Redeploy. Trocar de servidor desconecta o número: depois é preciso gerar o QR code de novo.</div>' +
+      '<div id="wa-srv-res"></div></form></details>');
+  const el = function (id) { return document.getElementById(id); };
+  el('wa-servidor-form').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    const b = el('wa-srv-salvar'); b.disabled = true; b.textContent = 'Testando…';
+    try {
+      const r = await api('wa_servidor_salvar', { body: { api_url: el('wa-srv-url').value, api_key: el('wa-srv-chave').value } });
+      toast('Servidor do WhatsApp salvo' + (r.instancias ? ' (' + r.instancias + ' instância' + (r.instancias > 1 ? 's' : '') + ' encontrada' + (r.instancias > 1 ? 's' : '') + ')' : ''));
+      carregaWhatsApp();
+    } catch (e) {
+      el('wa-srv-res').innerHTML = '<div class="alert alert-erro" style="margin:0">' + esc(e.message) + '</div>';
+      b.disabled = false; b.textContent = 'Testar e salvar';
+    }
+  });
+  if (el('wa-srv-limpar')) el('wa-srv-limpar').addEventListener('click', async function () {
+    if (!confirm('Apagar o servidor informado aqui e voltar a usar o que está nas variáveis da Vercel?')) return;
+    try { await api('wa_servidor_salvar', { body: { limpar: true } }); toast('Voltou a usar o servidor da Vercel'); carregaWhatsApp(); }
+    catch (e) { toast(e.message, true); }
+  });
 }
 
 function ligaWhatsApp(inst) {
