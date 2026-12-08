@@ -11,7 +11,7 @@
    servidor registrou. E não fica parada: a cada poucos segundos
    pergunta se algo mudou (o servidor responde "igual" quando não).
    ============================================================ */
-const CT = { eu: null, vista: 'lista', lista: null, selo: '', filtro: { q: '', status: '', closer: '' }, id: null, marca: '', relogio: null };
+const CT = { eu: null, vista: 'lista', lista: null, selo: '', filtro: { q: '', status: '', closer: '' }, aberto: { historico: false, documento: false }, atalho: null, id: null, marca: '', relogio: null };
 
 function ctDinheiro(c) { return (Number(c || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
 function ctData(iso, hora) {
@@ -62,7 +62,23 @@ const CT_ESPERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" c
     '.ct-bonus{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}' +
     '.ct-bonus label{display:flex;gap:10px;align-items:flex-start;padding:11px 12px;border-radius:12px;border:1px solid var(--hairline);background:var(--surface-2);cursor:pointer}' +
     '.ct-bonus small{display:block;color:var(--label-2);white-space:pre-line;margin-top:2px;font-size:12.5px;line-height:1.4}' +
-    '.ct-cnpj-aviso{font-size:13px;margin-top:6px;min-height:18px;color:var(--label-2)}';
+    '.ct-cnpj-aviso{font-size:13px;margin-top:6px;min-height:18px;color:var(--label-2)}' +
+    '.ct-card-selo{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:600;background:var(--purple-tint,rgba(189,113,223,.18));color:var(--purple-soft,var(--label))}' +
+    '.ct-sig{display:flex;gap:12px;padding:11px 0;border-top:1px solid var(--hairline)}.ct-sig-ico{font-size:18px;line-height:1.3}' +
+    '.ct-ver{margin-top:6px}.ct-ver summary{cursor:pointer;font-size:13px;color:var(--label-2);width:max-content}' +
+    '.ct-sanfona>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none}.ct-sanfona>summary::-webkit-details-marker{display:none}' +
+    '.ct-sanfona>summary h2{margin:0;flex:1}.ct-seta{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .18s}.ct-sanfona[open] .ct-seta{transform:rotate(180deg)}' +
+    '.ct-sanfona>summary:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:6px}' +
+    // o "papel" do contrato: branco, como o documento que o cliente vê
+    '.ct-doc{margin-top:14px;background:#fff;color:#16181d;border-radius:12px;padding:26px 28px;font-size:14px;line-height:1.62;max-height:520px;overflow:auto;overflow-wrap:anywhere}' +
+    '.ct-doc h4{margin:16px 0 6px;font-size:14.5px;font-weight:700;color:#16181d}.ct-doc h4:first-child{margin-top:0}.ct-doc p{margin:0 0 10px}.ct-doc ul{margin:0 0 10px;padding-left:20px}.ct-doc li{margin:2px 0}.ct-doc b{font-weight:700}' +
+    '.ct-doc-pe{margin-top:18px;padding-top:10px;border-top:1px solid #d9dde5;font-size:11.5px;color:#5b6272;line-height:1.5}' +
+    '.ct-bloco{border:1px solid var(--hairline);border-radius:12px;padding:10px 12px;background:var(--surface-2)}.ct-bloco.alterado{border-color:var(--accent)}' +
+    '.ct-bloco-topo{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;min-height:28px}' +
+    '.ct-bloco [hidden],.ct-doc[hidden],#cn-editor[hidden]{display:none!important}' +
+    '.ct-bloco textarea{min-height:44px;font-size:14px;line-height:1.55;resize:vertical}' +
+    '.ct-mini{height:28px;padding:0 9px;border-radius:8px;border:1px solid var(--hairline);background:transparent;color:var(--label);font-size:12.5px;cursor:pointer}.ct-mini:hover{border-color:var(--hairline-strong)}' +
+    '.ct-campos{display:flex;flex-wrap:wrap;gap:6px}.ct-campos button{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}';
   document.head.appendChild(e);
 })();
 
@@ -82,6 +98,14 @@ async function ctAjustaMenu() {
       g.style.display = '';
     }
     b.style.display = '';
+    // O link de assinatura de um signatário interno traz a pessoa direto
+    // para o contrato (#contrato=ID) — depois de entrar com o próprio login.
+    const m = /[#&]contrato=([0-9a-f-]{36})\b/i.exec(location.hash);
+    if (m) {
+      CT.atalho = m[1];
+      try { history.replaceState(null, '', location.pathname + location.search); } catch (x) { /* sem history: segue */ }
+      b.click();
+    }
   } catch (e) { /* sem resposta: o menu fica como o servidor mandou */ }
 }
 
@@ -95,7 +119,8 @@ async function carregaContratos() {
     return;
   }
   CT.vista = 'lista'; CT.selo = '';
-  ctLista(true);
+  if (CT.atalho) { const alvo = CT.atalho; CT.atalho = null; ctDetalhe(alvo, true); }
+  else ctLista(true);
   // sem F5: pergunta de tempos em tempos; o servidor diz "igual" se nada mudou
   CT.relogio = setInterval(function () {
     if (document.hidden || !ctPainel().offsetParent) return;
@@ -150,7 +175,7 @@ function ctDesenhaLista() {
       const aberto = c.status === 'aguardando' || c.status === 'parcial';
       const faixa = c.status === 'concluido' ? 'Assinado' : (aberto ? 'Aguardando (' + c.assinadas + ' de ' + c.total + ')' : c.status_nome);
       return '<div class="ct-card" role="button" tabindex="0" data-ct-abre="' + c.id + '" title="' + esc(c.codigo + (c.closer_nome ? ' · ' + c.closer_nome : '')) + '">' +
-        '<span class="ct-card-nome">' + esc(c.cliente_nome) + (c.versao > 1 ? ' (v' + c.versao + ')' : '') + '</span>' +
+        '<span class="ct-card-nome">' + esc(c.cliente_nome) + (c.versao > 1 ? ' (v' + c.versao + ')' : '') + (c.tipo === 'personalizado' ? '<i class="ct-card-selo" style="font-style:normal">Personalizado</i>' : '') + '</span>' +
         '<span class="ct-card-data">' + ctDataCurta(c.created_at) + '</span>' +
         '<span class="ct-faixa ct-faixa-' + c.status + '">' + esc(faixa) + '</span>' +
         '<span class="ct-partes">' + c.partes.map(function (p) { return '<span class="ct-parte' + (p.ok ? ' ok' : '') + '">' + (p.ok ? CT_OK : CT_ESPERA) + '<span>' + esc(p.nome) + '</span></span>'; }).join('') + '</span>' +
@@ -222,7 +247,7 @@ async function ctNovo(base) {
     (f.vendas.length && !base.substitui_id ? '<div class="field"><label for="cn-venda">Puxar os dados de uma venda</label><select id="cn-venda"><option value="">Preencher à mão</option>' +
       f.vendas.map(function (v, n) { return '<option value="' + n + '">' + ctData(v.created_at) + ' · ' + esc(v.cliente) + ' · ' + ctDinheiro(v.valor_centavos) + '</option>'; }).join('') + '</select></div>' : '') +
     '<div class="grid grid-2"><div class="field"><label for="cn-modelo">Modelo de contrato <span class="req">*</span></label><select id="cn-modelo">' +
-      f.modelos.map(function (m) { return '<option value="' + m.id + '">' + esc(m.nome) + (m.padrao ? '' : ' (personalizado)') + '</option>'; }).join('') + '</select></div>' +
+      f.modelos.map(function (m) { return '<option value="' + m.id + '"' + (base.modelo_id === m.id ? ' selected' : '') + '>' + esc(m.nome) + (m.padrao ? '' : ' (personalizado)') + '</option>'; }).join('') + '</select></div>' +
       (f.closers.length ? '<div class="field"><label for="cn-closer">Closer responsável</label><select id="cn-closer"><option value="">—</option>' +
         f.closers.map(function (c) { return '<option value="' + c.id + '"' + (base.closer_id === c.id ? ' selected' : '') + '>' + esc(c.nome) + '</option>'; }).join('') + '</select></div>' : '<div></div>') + '</div>' +
     '<div class="grid grid-2"><div class="field"><label for="cn-doc">CPF ou CNPJ</label><input type="text" id="cn-doc" value="' + esc(base.documento || '') + '" maxlength="20" autocomplete="off" placeholder="Digite o CNPJ e os dados da empresa vêm sozinhos">' +
@@ -242,7 +267,10 @@ async function ctNovo(base) {
         return '<label><input type="checkbox" data-cn-bonus="' + b.id + '"' + (marcado ? ' checked' : '') + '><span><b>' + esc(b.nome) + '</b>' + (b.descricao ? '<small>' + esc(b.descricao) + '</small>' : '') + '</span></label>';
       }).join('') + '</div><div class="small muted" style="margin-top:6px">Os bônus marcados entram no texto do contrato.</div></div>'
       : (CT.eu.gestor ? '<div class="small muted">Nenhum bônus cadastrado ainda. Cadastre em Contratos → Bônus para oferecer aqui.</div>' : '')) +
-    '<div class="row"><button class="btn btn-lg" id="cn-gerar">Gerar e enviar contrato</button><span class="small muted">O cliente recebe o link por WhatsApp e e-mail.</span></div>' +
+    '<div id="cn-editor" hidden></div>' +
+    '<div id="cn-previa"></div>' +
+    '<div class="row row-wrap"><button type="button" class="btn btn-ghost" id="cn-alterar">Alterar contrato</button><button type="button" class="btn btn-ghost" id="cn-ver-previa">Visualizar prévia</button>' +
+      '<button class="btn btn-lg" id="cn-gerar">Gerar e enviar contrato</button><span class="small muted">O cliente recebe o link por WhatsApp e e-mail.</span></div>' +
     '<div id="cn-saida"></div></form></div>';
   const $ = function (id) { return document.getElementById(id); };
   let venda = null;
@@ -287,18 +315,162 @@ async function ctNovo(base) {
     if (venda.cnpj) { $('cn-doc').value = venda.cnpj; buscaCnpj(); }
     if ($('cn-closer') && venda.closer_id) $('cn-closer').value = venda.closer_id;
   });
+  // O pedido que vai ao servidor — o MESMO para a prévia e para o envio,
+  // assim a prévia mostra exatamente o que será enviado.
+  const pedido = function () {
+    const p = {
+      idem: idem, modelo_id: $('cn-modelo').value, closer_id: $('cn-closer') ? $('cn-closer').value : undefined,
+      cliente_nome: $('cn-cliente').value, razao_social: $('cn-razao').value, documento: $('cn-doc').value, responsavel: $('cn-resp').value,
+      endereco: $('cn-end').value,
+      bonus_ids: Array.prototype.map.call(ctPainel().querySelectorAll('[data-cn-bonus]:checked'), function (x) { return x.dataset.cnBonus; }),
+      email: $('cn-email').value, whatsapp: $('cn-zap').value, servico: $('cn-servico').value, valor: $('cn-valor').value,
+      data_inicio: $('cn-inicio').value, condicoes: $('cn-cond').value, observacoes: $('cn-obs').value,
+      venda_id: venda ? venda.id : (base.venda_id || undefined), lead_id: venda ? venda.lead_id : (base.lead_id || undefined), substitui_id: base.substitui_id || undefined };
+    if (ed.pronto && edAlterados() > 0) p.corpo_personalizado = edTexto();
+    return p;
+  };
+
+  /* ---------- ALTERAR CONTRATO: uma CÓPIA do modelo, só deste contrato ---------- */
+  // ed.blocos: cada cláusula/parágrafo do modelo. orig = como veio do modelo
+  // (null se a closer acrescentou); texto = como está agora ('' = removida).
+  const ed = { pronto: false, modeloId: '', campos: [], blocos: [], original: '', foco: null };
+  const limpaT = function (t) { return String(t == null ? '' : t).replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(); };
+  const parte = function (t) { return limpaT(t).split(/\n{2,}/).filter(function (x) { return x.trim(); }); };
+  const edTexto = function () { return ed.blocos.map(function (b) { return limpaT(b.texto); }).filter(Boolean).join('\n\n'); };
+  const edAlterados = function () { return edTexto() === ed.original ? 0 : (ed.blocos.filter(function (b) { return b.orig === null ? limpaT(b.texto) : limpaT(b.texto) !== b.orig; }).length || 1); };
+  const edCarrega = async function (preset) {
+    const m = await apiCm('ct_modelo_texto', { params: { id: $('cn-modelo').value } });
+    ed.modeloId = m.id; ed.campos = m.campos; ed.original = limpaT(m.corpo);
+    const orig = parte(m.corpo);
+    if (preset) {                       // nova versão: continua do texto alterado da versão anterior
+      const atual = parte(preset);
+      ed.blocos = atual.map(function (t, i) { return { orig: atual.length === orig.length ? orig[i] : null, texto: t }; });
+    } else ed.blocos = orig.map(function (t) { return { orig: t, texto: t }; });
+    ed.pronto = true;
+  };
+  const edResumo = function () {
+    const n = ed.pronto ? edAlterados() : 0;
+    if ($('cn-ed-resumo')) $('cn-ed-resumo').textContent = n ? n + (n === 1 ? ' trecho alterado' : ' trechos alterados') + ' — este contrato sai como personalizado' : 'Nenhuma alteração: igual ao modelo';
+    $('cn-alterar').textContent = n ? 'Alterar contrato (' + n + ')' : 'Alterar contrato';
+    $('cn-previa').innerHTML = '';     // mudou algo: a prévia antiga não vale mais
+  };
+  const edDesenha = function () {
+    const caixa = $('cn-editor');
+    caixa.hidden = false;
+    caixa.innerHTML = '<div class="alert alert-info" style="margin:0 0 12px">As alterações realizadas aqui serão aplicadas somente a este contrato e não modificarão o modelo original.</div>' +
+      '<div class="row row-wrap" style="margin-bottom:10px"><span class="small muted" id="cn-ed-resumo" style="flex:1 1 200px"></span>' +
+        '<button type="button" class="btn btn-sm btn-ghost" id="cn-ed-restaurar">Restaurar modelo original</button><button type="button" class="btn btn-sm btn-ghost" id="cn-ed-fechar">Fechar edição</button></div>' +
+      '<div class="small muted" style="margin-bottom:6px">Campos que o sistema preenche sozinho (clique para inserir onde o cursor está). Não apague as chaves: <code>{{valor}}</code> vira o valor do contrato.</div>' +
+      '<div class="ct-campos" style="margin-bottom:12px">' + ed.campos.map(function (c) { return '<button type="button" class="ct-mini" data-ed-campo="' + c + '">{{' + c + '}}</button>'; }).join('') + '</div>' +
+      '<div style="display:grid;gap:10px">' + ed.blocos.map(function (b, i) {
+        const mudou = b.orig === null || limpaT(b.texto) !== b.orig, removida = b.orig !== null && !limpaT(b.texto);
+        return '<div class="ct-bloco' + (mudou ? ' alterado' : '') + '" data-ed-bloco="' + i + '"><div class="ct-bloco-topo">' +
+          '<span class="tag ' + (b.orig === null ? 'tag-azul' : 'tag-roxo') + '" data-ed-selo' + (mudou ? '' : ' hidden') + '>' + (b.orig === null ? 'Acrescentada' : (removida ? 'Removida' : 'Alterada')) + '</span><span style="flex:1"></span>' +
+          '<button type="button" class="ct-mini" data-ed-acao="titulo" title="Transforma este parágrafo em título">Título</button>' +
+          '<button type="button" class="ct-mini" data-ed-acao="negrito" title="Negrito no trecho selecionado"><b>N</b></button>' +
+          '<button type="button" class="ct-mini" data-ed-acao="lista" title="Transforma as linhas em itens de lista">• Lista</button>' +
+          '<button type="button" class="ct-mini" data-ed-acao="abaixo" title="Acrescenta um parágrafo depois deste">+ Parágrafo</button>' +
+          (b.orig === null ? '<button type="button" class="ct-mini" data-ed-acao="excluir">Excluir</button>'
+            : '<button type="button" class="ct-mini" data-ed-acao="remover"' + (removida ? ' hidden' : '') + '>Remover</button><button type="button" class="ct-mini" data-ed-acao="restaurar"' + (mudou ? '' : ' hidden') + '>Restaurar original</button>') +
+          '</div><textarea aria-label="Texto do trecho ' + (i + 1) + '" placeholder="' + (b.orig !== null ? 'Cláusula removida deste contrato. Use Restaurar original para trazer de volta.' : 'Escreva o novo parágrafo') + '">' + esc(b.texto) + '</textarea></div>';
+      }).join('') + '</div>';
+    const ajusta = function (ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 4, 420) + 'px'; };
+    caixa.querySelectorAll('[data-ed-bloco]').forEach(function (el) {
+      const i = Number(el.dataset.edBloco), b = ed.blocos[i], ta = el.querySelector('textarea');
+      ajusta(ta);
+      const marca = function () {
+        const mudou = b.orig === null || limpaT(b.texto) !== b.orig, removida = b.orig !== null && !limpaT(b.texto);
+        el.classList.toggle('alterado', mudou);
+        const selo = el.querySelector('[data-ed-selo]'); selo.hidden = !mudou; if (b.orig !== null) selo.textContent = removida ? 'Removida' : 'Alterada';
+        const r = el.querySelector('[data-ed-acao="restaurar"]'); if (r) r.hidden = !mudou;
+        const x = el.querySelector('[data-ed-acao="remover"]'); if (x) x.hidden = removida;
+        edResumo();
+      };
+      ta.addEventListener('input', function () { b.texto = ta.value; ajusta(ta); marca(); });
+      ta.addEventListener('focus', function () { ed.foco = ta; });
+      el.querySelectorAll('[data-ed-acao]').forEach(function (bt) {
+        bt.addEventListener('click', function () {
+          const acao = bt.dataset.edAcao;
+          if (acao === 'restaurar') { b.texto = b.orig; ta.value = b.orig; }
+          else if (acao === 'remover') { b.texto = ''; ta.value = ''; }
+          else if (acao === 'excluir') { ed.blocos.splice(i, 1); edDesenha(); return; }
+          else if (acao === 'abaixo') { ed.blocos.splice(i + 1, 0, { orig: null, texto: '' }); edDesenha(); const n = $('cn-editor').querySelector('[data-ed-bloco="' + (i + 1) + '"] textarea'); if (n) n.focus(); return; }
+          else if (acao === 'titulo') { ta.value = /^#\s+/.test(ta.value) ? ta.value.replace(/^#\s+/, '') : '# ' + ta.value.replace(/\n+/g, ' '); b.texto = ta.value; }
+          else if (acao === 'lista') {
+            const linhas = ta.value.split('\n'), todas = linhas.filter(function (l) { return l.trim(); }).every(function (l) { return /^\s*-\s+/.test(l); });
+            ta.value = linhas.map(function (l) { return !l.trim() ? l : (todas ? l.replace(/^\s*-\s+/, '') : (/^\s*-\s+/.test(l) ? l : '- ' + l)); }).join('\n'); b.texto = ta.value;
+          } else if (acao === 'negrito') {
+            const a = ta.selectionStart, z = ta.selectionEnd;
+            if (a === z) { toast('Selecione o trecho que deve ficar em negrito.', true); return; }
+            const meio = ta.value.slice(a, z);
+            ta.value = ta.value.slice(0, a) + (/^\*\*[\s\S]*\*\*$/.test(meio) ? meio.slice(2, -2) : '**' + meio + '**') + ta.value.slice(z); b.texto = ta.value;
+          }
+          ajusta(ta); marca();
+        });
+      });
+    });
+    caixa.querySelectorAll('[data-ed-campo]').forEach(function (bt) {
+      bt.addEventListener('click', function () {
+        const ta = ed.foco && document.body.contains(ed.foco) ? ed.foco : null;
+        if (!ta) { toast('Clique primeiro no texto onde o campo deve entrar.', true); return; }
+        const a = ta.selectionStart, campo = '{{' + bt.dataset.edCampo + '}}';
+        ta.value = ta.value.slice(0, a) + campo + ta.value.slice(ta.selectionEnd);
+        ta.focus(); ta.setSelectionRange(a + campo.length, a + campo.length);
+        ta.dispatchEvent(new Event('input'));
+      });
+    });
+    $('cn-ed-fechar').addEventListener('click', function () { caixa.hidden = true; });
+    $('cn-ed-restaurar').addEventListener('click', function () {
+      if (!confirm('Restaurar o modelo original? Todas as alterações feitas neste contrato serão desfeitas. O modelo não muda.')) return;
+      ed.blocos = parte(ed.original).map(function (t) { return { orig: t, texto: t }; });
+      edDesenha();
+    });
+    edResumo();
+  };
+  const edAbre = async function (preset) {
+    const b = $('cn-alterar'); b.disabled = true;
+    try {
+      if (!ed.pronto || ed.modeloId !== $('cn-modelo').value) await edCarrega(preset);
+      edDesenha();
+      if (!preset) $('cn-editor').scrollIntoView({ block: 'nearest' });
+    } catch (e) { toast(e.message, true); }
+    b.disabled = false;
+  };
+  $('cn-alterar').addEventListener('click', function () { if (!$('cn-editor').hidden) { $('cn-editor').hidden = true; return; } edAbre(); });
+  // trocar de modelo joga fora a cópia alterada (com aviso)
+  let modeloAtual = $('cn-modelo').value;
+  $('cn-modelo').addEventListener('change', function () {
+    if (ed.pronto && edAlterados() > 0 && !confirm('Trocar de modelo descarta as alterações feitas neste contrato. Continuar?')) { $('cn-modelo').value = modeloAtual; return; }
+    modeloAtual = $('cn-modelo').value; ed.pronto = false; $('cn-editor').hidden = true; $('cn-editor').innerHTML = ''; $('cn-previa').innerHTML = '';
+    $('cn-alterar').textContent = 'Alterar contrato';
+  });
+  // qualquer dado mudado depois da prévia: ela some (para ninguém confiar numa prévia velha)
+  $('ct-form').addEventListener('input', function (ev) { if (!ev.target.closest('#cn-editor')) $('cn-previa').innerHTML = ''; });
+  if (base.texto_editado) edAbre(base.texto_editado);
+
+  /* ---------- VISUALIZAR PRÉVIA ---------- */
+  $('cn-ver-previa').addEventListener('click', async function () {
+    const b = $('cn-ver-previa'); b.disabled = true; $('cn-saida').innerHTML = '';
+    try {
+      const r = await apiCm('ct_previa', { body: pedido() });
+      $('cn-previa').innerHTML = '<div class="row row-wrap" style="margin:4px 0 0"><strong>Prévia — é exatamente isto que será enviado</strong>' +
+        (r.tipo === 'personalizado' ? '<span class="tag tag-roxo">Personalizado</span>' : '') + '<span class="small muted">' + esc(r.modelo_nome) + (r.versao > 1 ? ' · versão ' + r.versao : '') + '</span></div>' +
+        '<div class="ct-doc" id="cn-previa-doc">' + ctTexto(r.texto) + '<div class="ct-doc-pe"><b>StartDigital</b> · ' + r.rodape.map(esc).join('<br>') + '</div></div>' +
+        '<div class="small muted" style="margin-top:10px"><b>Quem assina:</b> ' + r.signatarios.map(function (s) {
+          return esc(s.nome) + ' (' + esc(s.papel) + (s.cliente ? ' — recebe o link' : (s.automatica ? ' — assinatura automática autorizada' : ' — assina à mão, com a senha')) + ')';
+        }).join(' · ') + '</div>' +
+        (r.tipo === 'personalizado' && r.signatarios.some(function (s) { return !s.cliente && !s.automatica; }) ? '<div class="alert alert-info" style="margin:10px 0 0">Contrato personalizado: as assinaturas internas não são automáticas. Cada signatário da Start assina este contrato com a própria senha — depois de gerar, use <b>Copiar link de assinatura</b> para avisá-los.</div>' : '') +
+        '<div class="small muted" style="margin-top:8px">O código do contrato e o hash só existem depois do envio; na prévia aparece ' + esc(r.codigo) + '.</div>';
+      $('cn-previa').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    } catch (e) { $('cn-saida').innerHTML = '<div class="alert alert-erro" style="margin:0">' + esc(e.message) + '</div>'; }
+    b.disabled = false;
+  });
+
   $('ct-form').addEventListener('submit', async function (ev) {
     ev.preventDefault();
     const b = $('cn-gerar'); b.disabled = true; b.innerHTML = '<span class="spinner"></span> Gerando…';
     try {
-      const r = await apiCm('ct_gerar', { body: {
-        idem: idem, modelo_id: $('cn-modelo').value, closer_id: $('cn-closer') ? $('cn-closer').value : undefined,
-        cliente_nome: $('cn-cliente').value, razao_social: $('cn-razao').value, documento: $('cn-doc').value, responsavel: $('cn-resp').value,
-        endereco: $('cn-end').value,
-        bonus_ids: Array.prototype.map.call(ctPainel().querySelectorAll('[data-cn-bonus]:checked'), function (x) { return x.dataset.cnBonus; }),
-        email: $('cn-email').value, whatsapp: $('cn-zap').value, servico: $('cn-servico').value, valor: $('cn-valor').value,
-        data_inicio: $('cn-inicio').value, condicoes: $('cn-cond').value, observacoes: $('cn-obs').value,
-        venda_id: venda ? venda.id : (base.venda_id || undefined), lead_id: venda ? venda.lead_id : (base.lead_id || undefined), substitui_id: base.substitui_id || undefined } });
+      const r = await apiCm('ct_gerar', { body: pedido() });
       toast('Contrato ' + r.codigo + ' gerado.');
       ctDetalhe(r.id, true);
     } catch (e) {
@@ -309,8 +481,54 @@ async function ctNovo(base) {
 }
 
 /* ---------------- DETALHE ---------------- */
+// O texto do contrato com a formatação simples: "# Título", "- item" e **negrito**.
+function ctTexto(corpo) {
+  const forte = function (t) { return esc(t).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>'); };
+  return String(corpo || '').split(/\n{2,}/).map(function (par) {
+    par = par.trim();
+    if (!par) return '';
+    if (/^#\s+/.test(par) && par.indexOf('\n') < 0) return '<h4>' + esc(par.replace(/^#\s+/, '').replace(/\*\*/g, '')) + '</h4>';
+    let html = '', linhas = [], itens = [];
+    const soltaP = function () { if (linhas.length) { html += '<p>' + linhas.join('<br>') + '</p>'; linhas = []; } };
+    const soltaL = function () { if (itens.length) { html += '<ul>' + itens.join('') + '</ul>'; itens = []; } };
+    par.split('\n').forEach(function (ln) {
+      if (/^\s*-\s+/.test(ln)) { soltaP(); itens.push('<li>' + forte(ln.replace(/^\s*-\s+/, '')) + '</li>'); }
+      else { soltaL(); linhas.push(forte(ln)); }
+    });
+    soltaP(); soltaL();
+    return html;
+  }).join('');
+}
+// Baixa um arquivo do servidor (PDF ou DOCX) pelo próprio navegador.
+async function ctBaixa(acao, id, nome) {
+  try {
+    const r = await fetch('/api/comercial?action=' + acao + '&id=' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + TOKEN } });
+    if (!r.ok) throw new Error(((await r.json().catch(function () { return {}; })).error) || 'Não consegui gerar o arquivo.');
+    const url = URL.createObjectURL(await r.blob()), a = document.createElement('a');
+    a.href = url; a.download = nome; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+  } catch (e) { toast(e.message, true); }
+}
+// Copia sem abrir janela. Se o navegador não deixar copiar sozinho, o
+// link aparece ali mesmo, selecionado, com um botão "Copiar".
+async function ctCopia(texto, onde) {
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('sem');
+    await navigator.clipboard.writeText(texto);
+    toast('✅ Link copiado');
+  } catch (e) {
+    onde.innerHTML = '<div class="row" style="margin-top:8px;gap:6px"><input type="text" readonly value="' + esc(texto) + '" style="height:36px;font-size:12.5px" aria-label="Link de assinatura"><button type="button" class="btn btn-sm">Copiar</button></div>';
+    const campo = onde.querySelector('input');
+    campo.focus(); campo.select();
+    onde.querySelector('button').addEventListener('click', function () {
+      campo.select();
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto); else document.execCommand('copy'); toast('✅ Link copiado'); } catch (x) { toast('Selecione o link e copie.', true); }
+    });
+  }
+}
+
 async function ctDetalhe(id, forca) {
-  if (forca) { CT.vista = 'detalhe'; CT.id = id; CT.marca = ''; ctPainel().innerHTML = '<div class="loading-page">Carregando…</div>'; }
+  if (forca) { CT.vista = 'detalhe'; CT.id = id; CT.marca = ''; CT.aberto = { historico: false, documento: false }; ctPainel().innerHTML = '<div class="loading-page">Carregando…</div>'; }
   let d; try { d = await apiCm('ct_detalhe', { params: { id: id } }); } catch (e) { if (forca) { toast(e.message, true); carregaContratos(); } return; }
   if (CT.vista !== 'detalhe' || CT.id !== id) return;
   const marca = JSON.stringify([d.contrato.status, d.contrato.envio, d.assinaturas, d.eventos.length]);
@@ -321,47 +539,78 @@ async function ctDetalhe(id, forca) {
   const feitas = d.assinaturas.filter(function (a) { return a.status === 'assinado'; }).length;
   ctPainel().innerHTML =
     '<div class="row row-wrap" style="margin:14px 0"><button class="btn btn-sm btn-ghost" id="ct-voltar">← Contratos</button>' +
-      '<strong style="font-size:18px">' + esc(c.cliente_nome) + '</strong>' + ctTag(c.status, c.status_nome) +
-      '<span class="small muted">' + esc(c.codigo) + ' · versão ' + c.versao + ' · ' + (c.tipo === 'padrao' ? 'contrato padrão' : 'contrato personalizado') + '</span></div>' +
+      '<strong style="font-size:18px">Contrato — ' + esc(c.cliente_nome) + '</strong>' + ctTag(c.status, c.status_nome) +
+      (c.tipo === 'personalizado' ? '<span class="tag tag-roxo" title="' + (c.alterado ? 'Cláusulas alteradas só neste contrato' : 'Modelo fora do padrão') + '">Personalizado</span>' : '') +
+      '<span class="small muted">' + esc(c.codigo) + ' · versão ' + c.versao + '</span></div>' +
     '<div class="grid grid-2" style="align-items:start">' +
-    '<div class="card"><h2>' + feitas + ' de ' + d.assinaturas.length + ' assinaturas concluídas</h2><div style="margin-top:10px">' +
+    '<div class="card"><h2>Signatários</h2><p class="sub" style="margin-bottom:6px">' + feitas + ' de ' + d.assinaturas.length + ' assinaturas concluídas</p>' +
       d.assinaturas.map(function (a) {
         const ok = a.status === 'assinado';
-        return '<div style="display:flex;gap:12px;padding:11px 0;border-top:1px solid var(--hairline)"><span style="font-size:18px">' + (ok ? '✅' : '⏳') + '</span><div style="flex:1;min-width:0">' +
-          '<b>' + esc(a.nome) + '</b> <span class="small muted">' + esc(a.papel) + '</span>' +
-          '<div class="small muted">' + (ok ? (a.automatica ? 'Assinatura aplicada mediante autorização registrada' : esc(a.metodo)) + ' · ' + ctData(a.assinado_em, true) : (a.tipo === 'cliente' ? 'Aguardando assinatura do cliente' : 'Aguardando assinatura manual')) + '</div>' +
+        return '<div class="ct-sig"><span class="ct-sig-ico">' + (ok ? '✅' : '⏳') + '</span><div style="flex:1;min-width:0">' +
+          '<div class="row row-wrap" style="gap:8px"><span style="flex:1 1 150px;min-width:0"><b>' + esc(a.nome) + '</b> <span class="small muted">' + esc(a.papel) + '</span><br>' +
+            '<span class="small muted">' + (ok ? 'Assinado · ' + ctData(a.assinado_em, true) : (a.tipo === 'cliente' ? 'Aguardando assinatura do cliente' : 'Aguardando assinatura manual')) + '</span></span>' +
+            (!ok && meu && aberto ? '<button type="button" class="btn btn-sm btn-ghost" data-ct-link="' + a.id + '" data-novo="' + (a.tipo === 'cliente' && c.status === 'expirado' ? '1' : '') + '">' +
+              (a.tipo === 'cliente' && c.status === 'expirado' ? 'Gerar novo link' : 'Copiar link de assinatura') + '</button>' : '') + '</div>' +
+          (ok ? '<details class="ct-ver"><summary>Ver assinatura</summary><div class="small muted" style="margin-top:6px;line-height:1.6">' +
+              'Método: ' + esc(a.automatica ? 'Assinatura aplicada mediante autorização registrada' : a.metodo) + '<br>Data: ' + ctData(a.assinado_em, true) +
+              (a.nome_digitado ? '<br>Nome informado no ato: ' + esc(a.nome_digitado) : '') + (a.ip ? '<br>IP: ' + esc(a.ip) : '') +
+              '<br>Documento assinado: SHA-256 ' + esc(c.hash_curto) + '</div></details>' : '') +
+          '<div data-ct-link-saida="' + a.id + '"></div>' +
           (!ok && a.minha && (c.status === 'aguardando' || c.status === 'parcial') ? '<div class="row row-wrap" style="margin-top:8px"><input type="password" placeholder="Sua senha do painel" autocomplete="current-password" style="max-width:220px;height:36px" data-ct-senha="' + a.id + '"><button class="btn btn-sm" data-ct-assina="' + a.id + '">Assinar este contrato</button></div>' : '') +
           '</div></div>';
-      }).join('') + '</div>' +
+      }).join('') +
       '<hr class="sep"><div class="row row-wrap">' + ctEnvio(c.envio) + '</div>' +
       (meu && aberto ? '<div class="row row-wrap" style="margin-top:12px"><button class="btn btn-sm btn-ghost" data-ct-re="whatsapp">Reenviar por WhatsApp</button><button class="btn btn-sm btn-ghost" data-ct-re="email">Reenviar por e-mail</button><button class="btn btn-sm btn-ghost" data-ct-re="email,whatsapp">Reenviar pelos dois</button></div>' +
-        '<p class="small muted" style="margin:8px 0 0">Reenviar cria um link novo; o anterior deixa de valer.</p>' : '') +
-      '<hr class="sep"><div class="row row-wrap"><button class="btn btn-sm" id="ct-pdf">' + (c.status === 'concluido' ? 'Baixar PDF assinado' : 'Baixar PDF') + '</button>' +
-        '<a class="btn btn-sm btn-ghost" href="' + esc(c.verificar) + '" target="_blank" rel="noopener">Página de verificação</a>' +
-        (meu ? '<button class="btn btn-sm btn-ghost" id="ct-versao">Gerar nova versão</button>' : '') +
-        (meu && c.status !== 'concluido' && c.status !== 'cancelado' && c.status !== 'substituido' ? '<button class="btn btn-sm btn-danger" id="ct-cancelar">Cancelar contrato</button>' : '') + '</div>' +
+        '<p class="small muted" style="margin:8px 0 0">Reenviar cria um link novo; o anterior deixa de valer. Copiar o link não cria outro: é o mesmo que o cliente já recebeu.</p>' : '') +
       (c.integro ? '' : '<div class="alert alert-erro" style="margin:12px 0 0"><strong>Atenção:</strong> o texto guardado não confere com o código de integridade registrado.</div>') + '</div>' +
     '<div class="card"><h2>Dados</h2><dl class="kv" style="margin:12px 0 0">' +
       [['Serviço', c.servico], ['Valor', ctDinheiro(c.valor_centavos)], ['Closer', c.closer_nome || '—'], ['Quem assina', c.responsavel], ['Razão social', c.razao_social || '—'], ['CPF/CNPJ', c.documento || '—'], ['Endereço', c.endereco || '—'],
         ['Bônus', (c.bonus || []).length ? c.bonus.map(function (b) { return b.nome; }).join(', ') : '—'],
         ['E-mail', c.email || '—'], ['WhatsApp', c.whatsapp || '—'], ['Início', c.data_inicio ? c.data_inicio.slice(8, 10) + '/' + c.data_inicio.slice(5, 7) + '/' + c.data_inicio.slice(0, 4) : '—'],
-        ['Modelo', c.modelo_nome], ['Criado', ctData(c.created_at, true) + ' por ' + (c.criado_por_nome || '—')], ['Integridade', 'SHA-256 ' + c.hash_curto + (c.integro ? ' ✅' : ' ⚠️')]]
+        ['Modelo', c.modelo_nome + (c.alterado ? ' (com cláusulas alteradas só neste contrato)' : '')], ['Criado', ctData(c.created_at, true) + ' por ' + (c.criado_por_nome || '—')], ['Integridade', 'SHA-256 ' + c.hash_curto + (c.integro ? ' ✅' : ' ⚠️')]]
         .map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + esc(k[1]) + '</dd>'; }).join('') + '</dl></div></div>' +
-    '<div class="card"><h2>Histórico de auditoria</h2><div style="margin-top:10px">' +
-      d.eventos.map(function (e) { return '<div style="display:flex;gap:14px;padding:8px 0;border-top:1px solid var(--hairline);font-size:14px"><span class="muted" style="flex:none;width:138px;white-space:nowrap;font-variant-numeric:tabular-nums">' + ctData(e.created_at, true) + '</span><span>' + esc(e.texto) + '</span></div>'; }).join('') + '</div></div>' +
-    '<div class="card"><h2>Documento</h2><p class="sub">Texto congelado na geração. Não pode ser editado: mudou algo, gere uma nova versão.</p>' +
-      '<div style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.6;max-height:420px;overflow:auto;padding:16px;border-radius:12px;background:var(--surface-2);border:1px solid var(--hairline)">' + esc(c.corpo) + '</div></div>';
+    '<div class="card"><h2>Documento</h2><p class="sub">' + (c.status === 'concluido' ? 'O <b>PDF</b> é a versão oficial e final, com as assinaturas. ' : 'O <b>PDF</b> mostra o contrato como está agora; a versão final sai quando todos assinarem. ') +
+      'O <b>DOCX</b> é uma cópia editável para uso interno — mexer nele não muda o contrato guardado aqui.</p>' +
+      '<div class="row row-wrap"><button class="btn btn-sm btn-ghost" id="ct-ver-doc" aria-expanded="' + (CT.aberto.documento ? 'true' : 'false') + '">' + (CT.aberto.documento ? 'Ocultar documento' : 'Visualizar') + '</button>' +
+        '<button class="btn btn-sm" id="ct-pdf">Baixar PDF</button><button class="btn btn-sm btn-ghost" id="ct-docx">Baixar DOCX</button>' +
+        '<a class="btn btn-sm btn-ghost" href="' + esc(c.verificar) + '" target="_blank" rel="noopener">Página de verificação</a></div>' +
+      '<div class="ct-doc" id="ct-doc"' + (CT.aberto.documento ? '' : ' hidden') + '>' + ctTexto(c.corpo) + '</div>' +
+      (meu ? '<hr class="sep"><div class="row row-wrap"><span class="small muted" style="flex:1 1 240px">Depois de enviado, o contrato não pode ser alterado. Precisa mudar algo? Gere uma nova versão: esta fica guardada como "Substituído".</span>' +
+        '<button class="btn btn-sm btn-ghost" id="ct-versao">Gerar nova versão</button>' +
+        (c.status !== 'concluido' && c.status !== 'cancelado' && c.status !== 'substituido' ? '<button class="btn btn-sm btn-danger" id="ct-cancelar">Cancelar contrato</button>' : '') + '</div>' : '') + '</div>' +
+    '<details class="card ct-sanfona" id="ct-historico"' + (CT.aberto.historico ? ' open' : '') + '><summary><h2>Histórico de Auditoria</h2><span class="small muted">' + d.eventos.length + ' registros</span>' +
+      '<svg class="ct-seta" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></summary><div style="margin-top:10px">' +
+      d.eventos.map(function (e) { return '<div style="display:flex;gap:14px;padding:8px 0;border-top:1px solid var(--hairline);font-size:14px"><span class="muted" style="flex:none;width:138px;white-space:nowrap;font-variant-numeric:tabular-nums">' + ctData(e.created_at, true) + '</span><span>' + esc(e.texto) + '</span></div>'; }).join('') + '</div></details>';
   const $ = function (x) { return document.getElementById(x); };
   $('ct-voltar').addEventListener('click', carregaContratos);
-  $('ct-pdf').addEventListener('click', async function () {
-    try {
-      const r = await fetch('/api/comercial?action=ct_pdf&id=' + encodeURIComponent(id), { headers: { Authorization: 'Bearer ' + TOKEN } });
-      if (!r.ok) throw new Error(((await r.json().catch(function () { return {}; })).error) || 'Não consegui gerar o PDF.');
-      // baixa pelo proprio navegador (abrir em janela nova e barrado em alguns celulares)
-      const url = URL.createObjectURL(await r.blob()), a = document.createElement('a');
-      a.href = url; a.download = c.codigo + '.pdf'; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
-    } catch (e) { toast(e.message, true); }
+  $('ct-pdf').addEventListener('click', function () { ctBaixa('ct_pdf', id, c.codigo + '.pdf'); });
+  $('ct-docx').addEventListener('click', function () { ctBaixa('ct_docx', id, c.codigo + '.docx'); });
+  $('ct-ver-doc').addEventListener('click', function () {
+    CT.aberto.documento = !CT.aberto.documento;
+    $('ct-doc').hidden = !CT.aberto.documento;
+    $('ct-ver-doc').textContent = CT.aberto.documento ? 'Ocultar documento' : 'Visualizar';
+    $('ct-ver-doc').setAttribute('aria-expanded', CT.aberto.documento ? 'true' : 'false');
+  });
+  // a sanfona lembra se estava aberta (a tela se atualiza sozinha de tempos em tempos)
+  $('ct-historico').addEventListener('toggle', function () { CT.aberto.historico = $('ct-historico').open; });
+  ctPainel().querySelectorAll('[data-ct-link]').forEach(function (b) {
+    b.addEventListener('click', async function () {
+      const saida = ctPainel().querySelector('[data-ct-link-saida="' + b.dataset.ctLink + '"]');
+      let novo = b.dataset.novo === '1';
+      if (novo && !confirm('O link deste contrato venceu. Gerar um novo link de assinatura? O anterior deixa de valer.')) return;
+      b.disabled = true;
+      try {
+        let r = await apiCm('ct_link', { body: { id: id, assinatura_id: b.dataset.ctLink, novo: novo } });
+        if (r.precisa_novo) {
+          if (!confirm(r.motivo === 'vencido' ? 'O link de ' + r.nome + ' venceu. Gerar um novo? O anterior deixa de valer.'
+            : 'O link de ' + r.nome + ' foi criado antes desta atualização e não dá para copiá-lo de novo. Gerar um novo link? O que foi enviado antes deixa de valer.')) { b.disabled = false; return; }
+          r = await apiCm('ct_link', { body: { id: id, assinatura_id: b.dataset.ctLink, novo: true } });
+        }
+        await ctCopia(r.url, saida);
+        if (r.novo) ctDetalhe(id, false);
+      } catch (e) { toast(e.message, true); }
+      b.disabled = false;
+    });
   });
   ctPainel().querySelectorAll('[data-ct-re]').forEach(function (b) {
     b.addEventListener('click', async function () {
