@@ -65,6 +65,39 @@ function quebra(txt, tam, negrito, larguraUtil) {
   return linhas;
 }
 
+// Texto com **negrito** no meio: quebra em linhas, e cada linha em
+// pedaços (com ou sem negrito). Serve para os blocos 'rico' e 'li'.
+function quebraRica(txt, tam, larguraUtil) {
+  const linhas = [];
+  String(txt).split('\n').forEach(function (par) {
+    // palavras, cada uma sabendo se é negrito e se vem COLADA na anterior
+    // (ex.: a vírgula logo depois de um **negrito**)
+    const palavras = [];
+    let fimComEspaco = true;
+    par.split('**').forEach(function (trecho, i) {
+      const comecaColado = !fimComEspaco && !/^[ \t]/.test(trecho);
+      trecho.split(/[ \t]+/).filter(Boolean).forEach(function (w, k) { palavras.push({ w: w, negrito: i % 2 === 1, colada: k === 0 && comecaColado }); });
+      if (trecho) fimComEspaco = /[ \t]$/.test(trecho);
+    });
+    let atual = [], larg = 0;
+    const fecha = function () {
+      const runs = [];
+      atual.forEach(function (p, k) {
+        const prox = atual[k + 1], txtRun = p.w + (prox && !prox.colada ? ' ' : ''), ult = runs[runs.length - 1];
+        if (ult && ult.negrito === p.negrito) ult.txt += txtRun; else runs.push({ txt: txtRun, negrito: p.negrito });
+      });
+      linhas.push(runs);
+    };
+    palavras.forEach(function (p) {
+      const l = largura(p.w, tam, p.negrito), espaco = atual.length && !p.colada ? largura(' ', tam, false) : 0;
+      if (atual.length && !p.colada && larg + espaco + l > larguraUtil) { fecha(); atual = [p]; larg = l; }
+      else { atual.push(p); larg += espaco + l; }
+    });
+    fecha();
+  });
+  return linhas;
+}
+
 const ESTILOS = {
   h1: { tam: 16, negrito: true, entre: 21, antes: 4, depois: 10 },
   h2: { tam: 11.5, negrito: true, entre: 15.5, antes: 12, depois: 4 },
@@ -74,6 +107,8 @@ const ESTILOS = {
 };
 
 /* blocos: [{ t: 'h1'|'h2'|'p'|'b'|'pq'|'linha'|'pagina', x: 'texto' }]
+           e também 'rico' (parágrafo que aceita **negrito** no meio)
+           e 'li' (item de lista, com a bolinha e o recuo)
    opts:   { rodape: 'texto que vai no pe de toda pagina' }
            ou { pe: { marca: 'StartDigital', linhas: ['...', '...', '...'] } }
            — o pe com o logo (o raio da Start, desenhado em vetor: nao
@@ -105,6 +140,17 @@ function gera(blocos, opts) {
     if (b.t === 'linha') {
       if (y - 14 < MARGEM + RODAPE) nova();
       y -= 6; paginas[paginas.length - 1].push({ linha: y }); y -= 10; return;
+    }
+    if (b.t === 'rico' || b.t === 'li') {
+      const er = ESTILOS.p, recuo = b.t === 'li' ? 16 : 0;
+      quebraRica(b.x || '', er.tam, util - recuo).forEach(function (runs, k) {
+        if (y - er.entre < MARGEM + RODAPE) nova();
+        y -= er.entre;
+        if (b.t === 'li' && k === 0) paginas[paginas.length - 1].push({ x: MARGEM + 3, y: y, tam: er.tam, negrito: false, txt: '•' });
+        if (runs.length) paginas[paginas.length - 1].push({ x: MARGEM + recuo, y: y, tam: er.tam, runs: runs });
+      });
+      y -= b.t === 'li' ? 3 : er.depois;
+      return;
     }
     const e = ESTILOS[b.t] || ESTILOS.p;
     const linhas = quebra(b.x || '', e.tam, e.negrito, util);
@@ -139,6 +185,15 @@ function gera(blocos, opts) {
     itens.forEach(function (it) {
       if (it.linha !== undefined) {
         partes.push(Buffer.from('0.75 G 0.6 w ' + MARGEM + ' ' + num(it.linha) + ' m ' + num(L - MARGEM) + ' ' + num(it.linha) + ' l S\n', 'latin1'));
+        return;
+      }
+      if (it.runs) {                                   // uma linha com pedaços normais e em negrito
+        partes.push(Buffer.from('BT 0.1 g ' + num(it.x) + ' ' + num(it.y) + ' Td ', 'latin1'));
+        it.runs.forEach(function (r) {
+          partes.push(Buffer.from('/' + (r.negrito ? 'F2' : 'F1') + ' ' + it.tam + ' Tf (', 'latin1'));
+          partes.push(bytesDe(r.txt)); partes.push(Buffer.from(') Tj ', 'latin1'));
+        });
+        partes.push(Buffer.from('ET\n', 'latin1'));
         return;
       }
       partes.push(Buffer.from('BT /' + (it.negrito ? 'F2' : 'F1') + ' ' + it.tam + ' Tf 0.1 g ' + num(it.x) + ' ' + num(it.y) + ' Td (', 'latin1'));
@@ -179,4 +234,4 @@ function gera(blocos, opts) {
   return Buffer.concat(pedacos);
 }
 
-module.exports = { gera, quebra, largura, bytesDe };
+module.exports = { gera, quebra, quebraRica, largura, bytesDe };
