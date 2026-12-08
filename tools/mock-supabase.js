@@ -350,7 +350,7 @@ const DEFAULTS = {
   ct_modelos: function () { return { id: uuid(), padrao: true, ativo: true, created_at: agora(), updated_at: agora() }; },
   ct_signatarios: function () { return { id: uuid(), cargo: null, ordem: 0, ativo: true, created_at: agora() }; },
   ct_autorizacoes: function () { return { id: uuid(), collaborator_id: null, nome_assinatura: null, ip: null, user_agent: null, criado_em: agora(), revogado_em: null }; },
-  ct_contratos: function () { return { id: uuid(), versao: 1, substitui_id: null, status: 'aguardando', tipo: 'padrao', endereco: null, bonus: [], pdf_layout: 1, pdf_hash: null, token_hash: null, expira_em: null, envio: {}, concluido_em: null, created_at: agora(), updated_at: agora() }; },
+  ct_contratos: function () { return { id: uuid(), versao: 1, substitui_id: null, status: 'aguardando', tipo: 'padrao', endereco: null, bonus: [], pdf_layout: 1, token_semente: null, modelo_atualizado_em: null, personalizacao: null, pdf_hash: null, token_hash: null, expira_em: null, envio: {}, concluido_em: null, created_at: agora(), updated_at: agora() }; },
   ct_assinaturas: function () { return { id: uuid(), user_id: null, papel: null, ordem: 0, status: 'pendente', metodo: null, autorizacao_id: null, assinado_em: null, ip: null, user_agent: null, hash_documento: null, nome_digitado: null, consentimento_versao: null, consentimento_texto: null, sessao: null, otp_hash: null, otp_expira: null, otp_tentativas: 0, otp_envios: 0, otp_ultimo: null, otp_canal: null, otp_validado_em: null, created_at: agora() }; },
   ct_eventos: function () { return { id: uuid(), autor: null, ip: null, created_at: agora() }; },
   ct_bonus: function () { return { id: uuid(), descricao: '', ativo: true, created_at: agora(), updated_at: agora() }; },
