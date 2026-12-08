@@ -37,6 +37,7 @@ const u = require('./util');
 const send = require('./send');
 const meta = require('./meta');
 const pdf = require('./pdf');
+const docx = require('./docx');
 
 const CONSENTIMENTO = {
   versao: '2026-12-01',
@@ -56,7 +57,7 @@ const CAMPOS = ['cliente_nome', 'razao_social', 'documento', 'cnpj', 'cpf', 'end
   'servico', 'valor', 'condicoes', 'bonus', 'data_inicio', 'closer', 'observacoes', 'codigo', 'data_hoje'];
 // O desenho atual do PDF. Contrato concluido guarda com qual desenho
 // foi fechado, para continuar saindo igual ao que o cliente recebeu.
-const PDF_LAYOUT = 2;
+const PDF_LAYOUT = 3;
 const BASE_LEGAL = 'Art. 4º, II da Lei 14.063/2020 e Regulamento 910/2014/EC';
 const SEM_BONUS = 'Não há bônus adicionais neste contrato.';
 
@@ -335,11 +336,26 @@ async function revogar(usuario) {
 }
 
 /* ---------------- o link seguro ---------------- */
+// O LINK DO CLIENTE. O token não é guardado: no banco fica só o hash
+// dele e uma "semente" sorteada. O token é calculado da semente + um
+// segredo que só o servidor tem — por isso dá para COPIAR DE NOVO o
+// mesmo link sem criar outro, e quem ler o banco não abre contrato.
+function tokenDe(contratoId, semente) {
+  return crypto.createHmac('sha256', process.env.APP_SECRET || process.env.ADMIN_SECRET || 'start-rh-dev-secret')
+    .update('ct-link|' + contratoId + '|' + semente).digest('base64url');
+}
 async function novoLink(contratoId, dias) {
-  const token = crypto.randomBytes(32).toString('base64url');
+  const semente = crypto.randomBytes(16).toString('hex');
+  const token = tokenDe(contratoId, semente);
   const expira = new Date(Date.now() + dias * 86400000).toISOString();
-  await db.update('ct_contratos', { token_hash: sha256(token), expira_em: expira, updated_at: agoraIso() }, { id: 'eq.' + contratoId });
+  await db.update('ct_contratos', { token_hash: sha256(token), token_semente: semente, expira_em: expira, updated_at: agoraIso() }, { id: 'eq.' + contratoId });
   return { token: token, url: u.appUrl() + '/assinar/' + token, expira_em: expira };
+}
+// O link que JÁ existe (o mesmo que foi enviado), se ainda dá para reconstruir.
+function linkAtual(c) {
+  if (!c || !c.token_semente || !c.token_hash) return null;
+  const token = tokenDe(c.id, c.token_semente);
+  return sha256(token) === c.token_hash ? u.appUrl() + '/assinar/' + token : null;
 }
 async function porToken(token) {
   token = String(token || '');
@@ -399,19 +415,49 @@ async function enviaConvite(c, url, canais, autor) {
    GERAR E ENVIAR
    autor = { gestor, membro (closer da equipe), sessao, usuario, nome }
    ============================================================ */
-async function gerar(body, autor, req) {
+// Confere um texto alterado à mão: só campos conhecidos e nenhuma chave quebrada.
+function confereTextoEditado(t) {
+  if (t.length < 40) return 'O contrato ficou vazio. Restaure o modelo original ou escreva o texto.';
+  if (t.length > 120000) return 'O texto do contrato ficou grande demais.';
+  const estranhos = (t.match(/\{\{\s*([a-z_]+)\s*\}\}/g) || []).map(function (x) { return x.replace(/[{}\s]/g, ''); })
+    .filter(function (c) { return CAMPOS.indexOf(c) < 0; });
+  if (estranhos.length) return 'Campo desconhecido no texto: {{' + estranhos[0] + '}}. Use só os campos da lista.';
+  if (/\{\{|\}\}/.test(t.replace(/\{\{\s*[a-z_]+\s*\}\}/g, ''))) return 'Um campo entre chaves ficou quebrado (ex.: {{valor}} sem uma das chaves). Corrija ou restaure a cláusula.';
+  return '';
+}
+
+// opts.previa = true → faz TUDO igual, mas não grava nada: devolve o
+// texto exatamente como vai sair. É a "Visualizar prévia".
+async function gerar(body, autor, req, opts) {
   body = body || {};
+  const previa = !!(opts && opts.previa);
   if (!autor.gestor && !(autor.membro && autor.membro.funcao === 'closer')) return { erro: 'Só closer (ou o gestor) gera contrato.', status: 403 };
 
   // DUPLO CLIQUE: a tela manda uma etiqueta única por formulário. Se
   // o mesmo pedido chegar duas vezes, o segundo devolve o primeiro.
   const idem = limpa(body.idem, 80);
-  if (!/^[A-Za-z0-9-]{16,80}$/.test(idem)) return { erro: 'Pedido sem identificação. Recarregue a tela e tente de novo.' };
-  const ja = await db.selectOne('ct_contratos', { idem: 'eq.' + idem, select: 'id,codigo,envio' });
-  if (ja) return { id: ja.id, codigo: ja.codigo, envio: ja.envio || {}, repetido: true };
+  if (!previa) {
+    if (!/^[A-Za-z0-9-]{16,80}$/.test(idem)) return { erro: 'Pedido sem identificação. Recarregue a tela e tente de novo.' };
+    const ja = await db.selectOne('ct_contratos', { idem: 'eq.' + idem, select: 'id,codigo,envio' });
+    if (ja) return { id: ja.id, codigo: ja.codigo, envio: ja.envio || {}, repetido: true };
+  }
 
   const modelo = await db.selectOne('ct_modelos', { id: 'eq.' + limpa(body.modelo_id, 60), ativo: 'is.true', select: '*' });
   if (!modelo) return { erro: 'Escolha um modelo de contrato.' };
+
+  // ALTERAR CONTRATO: a closer pode mandar o texto do modelo já ajustado
+  // (ainda com os {{campos}}). Vale SÓ para este contrato — o modelo
+  // mestre não é tocado em lugar nenhum deste caminho.
+  const limpaTexto = function (t) { return String(t == null ? '' : t).replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim(); };
+  let base = modelo.corpo, editado = null;
+  if (body.corpo_personalizado != null && String(body.corpo_personalizado).trim()) {
+    const t = limpaTexto(body.corpo_personalizado);
+    if (t !== limpaTexto(modelo.corpo)) {
+      const problema = confereTextoEditado(t);
+      if (problema) return { erro: problema };
+      editado = t; base = t;
+    }
+  }
 
   const dados = {
     cliente_nome: limpa(body.cliente_nome, 160), razao_social: limpa(body.razao_social, 200), documento: docLimpo(body.documento),
@@ -459,7 +505,7 @@ async function gerar(body, autor, req) {
     versao = (Number(anterior.versao) || 1) + 1;
   }
 
-  let codigo = '';
+  let codigo = previa ? 'CTR-' + meta.hojeSP().slice(0, 4) + '-XXXXXX' : '';
   for (let i = 0; i < 6 && !codigo; i++) {
     const c = 'CTR-' + meta.hojeSP().slice(0, 4) + '-' + sorteia(6);
     if (!(await db.selectOne('ct_contratos', { codigo: 'eq.' + c, select: 'id' }))) codigo = c;
@@ -468,8 +514,8 @@ async function gerar(body, autor, req) {
   // O TEXTO DEFINITIVO. A partir daqui ele não muda mais.
   // Bônus: entram onde o modelo tiver {{bonus}}. Se o modelo não tiver
   // esse campo e a closer marcou bônus, eles vão num bloco ao final.
-  const temCampoBonus = /\{\{\s*bonus\s*\}\}/.test(modelo.corpo);
-  const corpoModelo = modelo.corpo + (escolhidos.length && !temCampoBonus ? '\n\nBÔNUS INCLUÍDOS NESTE CONTRATO\n\n{{bonus}}' : '');
+  const temCampoBonus = /\{\{\s*bonus\s*\}\}/.test(base);
+  const corpoModelo = base + (escolhidos.length && !temCampoBonus ? '\n\nBÔNUS INCLUÍDOS NESTE CONTRATO\n\n{{bonus}}' : '');
   const r = preenche(corpoModelo, Object.assign({}, dados, {
     bonus: escolhidos.length ? textoDosBonus(escolhidos) : SEM_BONUS,
     documento: docFormatado(dados.documento), cnpj: docFormatado(dados.documento), cpf: docFormatado(dados.documento),
@@ -480,7 +526,16 @@ async function gerar(body, autor, req) {
   if (obrigatorios.length) return { erro: 'O modelo pede um dado que ficou em branco: ' + obrigatorios.join(', ').replace(/_/g, ' ') + '.' };
 
   const cfg = await config();
-  const tipo = modelo.padrao !== false ? 'padrao' : 'personalizado';
+  // mexeu numa cláusula = contrato personalizado (mesmo que o modelo seja padrão)
+  const tipo = modelo.padrao !== false && !editado ? 'padrao' : 'personalizado';
+  if (previa) {
+    const podeAutoP = tipo === 'padrao' || cfg.auto_personalizado;
+    return { texto: r.texto, tipo: tipo, personalizado: !!editado, modelo_nome: modelo.nome, versao: versao, codigo: codigo,
+      valor: dinheiro(centavos), bonus: escolhidos.map(function (b) { return b.nome; }),
+      signatarios: (await signatarios(true)).map(function (s) { return { nome: s.nome, papel: s.cargo || 'Start Digital', automatica: !!(podeAutoP && s.autorizado) }; })
+        .concat([{ nome: dados.responsavel, papel: 'Contratante', automatica: false, cliente: true }]),
+      rodape: ['Assinatura eletrônica, conforme ' + BASE_LEGAL + '.', 'Hash do documento original (SHA-256): calculado no envio', 'Validação: ' + u.appUrl() + '/verificar/' + codigo] };
+  }
   const q = quem(req);
   const uid = (autor.sessao && autor.sessao.uid) || null;
   const venda = limpa(body.venda_id, 60) || null, lead = limpa(body.lead_id, 60) || null;
@@ -488,10 +543,15 @@ async function gerar(body, autor, req) {
     codigo: codigo, versao: versao, substitui_id: anterior ? anterior.id : null, status: 'aguardando', tipo: tipo,
     modelo_id: modelo.id, modelo_nome: modelo.nome, valor_centavos: centavos,
     corpo: r.texto, hash: sha256(r.texto), bonus: escolhidos, closer_id: closerId, closer_nome: closerNome,
+    // de qual "versão" do modelo nasceu; e, se a closer alterou cláusulas, o
+    // original e o alterado ficam guardados (para um dia comparar lado a lado)
+    modelo_atualizado_em: modelo.updated_at || null,
+    personalizacao: editado ? { original: limpaTexto(modelo.corpo), editado: editado, por: autor.nome || 'senha mestra', em: agoraIso() } : null,
     criado_por: uid, criado_por_nome: autor.nome || 'senha mestra', venda_id: venda, lead_id: lead, idem: idem, envio: {}
   }));
   await evento(c.id, 'criado', 'Contrato ' + codigo + ' (versão ' + versao + ') gerado por ' + (autor.nome || 'senha mestra') + ' — modelo "' + modelo.nome + '"' +
-    (escolhidos.length ? ' — bônus: ' + escolhidos.map(function (b) { return b.nome; }).join(', ') : ''), autor.nome, q.ip);
+    (escolhidos.length ? ' — bônus: ' + escolhidos.map(function (b) { return b.nome; }).join(', ') : '') +
+    (editado ? ' — com cláusulas alteradas só neste contrato (personalizado)' : ''), autor.nome, q.ip);
   if (anterior && anterior.status !== 'cancelado') {
     await db.update('ct_contratos', { status: 'substituido', updated_at: agoraIso() }, { id: 'eq.' + anterior.id });
     await evento(anterior.id, 'substituido', 'Substituído pela versão ' + versao + ' (' + codigo + ')', autor.nome, q.ip);
@@ -529,7 +589,7 @@ function podeVer(c, autor) { return autor.gestor || (autor.membro && autor.membr
 
 async function lista(params, autor) {
   params = params || {};
-  const q = { select: 'id,codigo,versao,status,tipo,cliente_nome,servico,valor_centavos,closer_id,closer_nome,expira_em,envio,created_at,updated_at,concluido_em', order: 'created_at.desc' };
+  const q = { select: 'id,codigo,versao,status,tipo,cliente_nome,servico,valor_centavos,closer_id,closer_nome,expira_em,envio,created_at,updated_at,concluido_em,personalizacao', order: 'created_at.desc' };
   if (!autor.gestor && !autor.signatario) q.closer_id = 'eq.' + ((autor.membro && autor.membro.id) || '00000000-0000-0000-0000-000000000000');
   const contratos = await db.select('ct_contratos', q);
   const ids = contratos.map(function (c) { return c.id; });
@@ -539,7 +599,7 @@ async function lista(params, autor) {
   const linhas = contratos.map(function (c) {
     const meus = ass.filter(function (a) { return a.contrato_id === c.id; });
     const st = statusDe(c, meus);
-    return { id: c.id, codigo: c.codigo, versao: c.versao, status: st, status_nome: STATUS_NOME[st], tipo: c.tipo,
+    return { id: c.id, codigo: c.codigo, versao: c.versao, status: st, status_nome: STATUS_NOME[st], tipo: c.tipo, alterado: !!c.personalizacao,
       cliente_nome: c.cliente_nome, servico: c.servico, valor_centavos: Number(c.valor_centavos) || 0, closer_id: c.closer_id, closer_nome: c.closer_nome || '',
       created_at: c.created_at, envio: c.envio || {},
       assinadas: meus.filter(function (a) { return a.status === 'assinado'; }).length, total: meus.length,
@@ -563,6 +623,10 @@ async function detalhe(id, autor) {
     contrato: { id: c.id, codigo: c.codigo, versao: c.versao, status: st, status_nome: STATUS_NOME[st], tipo: c.tipo, modelo_nome: c.modelo_nome,
       cliente_nome: c.cliente_nome, razao_social: c.razao_social || '', documento: docFormatado(c.documento), responsavel: c.responsavel,
       endereco: c.endereco || '', bonus: Array.isArray(c.bonus) ? c.bonus : [],
+      modelo_id: c.modelo_id || null, alterado: !!c.personalizacao,
+      // para a "nova versão" continuar de onde a closer parou (só para quem gera contrato)
+      texto_editado: c.personalizacao && (autor.gestor || (autor.membro && autor.membro.id === c.closer_id)) ? c.personalizacao.editado : null,
+      link_vencido: !!(c.expira_em && new Date(c.expira_em).getTime() < Date.now()),
       email: c.email || '', whatsapp: c.whatsapp || '', servico: c.servico, valor_centavos: Number(c.valor_centavos) || 0, condicoes: c.condicoes || '',
       data_inicio: c.data_inicio, observacoes: c.observacoes || '', closer_id: c.closer_id, closer_nome: c.closer_nome || '', criado_por_nome: c.criado_por_nome || '',
       created_at: c.created_at, concluido_em: c.concluido_em, expira_em: c.expira_em, envio: c.envio || {}, corpo: c.corpo,
@@ -570,7 +634,8 @@ async function detalhe(id, autor) {
       hash_curto: String(c.hash).slice(0, 12) + '…', integro: sha256(c.corpo) === c.hash, substitui_id: c.substitui_id, verificar: u.appUrl() + '/verificar/' + c.codigo },
     assinaturas: ass.map(function (a) {
       return { id: a.id, tipo: a.tipo, nome: a.nome, papel: a.papel || '', status: a.status, metodo: a.metodo || '', assinado_em: a.assinado_em,
-        automatica: !!a.autorizacao_id, minha: !!(autor.usuario && a.user_id === autor.usuario.id) };
+        automatica: !!a.autorizacao_id, minha: !!(autor.usuario && a.user_id === autor.usuario.id),
+        nome_digitado: a.nome_digitado || '', ip: autor.gestor ? (a.ip || '') : '' };
     }),
     eventos: evs
   };
@@ -591,6 +656,56 @@ async function reenviar(id, canais, autor) {
   const envio = await enviaConvite(c, link.url, canais, autor.nome);
   await meta.avisa('ct');
   return { envio: envio };
+}
+
+// COPIAR LINK DE ASSINATURA — um por signatário.
+//   cliente → o MESMO link já enviado (não nasce link novo a cada clique).
+//             Se venceu, ou é um link antigo que não dá para reconstruir,
+//             a tela oferece "Gerar novo link" (aí o anterior deixa de valer).
+//   interno → o atalho para o contrato dentro do painel: a pessoa entra
+//             com o PRÓPRIO login e assina com a senha, como sempre.
+// O link de uma pessoa nunca assina por outra: o do cliente só mexe na
+// assinatura do cliente; o interno exige o login daquele signatário.
+async function linkDoSignatario(body, autor) {
+  body = body || {};
+  const c = await db.selectOne('ct_contratos', { id: 'eq.' + limpa(body.id, 60), select: '*' });
+  if (!c) return { erro: 'Contrato não encontrado.', status: 404 };
+  if (!autor.gestor && !(autor.membro && autor.membro.id === c.closer_id)) return { erro: 'Esse contrato não é seu.', status: 403 };
+  const a = await db.selectOne('ct_assinaturas', { id: 'eq.' + limpa(body.assinatura_id, 60), contrato_id: 'eq.' + c.id, select: 'id,tipo,nome,status' });
+  if (!a) return { erro: 'Signatário não encontrado neste contrato.', status: 404 };
+  if (a.status === 'assinado') return { erro: a.nome + ' já assinou este contrato.', status: 409 };
+  const ass = await db.select('ct_assinaturas', { contrato_id: 'eq.' + c.id, select: 'tipo,status' });
+  const st = statusDe(c, ass);
+  if (st !== 'aguardando' && st !== 'parcial' && st !== 'expirado') return { erro: 'Este contrato não está aberto para assinatura.', status: 409 };
+  const quemFez = autor.nome || 'senha mestra';
+  // anota no histórico — mas uma vez só a cada meia hora por pessoa, para não encher
+  const anota = async function (tipo, texto) {
+    const ult = await db.select('ct_eventos', { contrato_id: 'eq.' + c.id, tipo: 'eq.' + tipo, autor: 'eq.' + quemFez, select: 'created_at,texto', order: 'created_at.desc' });
+    if (tipo === 'link_copiado' && ult.length && ult[0].texto === texto && Date.now() - new Date(ult[0].created_at).getTime() < 30 * 60000) return;
+    await evento(c.id, tipo, texto, quemFez);
+  };
+  if (a.tipo === 'interno') {
+    await anota('link_copiado', 'Link de assinatura de ' + a.nome + ' copiado por ' + quemFez);
+    return { url: u.appUrl() + '/admin#contrato=' + c.id, interno: true, nome: a.nome };
+  }
+  const vencido = st === 'expirado';
+  let url = vencido ? null : linkAtual(c);
+  if (!url) {
+    if (body.novo !== true) return { precisa_novo: true, motivo: vencido ? 'vencido' : 'antigo', nome: a.nome };
+    url = (await novoLink(c.id, (await config()).validade_dias)).url;
+    await anota('link_novo', 'Novo link de assinatura de ' + a.nome + ' gerado por ' + quemFez + ' (o anterior deixou de valer)');
+    await meta.avisa('ct');
+    return { url: url, novo: true, nome: a.nome };
+  }
+  await anota('link_copiado', 'Link de assinatura de ' + a.nome + ' copiado por ' + quemFez);
+  return { url: url, nome: a.nome };
+}
+
+// O texto de um modelo, para a closer ajustar UMA CÓPIA dele (Alterar contrato).
+async function textoDoModelo(id) {
+  const m = await db.selectOne('ct_modelos', { id: 'eq.' + limpa(id, 60), ativo: 'is.true', select: 'id,nome,corpo,updated_at' });
+  if (!m) return { erro: 'Modelo não encontrado.', status: 404 };
+  return { id: m.id, nome: m.nome, corpo: m.corpo, atualizado_em: m.updated_at, campos: CAMPOS };
 }
 
 async function cancelar(id, autor) {
@@ -739,14 +854,35 @@ async function assinarCliente(token, body, req) {
 /* ---------------- conclusão, PDF e verificação ---------------- */
 // O PDF oficial sai daqui, do servidor, a partir do texto congelado e
 // dos registros de assinatura. Mesmo conteúdo = mesmo arquivo.
-function montaPdf(c, ass) {
-  // contrato já concluído sai com o desenho com que foi fechado; os demais, com o atual
-  const layout = c.concluido_em ? (Number(c.pdf_layout) || 1) : PDF_LAYOUT;
-  const blocos = [{ t: 'h1', x: 'Contrato ' + c.codigo + (c.versao > 1 ? ' — versão ' + c.versao : '') }];
-  String(c.corpo).split(/\n{2,}/).forEach(function (par) { if (par.trim()) blocos.push({ t: 'p', x: par.trim() }); });
+// A formatação simples do contrato, escrita no próprio texto:
+//   "# Título"      no começo do parágrafo → título
+//   "- item"        no começo da linha     → item de lista
+//   "**negrito**"   no meio do texto       → negrito
+// Vale para o PDF do desenho 3 em diante e para o DOCX.
+function blocosDoTexto(corpo) {
+  const blocos = [];
+  String(corpo).split(/\n{2,}/).forEach(function (par) {
+    par = par.trim();
+    if (!par) return;
+    if (/^#\s+/.test(par) && par.indexOf('\n') < 0) { blocos.push({ t: 'h2', x: par.replace(/^#\s+/, '').replace(/\*\*/g, '') }); return; }
+    let corrente = [];
+    const solta = function () { if (corrente.length) { blocos.push({ t: 'rico', x: corrente.join('\n') }); corrente = []; } };
+    par.split('\n').forEach(function (ln) {
+      if (/^\s*-\s+/.test(ln)) { solta(); blocos.push({ t: 'li', x: ln.replace(/^\s*-\s+/, '') }); }
+      else corrente.push(ln);
+    });
+    solta();
+  });
+  return blocos;
+}
+function blocosDoContrato(c, ass, layout) {
+  let blocos = [{ t: 'h1', x: 'Contrato ' + c.codigo + (c.versao > 1 ? ' — versão ' + c.versao : '') }];
+  if (layout >= 3) blocos = blocos.concat(blocosDoTexto(c.corpo));
+  else String(c.corpo).split(/\n{2,}/).forEach(function (par) { if (par.trim()) blocos.push({ t: 'p', x: par.trim() }); });
   blocos.push({ t: 'pagina' }, { t: 'h1', x: 'Registro de Assinaturas e Evidências' },
     { t: 'p', x: 'Documento: ' + c.codigo + ' (versão ' + c.versao + ')\nGerado em: ' + dataHoraBr(c.created_at) + '\nModelo: ' + (c.modelo_nome || '') +
-      ' (' + (c.tipo === 'padrao' ? 'contrato padrão' : 'contrato personalizado') + ')\nSHA-256 do conteúdo: ' + c.hash },
+      // "padrão/personalizado" é informação interna: do desenho 3 em diante não vai no documento do cliente
+      (layout >= 3 ? '' : ' (' + (c.tipo === 'padrao' ? 'contrato padrão' : 'contrato personalizado') + ')') + '\nSHA-256 do conteúdo: ' + c.hash },
     { t: 'pq', x: 'Assinatura eletrônica realizada no sistema da Start Digital' + (layout >= 2 ? ', conforme ' + BASE_LEGAL : '') + '. Não se trata de assinatura digital com certificado ICP-Brasil.' }, { t: 'linha' });
   ass.forEach(function (a) {
     blocos.push({ t: 'h2', x: a.nome + (a.papel ? ' — ' + a.papel : '') });
@@ -756,17 +892,33 @@ function montaPdf(c, ass) {
       : 'Assinatura pendente.' });
   });
   blocos.push({ t: 'linha' }, { t: 'pq', x: 'Para conferir se este documento corresponde ao registro: ' + u.appUrl() + '/verificar/' + c.codigo });
-  if (layout < 2) return pdf.gera(blocos, { rodape: c.codigo + ' · ' + u.appUrl().replace(/^https?:\/\//, '') + '/verificar/' + c.codigo });
+  return blocos;
+}
+function linhasDoPe(c, ass) {
   const todos = ass.length > 0 && ass.every(function (a) { return a.status === 'assinado'; });
-  return pdf.gera(blocos, { pe: {
-    marca: 'StartDigital',
-    linhas: [
-      todos ? 'Assinado com assinatura eletrônica, conforme ' + BASE_LEGAL + '.'
-        : 'Documento aguardando assinaturas (' + ass.filter(function (a) { return a.status === 'assinado'; }).length + ' de ' + ass.length + '). Assinatura eletrônica, conforme ' + BASE_LEGAL + '.',
-      'Hash do documento original (SHA-256): ' + c.hash,
-      'Validação: ' + u.appUrl() + '/verificar/' + c.codigo
-    ]
-  } });
+  return [
+    todos ? 'Assinado com assinatura eletrônica, conforme ' + BASE_LEGAL + '.'
+      : 'Documento aguardando assinaturas (' + ass.filter(function (a) { return a.status === 'assinado'; }).length + ' de ' + ass.length + '). Assinatura eletrônica, conforme ' + BASE_LEGAL + '.',
+    'Hash do documento original (SHA-256): ' + c.hash,
+    'Validação: ' + u.appUrl() + '/verificar/' + c.codigo
+  ];
+}
+function montaPdf(c, ass) {
+  // contrato já concluído sai com o desenho com que foi fechado; os demais, com o atual
+  const layout = c.concluido_em ? (Number(c.pdf_layout) || 1) : PDF_LAYOUT;
+  const blocos = blocosDoContrato(c, ass, layout);
+  if (layout < 2) return pdf.gera(blocos, { rodape: c.codigo + ' · ' + u.appUrl().replace(/^https?:\/\//, '') + '/verificar/' + c.codigo });
+  return pdf.gera(blocos, { pe: { marca: 'StartDigital', linhas: linhasDoPe(c, ass) } });
+}
+// DOCX: a cópia EDITÁVEL, para uso interno, tirada do MESMO texto congelado
+// daquele contrato (nunca do modelo atual). Baixar não grava nada: o PDF
+// continua sendo a versão oficial e imutável.
+function montaDocx(c, ass) {
+  let blocos = blocosDoContrato(c, ass, PDF_LAYOUT);
+  // sem nenhuma assinatura ainda, o registro de assinaturas não entra
+  if (!ass.some(function (a) { return a.status === 'assinado'; })) blocos = blocos.slice(0, blocos.findIndex(function (b) { return b.t === 'pagina'; }));
+  return docx.gera(blocos, { titulo: 'Contrato ' + c.codigo,
+    rodape: linhasDoPe(c, ass).concat(['Cópia editável para uso interno. A versão oficial e imutável deste contrato é o PDF.']) });
 }
 
 async function fechaSeCompleto(contratoId) {
@@ -798,6 +950,13 @@ async function pdfInterno(id, autor) {
   const ass = await db.select('ct_assinaturas', { contrato_id: 'eq.' + d.id, select: '*', order: 'ordem.asc' });
   return { arquivo: montaPdf(d, ass), nome: d.codigo + '.pdf' };
 }
+async function docxInterno(id, autor) {
+  const d = await db.selectOne('ct_contratos', { id: 'eq.' + limpa(id, 60), select: '*' });
+  if (!d) return { erro: 'Contrato não encontrado.', status: 404 };
+  if (!podeVer(d, autor)) return { erro: 'Você não tem acesso a esse contrato.', status: 403 };
+  const ass = await db.select('ct_assinaturas', { contrato_id: 'eq.' + d.id, select: '*', order: 'ordem.asc' });
+  return { arquivo: montaDocx(d, ass), nome: d.codigo + '.docx', tipo: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' };
+}
 async function pdfPublico(token) {
   const x = await contextoPublico(token);
   if (x.erro) return x;
@@ -828,5 +987,5 @@ module.exports = {
   bonus, salvaBonus, textoDosBonus, consultaCnpj,
   config, salvaConfig, modelos, salvaModelo, signatarios, salvaSignatario, minhaAssinatura, autorizar, revogar,
   gerar, lista, detalhe, reenviar, cancelar, assinarInterno, abrir, pedirCodigo, validarCodigo, assinarCliente,
-  pdfInterno, pdfPublico, verificar, montaPdf
+  pdfInterno, pdfPublico, docxInterno, verificar, montaPdf, montaDocx, blocosDoTexto, linkDoSignatario, textoDoModelo, linkAtual
 };
