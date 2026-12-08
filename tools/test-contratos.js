@@ -28,6 +28,7 @@ async function chama(rota, action, body, token, params) {
   if (token) cab.Authorization = 'Bearer ' + token;
   const r = await fetch(BASE + '/api/' + rota + '?' + new URLSearchParams(Object.assign({ action: action }, params || {})), { method: body ? 'POST' : 'GET', headers: cab, body: body ? JSON.stringify(body) : undefined });
   if ((r.headers.get('content-type') || '').indexOf('pdf') >= 0) return { ok: true, pdf: Buffer.from(await r.arrayBuffer()), _status: r.status };
+  if ((r.headers.get('content-type') || '').indexOf('officedocument') >= 0) return { ok: true, docx: Buffer.from(await r.arrayBuffer()), nome: r.headers.get('content-disposition') || '', _status: r.status };
   const j = await r.json().catch(function () { return { ok: false, error: 'resposta invalida' }; });
   j._status = r.status; return j;
 }
@@ -36,6 +37,17 @@ const cm = (a, b, t, p) => chama('comercial', a, b, t, p);
 async function banco(tabela, metodo, query, corpo) {
   const r = await fetch(BANCO + tabela + (query ? '?' + query : ''), { method: metodo || 'GET', headers: { apikey: 'x', Authorization: 'Bearer x', 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: corpo ? JSON.stringify(corpo) : undefined });
   const t = await r.text(); try { return JSON.parse(t); } catch (e) { return t; }
+}
+// abre um .docx (que e um ZIP) e devolve { 'word/document.xml': 'texto', ... }
+function abreZip(buf) {
+  const saida = {}; let p = 0;
+  while (p + 30 < buf.length && buf.readUInt32LE(p) === 0x04034b50) {
+    const comp = buf.readUInt32LE(p + 18), nNome = buf.readUInt16LE(p + 26), nExtra = buf.readUInt16LE(p + 28);
+    const nome = buf.slice(p + 30, p + 30 + nNome).toString('utf8'), ini = p + 30 + nNome + nExtra;
+    saida[nome] = require('zlib').inflateRawSync(buf.slice(ini, ini + comp)).toString('utf8');
+    p = ini + comp;
+  }
+  return saida;
 }
 const ultimoEmail = async () => (await (await fetch('http://127.0.0.1:54322/__ultimo-email')).json());
 const idem = () => crypto.randomUUID();
@@ -307,6 +319,96 @@ const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoe
   const antigo = ct.montaPdf(Object.assign({}, velho, { pdf_layout: 1 }), assVelho).toString('latin1');
   check('contrato concluido ANTES desta mudanca continua saindo com o desenho antigo (igual ao que o cliente recebeu)', !/Sh1 sh/.test(antigo) && !/Hash do documento original/.test(antigo) && /p.gina 1 de/.test(antigo));
 
+  console.log('\n-- link individual de cada signatario --');
+  const gL = await cm('ct_gerar', Object.assign({ idem: idem(), modelo_id: mSem.id }, BASE), BARBARA.token);
+  const linkEnviado = (String((await ultimoEmail()).text).match(/https?:\/\/[^\s"<]+\/assinar\/[A-Za-z0-9_-]+/) || [])[0];
+  const dL = await cm('ct_detalhe', null, BARBARA.token, { id: gL.id });
+  const aCli = dL.assinaturas.filter((a) => a.tipo === 'cliente')[0], aInt = dL.assinaturas.filter((a) => a.tipo === 'interno' && a.status !== 'assinado')[0], aFeita = dL.assinaturas.filter((a) => a.status === 'assinado')[0];
+  check('o preparo tem um interno ja assinado (autorizado), um interno pendente e o cliente pendente', !!aCli && !!aInt && !!aFeita, dL.assinaturas.map((a) => a.nome + ':' + a.status));
+  const lk1 = await cm('ct_link', { id: gL.id, assinatura_id: aCli.id }, BARBARA.token);
+  const lk2 = await cm('ct_link', { id: gL.id, assinatura_id: aCli.id }, BARBARA.token);
+  const lk3 = await cm('ct_link', { id: gL.id, assinatura_id: aCli.id }, T);
+  check('copiar o link do cliente devolve o MESMO link que foi enviado (nao nasce link novo)', lk1.ok && lk1.url === linkEnviado && lk2.url === lk1.url && lk3.url === lk1.url && !lk1.novo, [lk1.url === linkEnviado, lk1.error]);
+  const linhaL = (await banco('ct_contratos', 'GET', 'select=*&id=eq.' + gL.id))[0];
+  check('no banco continua so o hash do link + uma semente: o link em si nao esta guardado', JSON.stringify(linhaL).indexOf(lk1.url.split('/assinar/')[1]) < 0 && /^[0-9a-f]{32}$/.test(linhaL.token_semente) && linhaL.token_hash === ct.sha256(lk1.url.split('/assinar/')[1]));
+  check('o link e longo e imprevisivel (nada de /assinar?id=123)', /\/assinar\/[A-Za-z0-9_-]{43}$/.test(lk1.url) && lk1.url.indexOf(gL.id) < 0);
+  check('outra closer e o visitante nao copiam o link deste contrato', (await cm('ct_link', { id: gL.id, assinatura_id: aCli.id }, FERNANDA.token))._status === 403 && (await cm('ct_link', { id: gL.id, assinatura_id: aCli.id }, FORA.token))._status === 403);
+  check('assinatura de outro contrato nao serve aqui', (await cm('ct_link', { id: gL.id, assinatura_id: (await banco('ct_assinaturas', 'GET', 'select=id&contrato_id=eq.' + gb.id))[0].id }, BARBARA.token))._status === 404);
+  check('quem ja assinou nao tem "copiar link para assinar"', (await cm('ct_link', { id: gL.id, assinatura_id: aFeita.id }, BARBARA.token))._status === 409);
+  const lInt = await cm('ct_link', { id: gL.id, assinatura_id: aInt.id }, BARBARA.token);
+  check('o link do signatario interno leva ao contrato dentro do painel (ele entra com o proprio login)', lInt.ok && lInt.interno === true && lInt.url.indexOf('/admin#contrato=' + gL.id) > 0 && lInt.url.indexOf('/assinar/') < 0);
+  const evL = (await cm('ct_detalhe', null, BARBARA.token, { id: gL.id })).eventos.filter((e) => /copiado por/.test(e.texto));
+  check('o historico anota a copia — uma vez por pessoa e por signatario, sem encher', evL.length === 3 && evL.some((e) => /Link de assinatura de Pessoa Exemplo copiado por Bárbara/.test(e.texto)), evL.map((e) => e.texto));
+  const tkL = lk1.url.split('/assinar/')[1];
+  check('o link do cliente abre o contrato dele', (await cm('ct_abrir', null, '', { t: tkL })).codigo === gL.codigo);
+  await cm('ct_codigo', { t: tkL, canal: 'email' }, '');
+  await cm('ct_validar', { t: tkL, codigo: (String((await ultimoEmail()).text).match(/\b(\d{6})\b/) || [])[1] }, '');
+  const sL = await cm('ct_assinar', { t: tkL, nome: 'Pessoa Exemplo', li: true, aceite: true }, '');
+  const depoisL = await banco('ct_assinaturas', 'GET', 'select=*&contrato_id=eq.' + gL.id);
+  check('o link do cliente registra SO a assinatura do cliente: o interno pendente continua pendente', sL.ok && depoisL.filter((a) => a.tipo === 'cliente')[0].status === 'assinado' && depoisL.filter((a) => a.id === aInt.id)[0].status === 'pendente');
+  const gV = await cm('ct_gerar', Object.assign({ idem: idem(), modelo_id: mSem.id }, BASE), BARBARA.token);
+  const aV = (await banco('ct_assinaturas', 'GET', 'select=id&tipo=eq.cliente&contrato_id=eq.' + gV.id))[0];
+  const lV = await cm('ct_link', { id: gV.id, assinatura_id: aV.id }, BARBARA.token);
+  await banco('ct_contratos', 'PATCH', 'id=eq.' + gV.id, { expira_em: new Date(Date.now() - 60000).toISOString() });
+  const lVenc = await cm('ct_link', { id: gV.id, assinatura_id: aV.id }, BARBARA.token);
+  check('link vencido: nao copia o velho, oferece gerar um novo', lVenc.ok && lVenc.precisa_novo === true && lVenc.motivo === 'vencido' && !lVenc.url);
+  const lNovo = await cm('ct_link', { id: gV.id, assinatura_id: aV.id, novo: true }, BARBARA.token);
+  check('gerar novo link: nasce outro, com prazo novo, e o anterior deixa de valer', lNovo.ok && lNovo.novo === true && lNovo.url !== lV.url && (await cm('ct_abrir', null, '', { t: lV.url.split('/assinar/')[1] }))._status === 404 && (await cm('ct_abrir', null, '', { t: lNovo.url.split('/assinar/')[1] })).ok === true);
+  check('e o historico registra o link novo', (await cm('ct_detalhe', null, BARBARA.token, { id: gV.id })).eventos.some((e) => /Novo link de assinatura de Pessoa Exemplo gerado por Bárbara/.test(e.texto)));
+  await banco('ct_contratos', 'PATCH', 'id=eq.' + gV.id, { token_semente: null });
+  check('link criado antes desta mudanca (sem semente): avisa que precisa gerar um novo', (await cm('ct_link', { id: gV.id, assinatura_id: aV.id }, BARBARA.token)).motivo === 'antigo');
+
+  console.log('\n-- alterar contrato (so a copia) e previa --');
+  const mt = await cm('ct_modelo_texto', null, BARBARA.token, { id: mCom.id });
+  check('a closer recebe o texto do modelo para ajustar uma copia; o visitante nao', mt.ok && /\{\{razao_social\}\}/.test(mt.corpo) && mt.campos.indexOf('valor') >= 0 && (await cm('ct_modelo_texto', null, FORA.token, { id: mCom.id }))._status === 403);
+  const modeloAntes = JSON.stringify((await banco('ct_modelos', 'GET', 'select=*&id=eq.' + mCom.id))[0]);
+  const EDITADO = mt.corpo.replace('SERVIÇO: {{servico}} por {{valor}}.', '# CLÁUSULA DO SERVIÇO\n\nSERVIÇO: {{servico}} por **{{valor}}**, com as seguintes entregas:\n- Primeira entrega combinada\n- Segunda entrega, **sem custo**') + '\n\nCláusula extra pedida pelo cliente: prazo de 90 dias.';
+  const PED = Object.assign({ modelo_id: mCom.id, endereco: 'Rua Um, 1', bonus_ids: [b2.id] }, BASE);
+  const antesP = (await banco('ct_contratos', 'GET', 'select=id')).length;
+  const pv0 = await cm('ct_previa', Object.assign({}, PED), BARBARA.token);
+  const pv1 = await cm('ct_previa', Object.assign({ corpo_personalizado: EDITADO }, PED), BARBARA.token);
+  check('a previa mostra o texto ja preenchido e NAO grava nada', pv0.ok && /Empresa Exemplo Ltda/.test(pv0.texto) && /R\$\s5\.000,00/.test(pv0.texto) && !/\{\{/.test(pv0.texto) && pv0.tipo === 'padrao' && (await banco('ct_contratos', 'GET', 'select=id')).length === antesP);
+  check('a previa do contrato alterado traz a clausula nova, o bonus e avisa que e personalizado', pv1.ok && pv1.tipo === 'personalizado' && pv1.personalizado === true && /Cláusula extra pedida pelo cliente/.test(pv1.texto) && /Implementação de follow-up/.test(pv1.texto) && /\*\*R\$\s5\.000,00\*\*/.test(pv1.texto));
+  check('a previa lista quem assina: no padrao o autorizado assina sozinho; no alterado, ninguem da Start assina sozinho', pv0.signatarios.some((x) => x.automatica) && pv1.signatarios.every((x) => !x.automatica) && pv1.signatarios.some((x) => x.cliente && x.nome === 'Pessoa Exemplo'));
+  check('visitante nao pede previa', (await cm('ct_previa', Object.assign({}, PED), FORA.token))._status === 403);
+  check('campo inventado no texto alterado e barrado', /desconhecido/.test((await cm('ct_previa', Object.assign({ corpo_personalizado: EDITADO + ' {{campo_inventado}}' }, PED), BARBARA.token)).error || ''));
+  check('chave quebrada no texto alterado e barrada (para nao sair "{{valor}" no contrato)', /quebrado/.test((await cm('ct_previa', Object.assign({ corpo_personalizado: EDITADO.replace('{{servico}}', '{{servico}') }, PED), BARBARA.token)).error || ''));
+  const gP = await cm('ct_gerar', Object.assign({ idem: idem(), corpo_personalizado: EDITADO }, PED), BARBARA.token);
+  const dP = await cm('ct_detalhe', null, BARBARA.token, { id: gP.id });
+  check('gerar usa o texto alterado — igual ao da previa (so muda o codigo)', gP.ok && dP.contrato.corpo === pv1.texto.split(pv1.codigo).join(gP.codigo) && dP.contrato.tipo === 'personalizado' && dP.contrato.alterado === true);
+  check('REGRA ABSOLUTA: o modelo mestre continua identico, letra por letra', JSON.stringify((await banco('ct_modelos', 'GET', 'select=*&id=eq.' + mCom.id))[0]) === modeloAntes);
+  const linhaP = (await banco('ct_contratos', 'GET', 'select=*&id=eq.' + gP.id))[0];
+  check('o contrato guarda de onde veio: modelo, versao do modelo, texto original e texto alterado', linhaP.modelo_id === mCom.id && !!linhaP.modelo_atualizado_em && linhaP.personalizacao.original === mt.corpo && linhaP.personalizacao.editado === EDITADO && /Bárbara/.test(linhaP.personalizacao.por));
+  check('contrato alterado: nenhuma assinatura interna automatica (cada um assina com a senha)', dP.assinaturas.filter((a) => a.tipo === 'interno').length >= 1 && dP.assinaturas.filter((a) => a.tipo === 'interno').every((a) => a.status === 'pendente'));
+  check('a lista marca o contrato como personalizado, e o historico registra', (await cm('ct_lista', null, BARBARA.token)).contratos.filter((x) => x.id === gP.id)[0].alterado === true && dP.eventos.some((e) => /cláusulas alteradas só neste contrato/.test(e.texto)));
+  const gIgual = await cm('ct_gerar', Object.assign({ idem: idem(), corpo_personalizado: mt.corpo + '\n' }, PED), BARBARA.token);
+  check('abrir o editor e nao mudar nada NAO vira personalizado', gIgual.ok && (await banco('ct_contratos', 'GET', 'select=tipo,personalizacao&id=eq.' + gIgual.id))[0].tipo === 'padrao' && (await banco('ct_contratos', 'GET', 'select=personalizacao&id=eq.' + gIgual.id))[0].personalizacao === null);
+  check('a closer ve o texto alterado para continuar numa nova versao; o signatario nao recebe esse campo', dP.contrato.texto_editado === EDITADO && (await cm('ct_detalhe', null, DANIELA.token, { id: gP.id })).contrato.texto_editado === null);
+  check('depois de enviado nao existe porta para mudar o texto: o hash guardado continua batendo', ct.sha256(linhaP.corpo) === linhaP.hash && (await cm('ct_detalhe', null, BARBARA.token, { id: gP.id })).contrato.integro === true);
+  const pdfP = (await cm('ct_pdf', null, BARBARA.token, { id: gP.id })).pdf.toString('latin1');
+  check('o PDF usa o texto alterado, com titulo, negrito e lista de verdade (sem # nem ** sobrando)', /Cl.usula extra pedida pelo cliente/.test(pdfP) && /\/F2 10\.5 Tf \(R\$.5\.000,00/.test(pdfP) && /\(CL.USULA DO SERVI.O\)/.test(pdfP) && /Primeira entrega combinada/.test(pdfP) && pdfP.indexOf('**') < 0 && !/\(# /.test(pdfP));
+  check('o PDF do cliente nao diz "personalizado" nem "contrato padrao"', !/personalizado|contrato padr/i.test(pdfP));
+  check('a pagina do cliente tambem nao diz que o contrato foi modificado', !/personaliz|alterad|modific/i.test(JSON.stringify(await cm('ct_abrir', null, '', { t: (await cm('ct_link', { id: gP.id, assinatura_id: dP.assinaturas.filter((a) => a.tipo === 'cliente')[0].id }, BARBARA.token)).url.split('/assinar/')[1] }))));
+
+  console.log('\n-- DOCX --');
+  const dx = await cm('ct_docx', null, BARBARA.token, { id: gP.id });
+  const zp = dx.docx ? abreZip(dx.docx) : {};
+  check('Baixar DOCX entrega um .docx de verdade (ZIP com os XML do Word)', dx.ok && dx.docx.slice(0, 2).toString() === 'PK' && /\.docx"/.test(dx.nome) && !!zp['word/document.xml'] && !!zp['[Content_Types].xml'] && !!zp['word/styles.xml'] && !!zp['word/footer1.xml']);
+  const xml = zp['word/document.xml'] || '';
+  check('o DOCX tem o texto DAQUELE contrato (a clausula alterada), com titulo, negrito e lista', /Cláusula extra pedida pelo cliente/.test(xml) && /<w:pStyle w:val="Titulo2"\/><\/w:pPr><w:r><w:t xml:space="preserve">CLÁUSULA DO SERVIÇO/.test(xml) && /<w:b\/><\/w:rPr><w:t xml:space="preserve">R\$\s5\.000,00/.test(xml) && /Primeira entrega combinada/.test(xml) && xml.indexOf('**') < 0);
+  check('o rodape do DOCX traz o codigo/hash/validacao e avisa que o oficial e o PDF', zp['word/footer1.xml'].indexOf(linhaP.hash) > 0 && /verificar\/CTR-/.test(zp['word/footer1.xml']) && /vers.o oficial e imut.vel deste contrato . o PDF/.test(zp['word/footer1.xml']));
+  check('sem assinatura nenhuma ainda, o DOCX nao inventa registro de assinaturas', !/Registro de Assinaturas/.test(xml));
+  await cm('ct_modelo_salvar', { id: mCom.id, corpo: mt.corpo + '\n\nCLÁUSULA NOVA DO MODELO, criada depois.' }, T);
+  const xml2 = abreZip((await cm('ct_docx', null, BARBARA.token, { id: gP.id })).docx)['word/document.xml'];
+  check('mudar o modelo DEPOIS nao muda o DOCX de contrato ja gerado (sai do texto congelado)', xml2 === xml && !/CLÁUSULA NOVA DO MODELO/.test(xml2));
+  await cm('ct_modelo_salvar', { id: mCom.id, corpo: mt.corpo }, T);
+  const depoisDx = (await banco('ct_contratos', 'GET', 'select=*&id=eq.' + gP.id))[0];
+  check('baixar o DOCX nao mexe no contrato guardado (texto, hash e data iguais)', depoisDx.corpo === linhaP.corpo && depoisDx.hash === linhaP.hash && depoisDx.updated_at === linhaP.updated_at);
+  const xmlFim = abreZip((await cm('ct_docx', null, BARBARA.token, { id: g1.id })).docx)['word/document.xml'];
+  check('contrato com assinaturas: o DOCX mostra o registro das assinaturas (nome, metodo e data)', /Registro de Assinaturas e Evidências/.test(xmlFim) && /Método: /.test(xmlFim) && /Pessoa Exemplo/.test(xmlFim));
+  check('visitante nao baixa DOCX; signatario do contrato baixa', (await cm('ct_docx', null, FORA.token, { id: gP.id }))._status === 403 && !!(await cm('ct_docx', null, CLOVIS.token, { id: gP.id })).docx);
+  check('o mesmo contrato gera sempre o mesmo DOCX, byte a byte', (await cm('ct_docx', null, BARBARA.token, { id: gP.id })).docx.equals(dx.docx));
+
   console.log('\n-- arquivos --');
   const raiz = path.join(__dirname, '..');
   const sql = fs.readFileSync(path.join(raiz, 'sql', '2026-12-06-contratos.sql'), 'utf8').replace(/--.*$/gm, '');
@@ -318,6 +420,8 @@ const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoe
   const lib = fs.readFileSync(path.join(raiz, 'api', '_lib', 'contratos.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   const sql2 = fs.readFileSync(path.join(raiz, 'sql', '2026-12-07-contratos-bonus.sql'), 'utf8').replace(/--.*$/gm, '');
   check('a migracao dos bonus cria ct_bonus com RLS e so acrescenta colunas em ct_contratos', /create table if not exists public\.ct_bonus/.test(sql2) && /alter table public\.ct_bonus\s+enable row level security/.test(sql2) && (sql2.match(/alter table public\.ct_contratos add column if not exists/g) || []).length === 3 && !/drop\s|delete\s+from|alter table public\.(?!ct_)/i.test(sql2));
+  const sql3 = fs.readFileSync(path.join(raiz, 'sql', '2026-12-08-contratos-links-e-personalizacao.sql'), 'utf8').replace(/--.*$/gm, '');
+  check('a migracao de links e personalizacao so acrescenta 3 colunas em ct_contratos', (sql3.match(/alter table public\.ct_contratos add column if not exists/g) || []).length === 3 && !/drop\s|delete\s+from|create table|alter table public\.(?!ct_contratos)/i.test(sql3));
   const tela = fs.readFileSync(path.join(raiz, 'public', 'assinar.html'), 'utf8');
   check('a comemoracao da assinatura respeita quem pediu menos animacao e nao carrega nada de fora', /prefers-reduced-motion/.test(tela) && /as-festa/.test(tela) && !/<script[^>]+src=|https?:\/\/(?!www\.w3\.org)/.test(tela));
   check('nenhum provedor externo de assinatura no codigo', !/clicksign|zapsign|docusign|autentique|d4sign|adobe/i.test(lib + fonte));
