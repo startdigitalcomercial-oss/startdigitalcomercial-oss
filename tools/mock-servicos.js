@@ -277,6 +277,8 @@ const server = http.createServer(async function (req, res) {
     }));
   }
   if (url.pathname === '/instance/fetchInstances') {
+    // chave errada: a Evolution de verdade responde 401
+    if (String(req.headers.apikey || '') === 'chave-recusada-teste') return json({ status: 401, error: 'Unauthorized' }, 401);
     // a Evolution de verdade devolve o numero conectado em ownerJid
     return json([
       { instance: { instanceName: 'start-comercial', connectionStatus: 'open', ownerJid: '5511999999999@s.whatsapp.net' } },
