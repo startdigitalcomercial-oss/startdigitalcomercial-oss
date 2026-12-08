@@ -25,9 +25,10 @@ function ctTag(st, nome) {
 function ctEnvio(e) {
   const um = function (rot, x) {
     if (!x) return '';
-    return '<span class="tag ' + (x.status === 'enviado' ? 'tag-verde' : 'tag-ambar') + '">' + (x.status === 'enviado' ? '✅ ' : '⚠️ ') + rot + (x.status === 'enviado' ? ' enviado' : (x.status === 'sem_destino' ? ' sem contato' : ' não enviado')) + '</span>';
+    const ok = x.status === 'enviado';
+    return '<span><i' + (ok ? ' class="ok"' : '') + '></i>' + rot + (ok ? ' enviado' : (x.status === 'sem_destino' ? ' sem contato' : ' não enviado')) + '</span>';
   };
-  return um('E-mail', e.email) + ' ' + um('WhatsApp', e.whatsapp);
+  return '<div class="ct-envio">' + um('E-mail', e.email) + um('WhatsApp', e.whatsapp) + '</div>';
 }
 const ctPainel = function () { return document.getElementById('painel-contratos'); };
 // "30 de nov. de 2026 14:57" — do jeito que aparece nos cartões
@@ -64,8 +65,14 @@ const CT_ESPERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" c
     '.ct-bonus small{display:block;color:var(--label-2);white-space:pre-line;margin-top:2px;font-size:12.5px;line-height:1.4}' +
     '.ct-cnpj-aviso{font-size:13px;margin-top:6px;min-height:18px;color:var(--label-2)}' +
     '.ct-card-selo{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:600;background:var(--purple-tint,rgba(189,113,223,.18));color:var(--purple-soft,var(--label))}' +
-    '.ct-sig{display:flex;gap:12px;padding:11px 0;border-top:1px solid var(--hairline)}.ct-sig-ico{font-size:18px;line-height:1.3}' +
-    '.ct-ver{margin-top:6px}.ct-ver summary{cursor:pointer;font-size:13px;color:var(--label-2);width:max-content}' +
+    '.ct-sig{display:flex;gap:10px;padding:10px 0;border-top:1px solid var(--hairline)}' +
+    '.ct-sig-ico{flex:none;width:16px;height:16px;margin-top:2px}.ct-sig-ico svg{width:16px;height:16px;fill:none;stroke:var(--label-3);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.ct-sig.ok .ct-sig-ico svg{stroke:var(--accent);stroke-width:2.3}' +
+    '.ct-sig-nome{font-size:14px;font-weight:600}.ct-sig-papel{font-size:12.5px;font-weight:400;color:var(--label-2)}.ct-sig-st{font-size:12.5px;color:var(--label-2)}' +
+    // botões pequenos e discretos do detalhe
+    '.ct-acao{height:28px;padding:0 10px;border-radius:8px;border:1px solid var(--hairline);background:transparent;color:var(--label);font-size:12.5px;font-weight:500;cursor:pointer;white-space:nowrap}' +
+    '.ct-acao:hover{border-color:var(--hairline-strong)}.ct-acao:disabled{opacity:.5;cursor:default}.ct-acao:focus-visible{outline:2px solid var(--accent);outline-offset:1px}' +
+    '.ct-envio{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:var(--label-2)}.ct-envio i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--orange,#f5a524)}.ct-envio i.ok{background:var(--green,#34d399)}' +
+    '.ct-ver{margin-top:2px}.ct-ver summary{cursor:pointer;font-size:12.5px;color:var(--label-2);width:max-content;list-style:none;text-decoration:underline;text-underline-offset:3px}.ct-ver summary::-webkit-details-marker{display:none}' +
     '.ct-sanfona>summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none}.ct-sanfona>summary::-webkit-details-marker{display:none}' +
     '.ct-sanfona>summary h2{margin:0;flex:1}.ct-seta{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .18s}.ct-sanfona[open] .ct-seta{transform:rotate(180deg)}' +
     '.ct-sanfona>summary:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:6px}' +
@@ -75,7 +82,7 @@ const CT_ESPERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" c
     '.ct-doc-pe{margin-top:18px;padding-top:10px;border-top:1px solid #d9dde5;font-size:11.5px;color:#5b6272;line-height:1.5}' +
     '.ct-bloco{border:1px solid var(--hairline);border-radius:12px;padding:10px 12px;background:var(--surface-2)}.ct-bloco.alterado{border-color:var(--accent)}' +
     '.ct-bloco-topo{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:8px;min-height:28px}' +
-    '.ct-bloco [hidden],.ct-doc[hidden],#cn-editor[hidden]{display:none!important}' +
+    '.ct-bloco [hidden],.ct-doc[hidden],#cn-editor[hidden],#ct-minha-btn[hidden]{display:none!important}' +
     '.ct-bloco textarea{min-height:44px;font-size:14px;line-height:1.55;resize:vertical}' +
     '.ct-mini{height:28px;padding:0 9px;border-radius:8px;border:1px solid var(--hairline);background:transparent;color:var(--label);font-size:12.5px;cursor:pointer}.ct-mini:hover{border-color:var(--hairline-strong)}' +
     '.ct-campos{display:flex;flex-wrap:wrap;gap:6px}.ct-campos button{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px}';
@@ -89,15 +96,18 @@ async function ctAjustaMenu() {
     const eu = await apiCm('ct_eu');
     const b = document.querySelector('#abas button[data-aba="contratos"]');
     if (!b) return;
-    if (!eu.entra) { b.style.display = 'none'; return; }
-    // Se o grupo Comercial inteiro estava escondido para esta pessoa
-    // (ex.: um diretor que so assina), ele volta SO com este item.
+    // Contratos tem menu próprio. O grupo nasce escondido e só aparece
+    // para quem gera, acompanha ou assina contratos.
     const g = b.closest('.nav-grupo');
-    if (g && g.style.display === 'none') {
+    b.style.display = eu.entra ? '' : 'none';
+    if (g && g.dataset.grupo === 'contratos') g.style.display = eu.entra ? '' : 'none';
+    else if (g && eu.entra && g.style.display === 'none') {
+      // página antiga ainda na memória do navegador (Contratos dentro de outro
+      // grupo): o grupo volta só com este item, sem mexer nos outros
       g.querySelectorAll('button[data-aba]').forEach(function (x) { if (x !== b) x.style.display = 'none'; });
       g.style.display = '';
     }
-    b.style.display = '';
+    if (!eu.entra) return;
     // O link de assinatura de um signatário interno traz a pessoa direto
     // para o contrato (#contrato=ID) — depois de entrar com o próprio login.
     const m = /[#&]contrato=([0-9a-f-]{36})\b/i.exec(location.hash);
@@ -118,7 +128,7 @@ async function carregaContratos() {
     ctPainel().innerHTML = '<div class="card"><div class="alert alert-info" style="margin:0"><strong>Contratos é da equipe comercial.</strong> Closers geram, o gestor acompanha.</div></div>';
     return;
   }
-  CT.vista = 'lista'; CT.selo = '';
+  CT.vista = 'lista'; CT.selo = ''; CT.minhaAberta = false;
   if (CT.atalho) { const alvo = CT.atalho; CT.atalho = null; ctDetalhe(alvo, true); }
   else ctLista(true);
   // sem F5: pergunta de tempos em tempos; o servidor diz "igual" se nada mudou
@@ -131,6 +141,10 @@ async function carregaContratos() {
 document.getElementById('abas').addEventListener('click', function (ev) {
   const b = ev.target.closest('button[data-aba]');
   if (b && b.dataset.aba !== 'contratos') clearInterval(CT.relogio);
+  // o menu Contratos tem um item só: clicar no título já abre a página
+  const cab = ev.target.closest('.nav-grupo[data-grupo="contratos"] .nav-cab');
+  const item = cab && document.querySelector('#abas button[data-aba="contratos"]');
+  if (item && !item.classList.contains('on') && cab.closest('.nav-grupo').classList.contains('on')) item.click();
 });
 
 /* ---------------- LISTA ---------------- */
@@ -168,6 +182,7 @@ function ctDesenhaLista() {
       (closers.length > 1 ? '<select id="ct-cl" style="width:auto;height:44px" aria-label="Closer"><option value="">Todas as closers</option>' +
         closers.map(function (n) { return '<option' + (f.closer === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' : '') +
       '<span style="flex:1"></span>' +
+      (CT.eu.signatario ? '<button class="btn btn-ghost" id="ct-minha-btn" hidden>Minha assinatura</button>' : '') +
       (CT.eu.gestor ? '<button class="btn btn-ghost" id="ct-bonus">Bônus</button><button class="btn btn-ghost" id="ct-ajustes">Modelos e signatários</button>' : '') +
       (CT.eu.gestor || CT.eu.closer ? '<button class="btn" id="ct-novo">+ Novo contrato</button>' : '') + '</div>' +
     '<h2 class="ct-titulo">Documentos da Start</h2>' +
@@ -204,6 +219,15 @@ async function ctMinhaAssinatura() {
   let m; try { m = await apiCm('ct_minha_assinatura'); } catch (e) { return; }
   if (!document.getElementById('ct-minha')) return;
   const ativa = m.autorizacao && m.autorizacao.ativa;
+  // Já autorizou: o cartão não fica ocupando a tela. Ele só abre pelo
+  // botão "Minha assinatura" (é ali que se revoga). Quem ainda NÃO
+  // autorizou continua vendo, porque é um passo que falta fazer.
+  const botao = document.getElementById('ct-minha-btn');
+  if (botao) {
+    botao.hidden = !ativa;
+    botao.onclick = function () { CT.minhaAberta = !CT.minhaAberta; ctMinhaAssinatura(); };
+  }
+  if (ativa && !CT.minhaAberta) { box.innerHTML = ''; return; }
   box.innerHTML = '<div class="card" style="margin-top:14px"><h2>Configurar assinatura</h2>' +
     (ativa
       ? '<p class="sub">Você autorizou a assinatura automática em ' + ctData(m.autorizacao.desde, true) + ' (termo versão ' + esc(m.autorizacao.versao) + '). Os contratos padrão recebem a sua assinatura sem você precisar entrar em cada um.</p>' +
@@ -216,12 +240,12 @@ async function ctMinhaAssinatura() {
   const r = document.getElementById('ct-revogar'), a = document.getElementById('ct-autorizar');
   if (r) r.addEventListener('click', async function () {
     if (!confirm('Revogar a autorização? Os contratos novos passam a esperar a sua assinatura manual. Os já assinados não mudam.')) return;
-    try { await apiCm('ct_revogar', { body: {} }); toast('Autorização revogada.'); ctMinhaAssinatura(); } catch (e) { toast(e.message, true); }
+    try { await apiCm('ct_revogar', { body: {} }); toast('Autorização revogada.'); CT.minhaAberta = false; ctMinhaAssinatura(); } catch (e) { toast(e.message, true); }
   });
   if (a) a.addEventListener('click', async function () {
     try {
       await apiCm('ct_autorizar', { body: { senha: document.getElementById('ct-aut-senha').value, aceite: document.getElementById('ct-aut-ok').checked } });
-      toast('Autorização registrada.'); ctMinhaAssinatura();
+      toast('Autorização registrada.'); CT.minhaAberta = false; ctMinhaAssinatura();
     } catch (e) { toast(e.message, true); }
   });
 }
@@ -515,14 +539,14 @@ async function ctCopia(texto, onde) {
   try {
     if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error('sem');
     await navigator.clipboard.writeText(texto);
-    toast('✅ Link copiado');
+    toast('Link copiado');
   } catch (e) {
     onde.innerHTML = '<div class="row" style="margin-top:8px;gap:6px"><input type="text" readonly value="' + esc(texto) + '" style="height:36px;font-size:12.5px" aria-label="Link de assinatura"><button type="button" class="btn btn-sm">Copiar</button></div>';
     const campo = onde.querySelector('input');
     campo.focus(); campo.select();
     onde.querySelector('button').addEventListener('click', function () {
       campo.select();
-      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto); else document.execCommand('copy'); toast('✅ Link copiado'); } catch (x) { toast('Selecione o link e copie.', true); }
+      try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto); else document.execCommand('copy'); toast('Link copiado'); } catch (x) { toast('Selecione o link e copie.', true); }
     });
   }
 }
@@ -543,31 +567,33 @@ async function ctDetalhe(id, forca) {
       (c.tipo === 'personalizado' ? '<span class="tag tag-roxo" title="' + (c.alterado ? 'Cláusulas alteradas só neste contrato' : 'Modelo fora do padrão') + '">Personalizado</span>' : '') +
       '<span class="small muted">' + esc(c.codigo) + ' · versão ' + c.versao + '</span></div>' +
     '<div class="grid grid-2" style="align-items:start">' +
-    '<div class="card"><h2>Signatários</h2><p class="sub" style="margin-bottom:6px">' + feitas + ' de ' + d.assinaturas.length + ' assinaturas concluídas</p>' +
+    '<div class="card"><div class="row" style="align-items:baseline"><h2 style="flex:1">Signatários</h2><span class="small muted">' + feitas + ' de ' + d.assinaturas.length + ' assinaturas concluídas</span></div><div style="margin-top:8px">' +
       d.assinaturas.map(function (a) {
         const ok = a.status === 'assinado';
-        return '<div class="ct-sig"><span class="ct-sig-ico">' + (ok ? '✅' : '⏳') + '</span><div style="flex:1;min-width:0">' +
-          '<div class="row row-wrap" style="gap:8px"><span style="flex:1 1 150px;min-width:0"><b>' + esc(a.nome) + '</b> <span class="small muted">' + esc(a.papel) + '</span><br>' +
-            '<span class="small muted">' + (ok ? 'Assinado · ' + ctData(a.assinado_em, true) : (a.tipo === 'cliente' ? 'Aguardando assinatura do cliente' : 'Aguardando assinatura manual')) + '</span></span>' +
-            (!ok && meu && aberto ? '<button type="button" class="btn btn-sm btn-ghost" data-ct-link="' + a.id + '" data-novo="' + (a.tipo === 'cliente' && c.status === 'expirado' ? '1' : '') + '">' +
-              (a.tipo === 'cliente' && c.status === 'expirado' ? 'Gerar novo link' : 'Copiar link de assinatura') + '</button>' : '') + '</div>' +
+        return '<div class="ct-sig' + (ok ? ' ok' : '') + '"><span class="ct-sig-ico">' + (ok ? CT_OK : CT_ESPERA) + '</span><div style="flex:1;min-width:0">' +
+          '<div class="row row-wrap" style="gap:8px"><span style="flex:1 1 150px;min-width:0"><span class="ct-sig-nome">' + esc(a.nome) + '</span> <span class="ct-sig-papel">' + esc(a.papel) + '</span><br>' +
+            '<span class="ct-sig-st">' + (ok ? 'Assinado em ' + ctData(a.assinado_em, true) : (a.tipo === 'cliente' ? 'Aguardando assinatura do cliente' : 'Aguardando assinatura manual')) + '</span></span>' +
+            (!ok && meu && aberto ? '<button type="button" class="ct-acao" data-ct-link="' + a.id + '" data-novo="' + (a.tipo === 'cliente' && c.status === 'expirado' ? '1' : '') + '" title="Copia o link de assinatura desta pessoa">' +
+              (a.tipo === 'cliente' && c.status === 'expirado' ? 'Gerar novo link' : 'Copiar link') + '</button>' : '') + '</div>' +
           (ok ? '<details class="ct-ver"><summary>Ver assinatura</summary><div class="small muted" style="margin-top:6px;line-height:1.6">' +
               'Método: ' + esc(a.automatica ? 'Assinatura aplicada mediante autorização registrada' : a.metodo) + '<br>Data: ' + ctData(a.assinado_em, true) +
               (a.nome_digitado ? '<br>Nome informado no ato: ' + esc(a.nome_digitado) : '') + (a.ip ? '<br>IP: ' + esc(a.ip) : '') +
               '<br>Documento assinado: SHA-256 ' + esc(c.hash_curto) + '</div></details>' : '') +
           '<div data-ct-link-saida="' + a.id + '"></div>' +
-          (!ok && a.minha && (c.status === 'aguardando' || c.status === 'parcial') ? '<div class="row row-wrap" style="margin-top:8px"><input type="password" placeholder="Sua senha do painel" autocomplete="current-password" style="max-width:220px;height:36px" data-ct-senha="' + a.id + '"><button class="btn btn-sm" data-ct-assina="' + a.id + '">Assinar este contrato</button></div>' : '') +
+          (!ok && a.minha && (c.status === 'aguardando' || c.status === 'parcial') ? '<div class="row row-wrap" style="margin-top:8px"><input type="password" placeholder="Sua senha do painel" autocomplete="current-password" style="max-width:200px;height:32px;font-size:13px" data-ct-senha="' + a.id + '"><button class="btn btn-sm" data-ct-assina="' + a.id + '">Assinar este contrato</button></div>' : '') +
           '</div></div>';
-      }).join('') +
-      '<hr class="sep"><div class="row row-wrap">' + ctEnvio(c.envio) + '</div>' +
-      (meu && aberto ? '<div class="row row-wrap" style="margin-top:12px"><button class="btn btn-sm btn-ghost" data-ct-re="whatsapp">Reenviar por WhatsApp</button><button class="btn btn-sm btn-ghost" data-ct-re="email">Reenviar por e-mail</button><button class="btn btn-sm btn-ghost" data-ct-re="email,whatsapp">Reenviar pelos dois</button></div>' +
-        '<p class="small muted" style="margin:8px 0 0">Reenviar cria um link novo; o anterior deixa de valer. Copiar o link não cria outro: é o mesmo que o cliente já recebeu.</p>' : '') +
+      }).join('') + '</div>' +
+      '<div style="border-top:1px solid var(--hairline);padding-top:12px">' + ctEnvio(c.envio) +
+      (meu && aberto ? '<div class="row row-wrap" style="margin-top:10px;gap:6px"><span class="ct-sig-st" style="margin-right:2px">Reenviar por</span>' +
+        '<button class="ct-acao" data-ct-re="whatsapp" title="Cria um link novo e envia; o anterior deixa de valer">WhatsApp</button>' +
+        '<button class="ct-acao" data-ct-re="email" title="Cria um link novo e envia; o anterior deixa de valer">E-mail</button>' +
+        '<button class="ct-acao" data-ct-re="email,whatsapp" title="Cria um link novo e envia; o anterior deixa de valer">Os dois</button></div>' : '') + '</div>' +
       (c.integro ? '' : '<div class="alert alert-erro" style="margin:12px 0 0"><strong>Atenção:</strong> o texto guardado não confere com o código de integridade registrado.</div>') + '</div>' +
     '<div class="card"><h2>Dados</h2><dl class="kv" style="margin:12px 0 0">' +
       [['Serviço', c.servico], ['Valor', ctDinheiro(c.valor_centavos)], ['Closer', c.closer_nome || '—'], ['Quem assina', c.responsavel], ['Razão social', c.razao_social || '—'], ['CPF/CNPJ', c.documento || '—'], ['Endereço', c.endereco || '—'],
         ['Bônus', (c.bonus || []).length ? c.bonus.map(function (b) { return b.nome; }).join(', ') : '—'],
         ['E-mail', c.email || '—'], ['WhatsApp', c.whatsapp || '—'], ['Início', c.data_inicio ? c.data_inicio.slice(8, 10) + '/' + c.data_inicio.slice(5, 7) + '/' + c.data_inicio.slice(0, 4) : '—'],
-        ['Modelo', c.modelo_nome + (c.alterado ? ' (com cláusulas alteradas só neste contrato)' : '')], ['Criado', ctData(c.created_at, true) + ' por ' + (c.criado_por_nome || '—')], ['Integridade', 'SHA-256 ' + c.hash_curto + (c.integro ? ' ✅' : ' ⚠️')]]
+        ['Modelo', c.modelo_nome + (c.alterado ? ' (com cláusulas alteradas só neste contrato)' : '')], ['Criado', ctData(c.created_at, true) + ' por ' + (c.criado_por_nome || '—')], ['Integridade', 'SHA-256 ' + c.hash_curto + (c.integro ? ' · confere' : ' · NÃO confere')]]
         .map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + esc(k[1]) + '</dd>'; }).join('') + '</dl></div></div>' +
     '<div class="card"><h2>Documento</h2><p class="sub">' + (c.status === 'concluido' ? 'O <b>PDF</b> é a versão oficial e final, com as assinaturas. ' : 'O <b>PDF</b> mostra o contrato como está agora; a versão final sai quando todos assinarem. ') +
       'O <b>DOCX</b> é uma cópia editável para uso interno — mexer nele não muda o contrato guardado aqui.</p>' +
