@@ -288,6 +288,21 @@ link do cliente → código de 6 dígitos → aceite → concluído → PDF com 
   Art. 4º, II da Lei 14.063/2020 e Regulamento 910/2014/EC", o hash do documento
   original e o link de validação. Contrato concluído antes desta mudança continua
   saindo com o desenho antigo, igual ao que o cliente recebeu.
+- **Detalhe do contrato**: Signatários, Dados, Documento (Visualizar, **Baixar PDF**,
+  **Baixar DOCX**) e o **Histórico de Auditoria** numa sanfona, fechada por padrão.
+- **DOCX**: cópia editável para uso interno, tirada do mesmo texto congelado daquele
+  contrato. O PDF continua sendo a versão oficial; baixar ou mexer no DOCX não muda nada
+  no sistema.
+- **Copiar link de assinatura**: cada signatário pendente tem o seu. O do cliente é o
+  mesmo link já enviado (copiar não cria outro); se venceu, aparece "Gerar novo link".
+  O do signatário interno leva ao contrato dentro do painel, onde ele entra com o próprio
+  login e assina com a senha.
+- **Alterar contrato** (antes de enviar): a closer ajusta cláusulas numa **cópia** — o
+  modelo mestre nunca muda. Dá para restaurar uma cláusula ou o modelo inteiro, e ver a
+  **prévia** exata do que será enviado. O contrato sai marcado como **Personalizado**
+  (só por dentro; o cliente não vê isso) e, por ser fora do padrão, as assinaturas
+  internas são manuais. Formatação simples no próprio texto: `# Título`, `- item de
+  lista` e `**negrito**`.
 
 Isto é **assinatura eletrônica**, não assinatura digital com certificado ICP-Brasil.
 Peça ao jurídico para confirmar que o modelo tem a cláusula em que as partes aceitam
@@ -296,4 +311,5 @@ esse método.
 Banco: `sql/2026-12-06-contratos.sql` (tabelas `ct_modelos`, `ct_signatarios`,
 `ct_autorizacoes`, `ct_contratos`, `ct_assinaturas`, `ct_eventos`) e
 `sql/2026-12-07-contratos-bonus.sql` (tabela `ct_bonus` e três colunas em
-`ct_contratos`). Nenhuma variável de ambiente nova. Testes: `node tools/test-contratos.js`.
+`ct_contratos`) e `sql/2026-12-08-contratos-links-e-personalizacao.sql` (mais três
+colunas em `ct_contratos`). Nenhuma variável de ambiente nova. Testes: `node tools/test-contratos.js`.
