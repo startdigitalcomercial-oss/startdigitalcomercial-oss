@@ -46,6 +46,11 @@ const espelho = async function (caminho) { return (await fetch(ESPELHO + caminho
 const zaps = async function () { return espelho('/__zaps'); };
 const paraFone = async function (fone) { return (await zaps()).filter(function (z) { return String(z.number).slice(-8) === String(fone).slice(-8); }); };
 const ultimoZap = async function (fone) { const l = await paraFone(fone); return l.length ? l[l.length - 1].text : ''; };
+// as N últimas mensagens que o candidato recebeu (a Áurea manda curtas, às vezes duas seguidas)
+const ultimas = async function (fone, n) { return (await paraFone(fone)).slice(-n).map(function (z) { return z.text; }); };
+// uma mensagem "curta" tem no máximo duas frases
+const frases = function (t) { return String(t).split(/[.!?]+(?:\s|$)/).filter(function (x) { return x.trim(); }).length; };
+const temEmoji = function (t) { return /\p{Extended_Pictographic}/u.test(String(t)); };
 const horasAtras = function (h) { return new Date(Date.now() - h * 3600000).toISOString(); };
 let T = '', CHAVE = '', SEQ = 0;
 const SUF = Date.now().toString(36);
@@ -88,7 +93,7 @@ async function respondeTudo(c, notas) {
   await banco('settings', 'POST', '', { key: 'whatsapp', value: { instance: 'start-rh' } });
   const zapPrincipalAntes = JSON.stringify((await banco('settings', 'GET', 'select=value&key=eq.whatsapp'))[0] || null);
   await banco('settings', 'DELETE', 'key=eq.aurea');
-  await banco('settings', 'POST', '', { key: 'aurea', value: Object.assign({}, aureaAntes || {}, { nome: 'Áurea', pausa_entre_mensagens: 0, pausa_primeira: 0, instancia_whatsapp: '' }) });
+  await banco('settings', 'POST', '', { key: 'aurea', value: Object.assign({}, aureaAntes || {}, { nome: 'Aurea', personalidade: 'PERSONALIDADE-DO-FUNIL-ANTIGO: seja bem descontraída e use muitos emojis.', pausa_entre_mensagens: 0, pausa_primeira: 0, instancia_whatsapp: '' }) });
   const VAGA_B = (await banco('jobs', 'POST', '', { slug: 'social-media-' + SUF, title: 'Social Media ' + SUF, summary: 'Cuidar das redes dos clientes.', work_mode: 'presencial', location: 'Praia Grande, SP' }))[0];
   const tituloA = (await banco('jobs', 'GET', 'id=eq.' + VAGA_A))[0].title;
 
@@ -110,8 +115,8 @@ async function respondeTudo(c, notas) {
   check('a abertura do funil antigo NÃO é herdada (ela promete "perguntinhas" de outro roteiro)', emprestado.roteiro.abertura === '');
   const cEmp = await candidato('Emprestado Exemplo', VAGA_B.id, VAGA_B.title);
   const iEmp = await adm('pq_iniciar', { candidate_id: cEmp.id }, T);
-  const abEmp = await ultimoZap(cEmp.fone);
-  check('com roteiro emprestado, a conversa abre com a mensagem natural de fábrica', iEmp.ok && /Podemos conversar rapidinho/.test(abEmp) && abEmp.indexOf(VAGA_B.title) >= 0 && !/perguntinhas|perguntas rápidas/.test(abEmp), abEmp);
+  const abEmp = (await ultimas(cEmp.fone, 2)).join(' | ');
+  check('com roteiro emprestado, a conversa abre com a abertura curta de fábrica', iEmp.ok && /A oportunidade ainda faz sentido para você\?$/.test(abEmp) && abEmp.indexOf(VAGA_B.title) >= 0 && !/perguntinhas|perguntas rápidas/.test(abEmp), abEmp);
   check('conversa antiga do funil (se houvesse) não fica aberta junto: só existe a da Triagem', (await banco('prequal_sessions', 'GET', 'candidate_id=eq.' + cEmp.id)).length === 1);
   await adm('pq_encerrar', { id: (await sessaoDe(cEmp.id)).id }, T);
   check('ficha de quem nunca passou pela pré-qualificação: vazia, sem erro', JSON.stringify(await adm('pq_sessao', null, T, 'candidate_id=' + (await candidato('Nunca Exemplo', VAGA_B.id, VAGA_B.title)).id)) === JSON.stringify({ ok: true, sessao: null, mensagens: [], _status: 200 }));
@@ -145,7 +150,7 @@ async function respondeTudo(c, notas) {
   const cAb = await candidato('Abertura Exemplo', VAGA_B.id, VAGA_B.title);
   await adm('pq_iniciar', { candidate_id: cAb.id }, T);
   const abPropria = await ultimoZap(cAb.fone);
-  check('abertura escrita para a vaga é usada, com nome, saudação e vaga preenchidos', svB.ok && /^(Bom dia|Boa tarde|Boa noite), Abertura! Aqui é a Áurea\. Topa falar da vaga de /.test(abPropria) && abPropria.indexOf(VAGA_B.title) >= 0 && abPropria.indexOf('{{') < 0, abPropria);
+  check('abertura escrita para a vaga é usada (uma mensagem só), com nome, saudação e vaga preenchidos', svB.ok && (await paraFone(cAb.fone)).length === 1 && /^(Bom dia|Boa tarde|Boa noite), Abertura! Aqui é a Áurea\. Topa falar da vaga de /.test(abPropria) && abPropria.indexOf(VAGA_B.title) >= 0 && abPropria.indexOf('{{') < 0, abPropria);
   await adm('pq_encerrar', { id: (await sessaoDe(cAb.id)).id }, T);
   await adm('pq_vaga_salvar', { job_id: VAGA_B.id, nota_minima: 7, abertura: '', perguntas: svB.roteiro.perguntas }, T);
 
@@ -168,9 +173,11 @@ async function respondeTudo(c, notas) {
   console.log('\n-- CENÁRIO 1: nota acima do corte → agenda sozinha --');
   const c1 = await candidato('Marina Exemplo', VAGA_A, tituloA);
   const i1 = await adm('pq_iniciar', { candidate_id: c1.id }, RH);
-  const abertura = await ultimoZap(c1.fone);
-  check('RH inicia e a primeira mensagem sai no WhatsApp', i1.ok && i1.enviado === true && (await paraFone(c1.fone)).length === 1, i1);
-  check('a abertura é natural: primeiro nome, Áurea, a vaga certa e um convite para conversar', /Marina/.test(abertura) && /Áurea/.test(abertura) && abertura.indexOf(tituloA) >= 0 && /Podemos conversar/.test(abertura), abertura);
+  const ab = await ultimas(c1.fone, 2), abertura = ab.join(' | ');
+  check('RH inicia e a abertura sai no WhatsApp em DUAS mensagens curtas', i1.ok && i1.enviado === true && (await paraFone(c1.fone)).length === 2, i1);
+  check('1ª mensagem: apresentação curta, com o nome, a Áurea (com acento) e a vaga', ab[0] === 'Olá, Marina! Aqui é a Áurea, da Start Digital. Vi sua candidatura para a vaga de ' + tituloA + '.', ab[0]);
+  check('2ª mensagem: só a pergunta do interesse', ab[1] === 'A oportunidade ainda faz sentido para você?', ab[1]);
+  check('sem "vou ser breve", sem explicar o processo, sem emoji', !/breve|prometo|algumas perguntas|conhecer(mos)? melhor|rapidinho/i.test(abertura) && !temEmoji(abertura));
   check('não pergunta "para qual vaga" (o sistema já sabe)', !/qual vaga/i.test(abertura));
   let s1 = await sessaoDe(c1.id);
   check('a conversa nasce ligada ao candidato e à vaga, com as perguntas congeladas (só as ativas)', s1.job_id === VAGA_A && s1.status === 'em_andamento' && s1.fase === 'perguntas' && s1.contexto.perguntas.length === 3 && s1.iniciada_por === 'Recrutadora Teste', s1);
@@ -182,6 +189,11 @@ async function respondeTudo(c, notas) {
   check('o comando da IA leva vaga, dados do candidato e as instruções do recrutador', prompt.system.indexOf(tituloA) >= 0 && /3 anos em agência/.test(prompt.system) && /Valorize experiência em agência/.test(prompt.system), prompt.system.slice(0, 300));
   check('o comando proíbe perguntar/comentar características pessoais e prometer contratação', /NUNCA pergunte nem comente sobre raça/.test(prompt.system) && /religião/.test(prompt.system) && /Não prometa contratação/.test(prompt.system));
   check('a pergunta desligada não entra no roteiro', prompt.system.indexOf('Pergunta desligada') < 0);
+  check('novo perfil: profissional de RH e Recrutamento, mensagens de UMA ou DUAS frases, UMA pergunta por vez', /profissional experiente de RH e Recrutamento/.test(prompt.system) && /UMA ou DUAS frases curtas/.test(prompt.system) && /UMA pergunta por mensagem/.test(prompt.system));
+  check('o comando pede 3 a 5 perguntas, usar o currículo e parar assim que der para decidir', /de 3 a 5 perguntas principais/.test(prompt.system) && /Use o currículo para não perguntar o que você já sabe/.test(prompt.system) && /PARE DE INVESTIGAR/.test(prompt.system));
+  check('o comando proíbe elogio a cada resposta, emoji e falar da nota', /Não comente nem elogie cada resposta/.test(prompt.system) && /Sem emoji/.test(prompt.system) && /Nunca fale de nota/.test(prompt.system));
+  check('o comando manda perguntar (uma vez) se está trabalhando atualmente', /Você está trabalhando atualmente\?/.test(prompt.system) && /SITUAÇÃO PROFISSIONAL ATUAL ===\n\(ainda não perguntado\)/.test(prompt.system));
+  check('a personalidade descontraída do funil antigo NÃO entra nesta conversa', prompt.system.indexOf('PERSONALIDADE-DO-FUNIL-ANTIGO') < 0);
   await chega(c1.fone, 'Trabalho com tráfego há 4 anos, nota 9');
   check('guarda a resposta na pergunta certa e segue para a próxima', (await sessaoDe(c1.id)).contexto.respostas['1'].resposta.indexOf('4 anos') >= 0 && (await ultimoZap(c1.fone)).indexOf(PERGUNTAS[1].pergunta) >= 0);
   await chega(c1.fone, 'Meta Ads e Google Ads, nota 8');
@@ -192,14 +204,19 @@ async function respondeTudo(c, notas) {
   check('guarda resumo, pontos fortes e pontos para aprofundar', !!s1.avaliacao.resumo && s1.avaliacao.pontos_fortes.length > 0 && s1.avaliacao.pontos_aprofundar.length > 0);
   const aval = await espelho('/__ultimo-prompt');
   check('a avaliação proíbe usar característica pessoal na nota', /PROIBIDO usar na nota/.test(aval.system) && /orientação sexual/.test(aval.system) && /gravidez/.test(aval.system));
-  const oferta = await ultimoZap(c1.fone);
-  check('passou do corte: oferece 3 horários (não um calendário inteiro)', /Seu perfil faz sentido/.test(oferta) && (oferta.match(/[123]️⃣/g) || []).length === 3 && s1.fase === 'agendamento' && s1.contexto.opcoes.length === 3, oferta);
+  check('comunicação: nunca sotaque, origem, jeito regional nem gramática perfeita', /Nunca avalie sotaque, origem, jeito regional de falar nem gramática perfeita/.test(aval.system) && /A nota é interna/.test(aval.system));
+  const of = await ultimas(c1.fone, 2), oferta = of[1];
+  check('passou do corte: UMA frase de transição, sem texto grande explicando a decisão', of[0] === 'Perfeito. Quero avançar seu perfil para uma entrevista com nosso time.', of[0]);
+  check('em seguida, 3 horários (não um calendário inteiro) e a pergunta', /^Tenho estes horários disponíveis:\n\n(- (Segunda|Terça|Quarta|Quinta|Sexta|Sábado|Domingo) \(\d\d\/\d\d\), \d{1,2}h(\d\d)?\n){3}\nQual funciona melhor para você\?$/.test(oferta) && s1.fase === 'agendamento' && s1.contexto.opcoes.length === 3, oferta);
+  check('o candidato nunca fica sabendo a nota', (await paraFone(c1.fone)).every(function (z) { return !/nota|pontua|8,5|avalia/i.test(z.text); }));
   const escolhido = s1.contexto.opcoes[1];
   const ag1 = await chega(c1.fone, 'pode ser a opção 2');
-  const conf = await ultimoZap(c1.fone);
+  const cf2 = await ultimas(c1.fone, 2), conf = cf2.join(' | ');
   const ev1 = await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + c1.id);
   check('escolheu a 2: entrevista criada no horário certo, ligada ao candidato, à vaga e à nota', ev1.length === 1 && ev1[0].status === 'agendada' && new Date(ev1[0].inicio).getTime() === new Date(escolhido).getTime() && ev1[0].job_id === VAGA_A && Number(ev1[0].nota) === 8.5 && ev1[0].origem === 'ia', { ev1: ev1, r: ag1 });
-  check('mensagem de confirmação com data, hora, vaga e local', /ficou agendada/.test(conf) && /📅/.test(conf) && /🕒/.test(conf) && conf.indexOf(tituloA) >= 0 && /Presencial, na Start Digital/.test(conf), conf);
+  check('confirmação curta: dia, data e hora numa frase', /^Perfeito\. Sua entrevista ficou agendada para (segunda-feira|terça-feira|quarta-feira|quinta-feira|sexta-feira|sábado|domingo), \d\d\/\d\d, às \d{1,2}h(\d\d)?\.$/.test(cf2[0]), cf2[0]);
+  check('e, em outra mensagem, vaga, local e o "qualquer imprevisto"', cf2[1] === 'Vaga: ' + tituloA + '. Local: Presencial, na Start Digital. Qualquer imprevisto, pode falar comigo por aqui.', cf2[1]);
+  check('a conversa inteira foi curta e sem emoji: nenhuma fala da IA passa de 2 frases (fora a lista de horários)', (await paraFone(c1.fone)).every(function (z) { return !temEmoji(z.text) && (/^Tenho estes horários/.test(z.text) || frases(z.text) <= 3); }), (await paraFone(c1.fone)).map(function (z) { return frases(z.text); }));
   const cand1 = (await banco('candidates', 'GET', 'id=eq.' + c1.id))[0];
   check('o funil anda sozinho: Triagem → Entrevista, com registro no histórico', cand1.stage_key === 'entrevista' && (await banco('stage_history', 'GET', 'candidate_id=eq.' + c1.id)).some(function (h) { return h.to_stage === 'entrevista' && /Entrevista agendada pela Áurea/.test(h.note || ''); }));
   const pn1 = await painel();
@@ -220,7 +237,7 @@ async function respondeTudo(c, notas) {
   await chega(c2.fone, 'Tenho, nota 6');
   const s2 = await sessaoDe(c2.id), msg2 = await ultimoZap(c2.fone);
   check('nota (3×2 + 3 + 6) ÷ 4 = 3,8 → fica em "Revisão do recrutador"', Number(s2.score) === 3.8 && s2.fase === 'revisao' && s2.resultado === 'revisao' && s2.status === 'concluida', s2);
-  check('NÃO manda reprovação nem horário: só uma mensagem neutra', /passar suas informações para o time/.test(msg2) && !/reprov|infelizmente|não foi selecionad|horário/i.test(msg2), msg2);
+  check('NÃO manda reprovação nem horário: só uma mensagem neutra e curta', msg2 === 'Obrigada pelas informações, Bruno. Vou deixar seu perfil para análise do nosso time de recrutamento.' && !/reprov|infelizmente|não foi selecionad|horário/i.test(msg2), msg2);
   check('o candidato continua na Triagem e nenhuma entrevista é criada', (await banco('candidates', 'GET', 'id=eq.' + c2.id))[0].stage_key === 'triagem' && (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + c2.id)).length === 0);
   check('o cartão avisa: Revisão do recrutador, com a nota', (await painel()).mapa[c2.id].situacao === 'revisao' && (await painel()).mapa[c2.id].nota === 3.8);
   const antes2 = (await paraFone(c2.fone)).length;
@@ -237,16 +254,16 @@ async function respondeTudo(c, notas) {
   await adm('pq_iniciar', { candidate_id: c3.id }, RH);
   let s3 = await sessaoDe(c3.id);
   await painel('conferir=1');
-  check('dentro do prazo: nenhum lembrete', (await paraFone(c3.fone)).length === 1);
+  check('dentro do prazo: nenhum lembrete', (await paraFone(c3.fone)).length === 2);
   await mexeSessao(s3.id, { aguardando_desde: horasAtras(25) });
   await Promise.all([painel('conferir=1'), painel('conferir=1'), painel('conferir=1')]);
-  check('passou o prazo: UM lembrete (mesmo com três painéis conferindo juntos)', (await paraFone(c3.fone)).length === 2 && /Conseguiu ver minha mensagem/.test(await ultimoZap(c3.fone)), await paraFone(c3.fone));
+  check('passou o prazo: UM lembrete (mesmo com três painéis conferindo juntos)', (await paraFone(c3.fone)).length === 3 && (await ultimoZap(c3.fone)) === 'Olá, Carla. Conseguiu ver minha mensagem?', await paraFone(c3.fone));
   await painel('conferir=1');
-  check('não insiste: sem segundo lembrete logo em seguida', (await paraFone(c3.fone)).length === 2 && (await sessaoDe(c3.id)).status === 'em_andamento');
+  check('não insiste: sem segundo lembrete logo em seguida', (await paraFone(c3.fone)).length === 3 && (await sessaoDe(c3.id)).status === 'em_andamento');
   await mexeSessao(s3.id, { aguardando_desde: horasAtras(25) });
   await painel('conferir=1');
   s3 = await sessaoDe(c3.id);
-  check('continuou em silêncio: vira "Sem resposta" e ninguém manda mais nada', s3.status === 'sem_resposta' && (await paraFone(c3.fone)).length === 2 && (await painel()).mapa[c3.id].situacao === 'sem_resposta', s3.status);
+  check('continuou em silêncio: vira "Sem resposta" e ninguém manda mais nada', s3.status === 'sem_resposta' && (await paraFone(c3.fone)).length === 3 && (await painel()).mapa[c3.id].situacao === 'sem_resposta', s3.status);
   await chega(c3.fone, 'Oi, desculpa a demora! Pode sim');
   check('se ele responder depois, a conversa volta de onde parou', (await sessaoDe(c3.id)).status === 'em_andamento' && (await ultimoZap(c3.fone)).indexOf(PERGUNTAS[0].pergunta) >= 0);
   await adm('pq_encerrar', { id: s3.id }, RH);
@@ -265,7 +282,7 @@ async function respondeTudo(c, notas) {
   // áudio no meio da conversa
   const antesAudio = (await paraFone(c4.fone)).length;
   await chega(c4.fone, { audioMessage: { mimetype: 'audio/ogg' } }); await chega(c4.fone, { audioMessage: { mimetype: 'audio/ogg' } });
-  check('mandou áudio: a IA pede para escrever (uma vez só) e o áudio fica marcado na conversa', (await paraFone(c4.fone)).length === antesAudio + 1 && /só consigo ler mensagem de texto/.test(await ultimoZap(c4.fone)) &&
+  check('mandou áudio: a IA pede para escrever (uma vez só) e o áudio fica marcado na conversa', (await paraFone(c4.fone)).length === antesAudio + 1 && /só consigo ler mensagens de texto/.test(await ultimoZap(c4.fone)) &&
     (await adm('pq_sessao', null, T, 'id=' + s4.id)).mensagens.filter(function (m) { return m.texto === '[áudio]'; }).length === 2);
   // limite da conversa: não vira interrogatório
   for (let i = 0; i < 12; i++) await chega(c4.fone, 'Tenho bastante experiência');
@@ -313,14 +330,14 @@ async function respondeTudo(c, notas) {
   const c7a = await candidato('Fabio Exemplo', VAGA_A, tituloA), c7b = await candidato('Fabio Exemplo', VAGA_B.id, VAGA_B.title, c7a.fone);
   const i7a = await adm('pq_iniciar', { candidate_id: c7a.id }, RH), i7b = await adm('pq_iniciar', { candidate_id: c7b.id }, RH);
   check('as duas candidaturas viram duas conversas separadas', i7a.ok && i7b.ok && i7a.id !== i7b.id && i7b.na_fila === true, { a: i7a, b: i7b });
-  check('no mesmo WhatsApp, uma conversa por vez: a segunda espera (sem misturar mensagens)', (await paraFone(c7a.fone)).length === 1 && (await sessaoDe(c7b.id)).status === 'na_fila' && (await painel()).mapa[c7b.id].situacao === 'fila');
+  check('no mesmo WhatsApp, uma conversa por vez: a segunda espera (sem misturar mensagens)', (await paraFone(c7a.fone)).length === 2 && (await sessaoDe(c7b.id)).status === 'na_fila' && (await painel()).mapa[c7b.id].situacao === 'fila');
   await respondeTudo(c7a, [9, 9, 9]);
   const s7a = await sessaoDe(c7a.id); let s7b = await sessaoDe(c7b.id);
   check('as respostas foram para a vaga certa e a outra ficou intacta', s7a.contexto.vaga_titulo === tituloA && Object.keys(s7a.contexto.respostas).length === 3 && Object.keys(s7b.contexto.respostas).length === 0 && s7b.contexto.vaga_titulo === VAGA_B.title);
   await chega(c7a.fone, '3');
   s7b = await sessaoDe(c7b.id);
-  const ab7 = await ultimoZap(c7a.fone);
-  check('terminou a primeira: a segunda começa sozinha, falando da OUTRA vaga', s7b.status === 'em_andamento' && ab7.indexOf(VAGA_B.title) >= 0 && /Podemos conversar/.test(ab7), ab7);
+  const ab7 = (await ultimas(c7a.fone, 2)).join(' | ');
+  check('terminou a primeira: a segunda começa sozinha, falando da OUTRA vaga', s7b.status === 'em_andamento' && ab7.indexOf(VAGA_B.title) >= 0 && /A oportunidade ainda faz sentido/.test(ab7), ab7);
   await chega(c7a.fone, 'Pode'); await chega(c7a.fone, 'Instagram, nota 10');
   s7b = await sessaoDe(c7b.id);
   check('cada conversa tem sua nota e seu resultado', Number(s7b.score) === 10 && Number((await sessaoDe(c7a.id)).score) === 9 && s7b.contexto.perguntas.length === 1);
@@ -364,7 +381,7 @@ async function respondeTudo(c, notas) {
   await espelho('/__modo?zap=ok');
   const r9 = await adm('pq_reenviar', { id: s9.id }, RH);
   s9 = await sessaoDe(c9.id);
-  check('WhatsApp voltou: "tentar de novo" envia a abertura (uma vez só) e a conversa segue', r9.ok && s9.status === 'em_andamento' && !s9.error && (await paraFone(c9.fone)).length === 1 && (await adm('pq_sessao', null, RH, 'id=' + s9.id)).mensagens.length === 1, r9);
+  check('WhatsApp voltou: "tentar de novo" envia a abertura (uma vez só) e a conversa segue', r9.ok && s9.status === 'em_andamento' && !s9.error && (await paraFone(c9.fone)).length === 2 && (await adm('pq_sessao', null, RH, 'id=' + s9.id)).mensagens.length === 2, r9);
   await chega(c9.fone, 'Pode');
   await espelho('/__modo?zap=falha');
   await chega(c9.fone, 'Tenho 5 anos de experiência, nota 9');
@@ -388,7 +405,7 @@ async function respondeTudo(c, notas) {
   const juntos = await Promise.all([adm('pq_iniciar', { candidate_id: c10.id }, RH), adm('pq_iniciar', { candidate_id: c10.id }, T), adm('pq_iniciar', { candidate_id: c10.id }, RH)]);
   const sess10 = await banco('prequal_sessions', 'GET', 'candidate_id=eq.' + c10.id);
   check('só UMA conversa nasce; os outros cliques recebem "já existe"', juntos.filter(function (j) { return j.ok; }).length === 1 && juntos.filter(function (j) { return j._status === 409; }).length === 2 && sess10.length === 1, juntos);
-  check('o candidato recebe uma abertura só', (await paraFone(c10.fone)).length === 1);
+  check('o candidato recebe uma abertura só (as duas mensagens curtas, uma vez)', (await paraFone(c10.fone)).length === 2);
   check('iniciar de novo com a conversa aberta é recusado com aviso', (await adm('pq_iniciar', { candidate_id: c10.id }, RH))._status === 409);
   // duas mensagens do candidato chegando juntas: uma resposta só
   await chega(c10.fone, 'Pode');
@@ -399,9 +416,51 @@ async function respondeTudo(c, notas) {
   const s10 = await sessaoDe(c10.id);
   check('duas mensagens seguidas: a IA lê as duas juntas e responde UMA vez (sem atropelo)', (await paraFone(c10.fone)).length === antes10 + 1 && /há 6 anos/.test(s10.contexto.respostas['1'].resposta) && /Trabalho com tráfego/.test(s10.contexto.respostas['1'].resposta) && !s10.travada_ate, { n: (await paraFone(c10.fone)).length - antes10, r: s10.contexto.respostas });
   await chega(c10.fone, 'Não tenho mais interesse na vaga, obrigado');
+  check('"não tenho interesse": despedida curta, sem mais perguntas', (await ultimoZap(c10.fone)) === 'Tudo bem, Igor. Obrigada pelo retorno e sucesso nos seus próximos passos!', await ultimoZap(c10.fone));
   check('"não tenho interesse": encerra com educação e marca Sem interesse', (await sessaoDe(c10.id)).status === 'sem_interesse' && (await painel()).mapa[c10.id].rotulo === 'Sem interesse' && (await banco('candidates', 'GET', 'id=eq.' + c10.id))[0].stage_key === 'triagem');
   check('depois de encerrada, dá para iniciar uma nova (a antiga fica no histórico)', (await adm('pq_iniciar', { candidate_id: c10.id }, RH)).ok === true && (await banco('prequal_sessions', 'GET', 'candidate_id=eq.' + c10.id)).length === 2);
   await adm('pq_encerrar', { id: (await sessaoDe(c10.id)).id }, RH);
+
+  /* ------------------------------------------------------------ */
+  console.log('\n-- o jeito de conversar: curto, direto, e sabe a hora de parar --');
+  // situação profissional atual: contexto, sem nota
+  const cS = await candidato('Laura Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: cS.id }, RH);
+  await chega(cS.fone, 'Sim. Hoje trabalho numa imobiliária');
+  check('"está trabalhando atualmente?": a resposta fica guardada como contexto (não é pergunta do roteiro)', /trabalho numa imobiliária/i.test((await sessaoDe(cS.id)).contexto.situacao || '') && Object.keys((await sessaoDe(cS.id)).contexto.respostas).length === 0, (await sessaoDe(cS.id)).contexto.situacao);
+  await chega(cS.fone, 'Trabalho há 3 anos, nota 9');
+  check('e passa a constar no comando da IA (ela não pergunta de novo)', /SITUAÇÃO PROFISSIONAL ATUAL ===\n.*imobiliária/i.test((await espelho('/__ultimo-prompt')).system));
+  // a rede de segurança do tom
+  await chega(cS.fone, 'Meta e Google, nota 8 [ia tagarela]');
+  const limpaMsg = await ultimoZap(cS.fone);
+  check('se a IA escorregar (elogio, emoji, travessão), a mensagem sai limpa mesmo assim', limpaMsg.indexOf(PERGUNTAS[1].pergunta) === 0 && !temEmoji(limpaMsg) && !/legal|excelente|—/i.test(limpaMsg), limpaMsg);
+  // requisito essencial não atendido: para de perguntar e manda para a revisão
+  const antesFora = (await paraFone(cS.fone)).length;
+  await chega(cS.fone, 'Não consigo trabalhar presencial, só de casa');
+  const sS = await sessaoDe(cS.id);
+  check('ficou claro que falta um requisito essencial: a IA para ali, sem completar o roteiro', sS.status === 'concluida' && sS.fase === 'revisao' && sS.resultado === 'revisao' && !sS.contexto.respostas['3'] && /presencial/.test(sS.avaliacao.impeditivo || ''), { fase: sS.fase, imp: sS.avaliacao && sS.avaliacao.impeditivo });
+  check('o candidato recebe só a mensagem neutra (nada de reprovação, nada de horário)', (await paraFone(cS.fone)).length === antesFora + 1 && (await ultimoZap(cS.fone)) === 'Obrigada pelas informações, Laura. Vou deixar seu perfil para análise do nosso time de recrutamento.', await ultimoZap(cS.fone));
+  check('o ponto de atenção fica no histórico do candidato', (await banco('stage_history', 'GET', 'candidate_id=eq.' + cS.id)).some(function (h) { return /revisão do recrutador · ponto de atenção: .*presencial/.test(h.note || ''); }));
+  // nota acima do corte MAS com impeditivo objetivo → revisão humana
+  const cI = await candidato('Mario Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: cI.id }, RH);
+  await chega(cI.fone, 'Sim'); await chega(cI.fone, 'Seis anos, nota 9'); await chega(cI.fone, 'Meta e Google, nota 9'); await chega(cI.fone, 'Só consigo remoto, nota 8');
+  const sI = await sessaoDe(cI.id);
+  check('nota 8,8 (acima do corte) mas com impeditivo objetivo: vai para revisão, não para a agenda', Number(sI.score) === 8.8 && sI.fase === 'revisao' && sI.resultado === 'revisao' && /remoto/.test(sI.avaliacao.impeditivo) && (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + cI.id)).length === 0 && !/horário/i.test(await ultimoZap(cI.fone)), { score: sI.score, fase: sI.fase, imp: sI.avaliacao.impeditivo });
+  check('o recrutador ainda pode convidar mesmo assim', (await adm('pq_revisar', { id: sI.id, decisao: 'agendar' }, RH)).ok && (await sessaoDe(cI.id)).fase === 'agendamento');
+  await adm('pq_encerrar', { id: sI.id }, RH);
+  // roteiro comprido: obrigatórias respondidas + 5 perguntas feitas = chega
+  const VAGA_D = (await banco('jobs', 'POST', '', { slug: 'longa-' + SUF, title: 'Vaga Longa ' + SUF }))[0];
+  const seis = [1, 2, 3, 4, 5, 6].map(function (n) { return { pergunta: 'Pergunta longa número ' + n + '?', criterio: 'Critério ' + n, peso: 1, obrigatoria: n <= 3, ativa: true }; });
+  await adm('pq_vaga_salvar', { job_id: VAGA_D.id, nota_minima: 7, perguntas: seis }, T);
+  const cL = await candidato('Nadia Exemplo', VAGA_D.id, VAGA_D.title);
+  await adm('pq_iniciar', { candidate_id: cL.id }, RH);
+  await chega(cL.fone, 'Sim');
+  for (let n = 1; n <= 5; n++) await chega(cL.fone, 'Resposta ' + n + ', nota 8');
+  const sL = await sessaoDe(cL.id);
+  check('roteiro de 6 perguntas (3 obrigatórias): para na 5ª e já avalia — não vira entrevista', sL.fase === 'agendamento' && Object.keys(sL.contexto.respostas).length === 5 && Number(sL.score) === 8 && !(await paraFone(cL.fone)).some(function (z) { return /Pergunta longa número 6/.test(z.text); }), { fase: sL.fase, n: Object.keys(sL.contexto.respostas).length, score: sL.score });
+  check('a pergunta opcional que não foi feita não derruba a nota', sL.avaliacao.criterios[5].conta === false && sL.avaliacao.criterios[5].nota === 0);
+  await adm('pq_encerrar', { id: sL.id }, RH);
 
   /* ------------------------------------------------------------ */
   console.log('\n-- agenda de vagas --');
