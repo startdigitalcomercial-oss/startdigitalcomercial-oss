@@ -109,7 +109,79 @@ const server = http.createServer(async function (req, res) {
         }]
       });
     }
+
+    // ---------- PRE-QUALIFICACAO DA TRIAGEM (api/_lib/prequal.js) ----------
+    // Espelho da IA: previsivel, para o teste poder conferir cada caminho.
+    const ultimaDoUsuario = function () {
+      const m = (body.messages || []).slice(-1)[0] || {};
+      return typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '');
+    };
+    if (global.__iaFalha) return json({ error: { message: 'servico fora do ar (teste)' } }, 529);
+    if (global.__iaDemora) await new Promise(function (ok) { setTimeout(ok, global.__iaDemora); });
+
+    if (tool && tool.name === 'conduzir_prequalificacao') {
+      const roteiro = [];
+      sys.replace(/^(\d+)\. \[(PENDENTE|RESPONDIDA)\] Pergunta: (.+)$/gm, function (m, n, st, q) { roteiro.push({ n: Number(n), pendente: st === 'PENDENTE', pergunta: q }); return m; });
+      const pendentes = roteiro.filter(function (q) { return q.pendente; });
+      const ultima = ultimaDoUsuario(), baixo = ultima.toLowerCase();
+      const falasDaIA = (body.messages || []).filter(function (m) { return m.role === 'assistant'; }).length;
+      let respostas = [], mensagem = '', concluir = false, motivo = null;
+      if (/n[aã]o tenho (mais )?interesse/.test(baixo)) { concluir = true; motivo = 'sem_interesse'; mensagem = 'Tudo bem, obrigada pelo seu tempo!'; }
+      else if (/quero parar|desisto/.test(baixo)) { concluir = true; motivo = 'desistencia'; mensagem = 'Sem problema, obrigada!'; }
+      else if (falasDaIA <= 1 && !/\[responde tudo\]/.test(baixo)) {
+        // ele so respondeu ao "podemos conversar?": comeca pela primeira pergunta
+        mensagem = 'Que bom! ' + (pendentes[0] ? pendentes[0].pergunta : '');
+      } else if (/tenho bastante experi[eê]ncia\s*$/.test(baixo.trim())) {
+        // resposta vaga: UMA pergunta complementar, sem registrar nada ainda
+        mensagem = 'Legal! Pode me dar um exemplo concreto disso? [complemento]';
+      } else {
+        const cobre = /\[responde tudo\]/.test(baixo) ? pendentes : pendentes.slice(0, 1);
+        respostas = cobre.map(function (q) { return { numero: q.n, resposta: ultima.replace(/\[responde tudo\]/i, '').trim().slice(0, 300) }; });
+        const sobra = pendentes.filter(function (q) { return cobre.indexOf(q) < 0; });
+        if (sobra.length) mensagem = 'Entendi! ' + sobra[0].pergunta; else concluir = true;
+      }
+      return json({ content: [{ type: 'tool_use', name: tool.name, input: { mensagem: mensagem, respostas: respostas, concluir: concluir, motivo: motivo } }] });
+    }
+
+    if (tool && tool.name === 'avaliar_prequalificacao') {
+      // nota de cada criterio pela propria resposta: "nota 9" escrito nela
+      // vale 9; "nunca"/"nao tenho" vale 3; o resto vale 8.
+      const texto = ultimaDoUsuario(), criterios = [];
+      texto.replace(/(?:^|\n)(\d+)\. [^\n]*(?:\n   O que avaliar: [^\n]*)?\n   Resposta: ([^\n]*)/g, function (m, n, resp) {
+        const dita = resp.match(/nota (\d+(?:[.,]\d+)?)/i);
+        const nota = /\(não respondeu\)/.test(resp) ? 0 : (dita ? Number(dita[1].replace(',', '.')) : (/nunca|n[aã]o tenho/i.test(resp) ? 3 : 8));
+        criterios.push({ numero: Number(n), nota: nota, observacao: 'Disse: ' + resp.slice(0, 80) });
+        return m;
+      });
+      global.__avaliacao = { texto: texto, system: sys };
+      return json({ content: [{ type: 'tool_use', name: tool.name, input: { criterios: criterios, resumo: 'Resumo da conversa (teste).',
+        pontos_fortes: ['Comunicação clara'], pontos_aprofundar: ['Confirmar resultados em entrevista'] } }] });
+    }
+
+    if (tool && tool.name === 'interpretar_resposta_agenda') {
+      const t = ultimaDoUsuario().toLowerCase();
+      let intencao = 'duvida', opcao = null, outros = false, mensagem = 'A conversa é rápida, uns 30 minutos.';
+      if (/pode ser o do meio/.test(t)) { intencao = 'escolher'; opcao = 2; }
+      else if (/cancelar|n[aã]o quero mais/.test(t)) intencao = 'cancelar';
+      else if (/remarcar|n[aã]o vou conseguir|trocar o hor/.test(t)) { intencao = 'remarcar'; outros = true; }
+      else if (/nenhum|outros hor|outro dia|n[aã]o posso/.test(t)) { intencao = 'outros_horarios'; outros = true; }
+      else if (/obrigad|combinado|at[eé] l[aá]|confirmad/.test(t)) { intencao = 'confirmar'; mensagem = 'Combinado, até lá!'; }
+      return json({ content: [{ type: 'tool_use', name: tool.name, input: { opcao: opcao, quer_outros: outros, intencao: intencao, mensagem: mensagem } }] });
+    }
+    if (/extrai fatos de currículos/.test(sys)) return json({ content: [{ type: 'text', text: 'Gestor de tráfego na Agência Exemplo (2022–2025). Ferramentas: Meta Ads, Google Ads.' }] });
+
     return json({ content: [{ type: 'text', text: 'Conexao com a Aurea funcionando.' }] });
+  }
+  // liga/desliga falhas de mentira, para testar o que acontece quando um servico cai
+  if (url.pathname === '/__modo') {
+    if (url.searchParams.has('zap')) global.__zapFalha = url.searchParams.get('zap') === 'falha';
+    if (url.searchParams.has('ia')) global.__iaFalha = url.searchParams.get('ia') === 'falha';
+    if (url.searchParams.has('ia_demora')) global.__iaDemora = Number(url.searchParams.get('ia_demora')) || 0;
+    return json({ zap_falha: !!global.__zapFalha, ia_falha: !!global.__iaFalha, ia_demora: global.__iaDemora || 0 });
+  }
+  if (url.pathname === '/__zaps') {
+    if (url.searchParams.get('limpar')) global.__zaps = [];
+    return json(global.__zaps || []);
   }
 
   // ---------------- Evolution: instancias ----------------
@@ -262,7 +334,10 @@ const server = http.createServer(async function (req, res) {
     return json({ key: { id: 'mock-midia-' + Math.random().toString(36).slice(2, 9) } });
   }
   if (url.pathname.indexOf('/message/sendText/') === 0) {
+    if (global.__zapFalha) return json({ status: 500, error: 'Internal Server Error', response: { message: 'Connection Closed' } }, 500);
     global.__zap = { instancia: decodeURIComponent(url.pathname.split('/message/sendText/')[1] || ''), number: body.number, text: body.text };
+    (global.__zaps = global.__zaps || []).push(global.__zap);
+    if (global.__zaps.length > 400) global.__zaps.shift();
     return json({ key: { id: 'mock-' + Math.random().toString(36).slice(2, 9) } });
   }
   if (url.pathname.indexOf('/chat/whatsappNumbers/') === 0) {
