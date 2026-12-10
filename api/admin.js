@@ -17,6 +17,7 @@ const gamificacao = require('./_lib/gamificacao.js');
 const vagas = require('./_lib/vagas');
 const campos = require('./_lib/campos');
 const porta = require('./_lib/porta');
+const prequal = require('./_lib/prequal');
 
 const SESSION_HOURS = 12;
 
@@ -537,6 +538,13 @@ module.exports = async function handler(req, res) {
     // O servidor do WhatsApp pode vir do painel (Ajustes) ou da Vercel:
     // deixa carregado para as telas saberem se o WhatsApp esta pronto.
     await send.carregaEvo();
+
+    // PRÉ-QUALIFICAÇÃO INTELIGENTE (Vagas → Triagem, Pré-Qualificações e
+    // Agenda). O motor mora em _lib/prequal.js; aqui é só a porta.
+    if (action.indexOf('pq_') === 0) {
+      return await prequal.rota(action, { req: req, res: res, u: u, params: params, papel: papel,
+        autor: session.nome || 'Senha mestra', chaveWebhook: webhook.chaveWebhook });
+    }
 
     // quem sou eu (a tela usa para montar o menu e mostrar o nome)
     if (action === 'usuarios_eu') {
