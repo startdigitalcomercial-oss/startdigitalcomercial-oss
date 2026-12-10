@@ -1261,6 +1261,8 @@
       <button data-aba="vagas"><svg class="ico" width="17" height="17" viewBox="0 0 24 24"><rect x="3.4" y="7.2" width="17.2" height="12.4" rx="2"/><path d="M8.8 7.2V5.6a1.8 1.8 0 0 1 1.8-1.8h2.8a1.8 1.8 0 0 1 1.8 1.8v1.6"/><path d="M3.4 12.4h17.2"/></svg><span>Vagas</span></button>
       <button data-aba="triagem"><svg class="ico" width="17" height="17" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="16" rx="1.8"/><rect x="13.5" y="4" width="6.5" height="10" rx="1.8"/></svg><span>Triagem</span></button>
       <button data-aba="candidatos"><svg class="ico" width="17" height="17" viewBox="0 0 24 24"><circle cx="9" cy="8.6" r="3.4"/><path d="M3.6 19.4c.6-3 2.9-4.5 5.4-4.5s4.8 1.5 5.4 4.5"/><path d="M15.4 5.7a3.4 3.4 0 0 1 0 6M16.9 15.2c1.9.6 3.1 2 3.5 4.2"/></svg><span>Candidatos</span></button>
+      <button data-aba="vgprequal"><svg class="ico" width="17" height="17" viewBox="0 0 24 24"><path d="M20.4 11.6a8.4 8.4 0 0 1-8.4 8.4c-1.5 0-2.9-.4-4.1-1L3.4 20l1.1-4.4a8.4 8.4 0 1 1 15.9-4z"/><path d="m8.6 11.9 2.3 2.3 4.5-4.9"/></svg><span>Pré-Qualificações</span></button>
+      <button data-aba="vgagenda"><svg class="ico" width="17" height="17" viewBox="0 0 24 24"><rect x="3.6" y="5" width="16.8" height="15.4" rx="2.2"/><path d="M3.6 9.8h16.8M8 3.2v3.4M16 3.2v3.4"/><path d="m9.2 14.6 2 2 3.8-4"/></svg><span>Agenda</span></button>
 </div></div></div>
       <div class="nav-grupo" data-grupo="automacao">
       <button type="button" class="nav-cab">Automação<svg class="seta" width="12" height="12" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
@@ -1373,6 +1375,12 @@
       <div class="grid grid-3" style="margin-top:16px" id="stats"></div>
       <div class="board" id="board"></div>
     </section>
+
+    <!-- ---------- PRÉ-QUALIFICAÇÕES (perguntas por vaga e configurações) ---------- -->
+    <section data-painel="vgprequal" style="display:none"><div id="pq-pagina" style="padding:0 0 40px"></div></section>
+
+    <!-- ---------- AGENDA DE ENTREVISTAS ---------- -->
+    <section data-painel="vgagenda" style="display:none"><div id="pq-agenda"></div></section>
 
     <!-- ---------- DASHBOARD ---------- -->
     <section data-painel="dashboard">
@@ -1568,6 +1576,7 @@
 <script src="/js/admin-core.js"></script>
 <script src="/js/admin-ui.js"></script>
 <script src="/js/admin-quadro.js"></script>
+<script src="/js/admin-prequal.js"></script>
 <script src="/js/admin-conteudo.js"></script>
 <script src="/js/admin-ajustes.js"></script>
 <script src="/js/admin-dados.js"></script>
