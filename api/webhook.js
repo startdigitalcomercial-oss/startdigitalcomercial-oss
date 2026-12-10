@@ -10,6 +10,7 @@ const db = require('./_lib/db');
 const u = require('./_lib/util');
 const aurea = require('./_lib/aurea');
 const vagas = require('./_lib/vagas');
+const prequal = require('./_lib/prequal');
 
 // A vaga desta pessoa termina no WhatsApp ou no site?
 // Sem vaga (ou sem a coluna preenchida) vale o de sempre: WhatsApp.
@@ -140,10 +141,20 @@ module.exports = async function handler(req, res) {
 
     const tipo = tipoDaMensagem(d.message);
     const texto = String(extrairTexto(d.message) || '').trim();
+    const tail = u.phoneTail(jid.split('@')[0]);
+
+    // PRÉ-QUALIFICAÇÃO DA TRIAGEM: áudio/foto sem texto no meio da conversa.
+    // A IA só lê texto — em vez de ficar muda, ela pede para a pessoa escrever.
+    if (!texto && tipo !== 'video' && tail) {
+      const daTriagem = await conversaDaTriagem(tail);
+      if (daTriagem && daTriagem.sessao.status === 'em_andamento') {
+        await anota({ decisao: 'pre-qualificacao (sem texto)', evento: evento, de: de0, tipo: tipo, quem: daTriagem.candidato.name });
+        return responder({ ok: true, resultado: await prequal.receberSemTexto(daTriagem.sessao, daTriagem.candidato, tipo) });
+      }
+    }
     // Video sem legenda nao pode ser descartado: e a entrega do candidato.
     if (!texto && tipo !== 'video') return descarta('sem texto');
 
-    const tail = u.phoneTail(jid.split('@')[0]);
     if (!tail) return descarta('telefone invalido');
 
     const achados = await db.select('candidates', {
@@ -159,6 +170,17 @@ module.exports = async function handler(req, res) {
         decisao: 'sem cadastro na landing', evento: evento, de: de0, texto: texto.slice(0, 60)
       });
       return responder({ ok: true, ignorado: 'sem cadastro na landing' });
+    }
+
+    // PRÉ-QUALIFICAÇÃO DA TRIAGEM: se o recrutador iniciou a conversa pela
+    // Triagem, é ela quem recebe a resposta (com a vaga e o contexto dela).
+    // Quem não tem conversa da Triagem segue igualzinho a antes.
+    if (texto) {
+      const daTriagem = await prequal.sessaoDoTelefone(achados);
+      if (daTriagem) {
+        await anota({ decisao: 'pre-qualificacao', evento: evento, de: de0, tipo: tipo, texto: texto.slice(0, 60), quem: daTriagem.candidato.name });
+        return responder({ ok: true, resultado: await prequal.receber(daTriagem.sessao, daTriagem.candidato, texto) });
+      }
     }
 
     // se houver mais de um, prioriza quem tem conversa aberta
@@ -209,5 +231,14 @@ module.exports = async function handler(req, res) {
     return responder({ ok: true, erro: e.message });
   }
 };
+
+// Este telefone está numa conversa de pré-qualificação iniciada pela Triagem?
+async function conversaDaTriagem(tail) {
+  const achados = await db.select('candidates', {
+    phone_digits: 'like.*' + tail, archived: 'eq.false',
+    order: 'created_at.desc', select: '*', limit: 5
+  });
+  return achados.length ? await prequal.sessaoDoTelefone(achados) : null;
+}
 
 module.exports.chaveWebhook = chaveWebhook;

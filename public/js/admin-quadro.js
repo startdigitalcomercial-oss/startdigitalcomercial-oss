@@ -62,12 +62,17 @@ function cartao(c) {
   if (c.quiz_flags) tags.push('<span class="tag tag-ambar">' + ICO.alerta(11) + ' ' + c.quiz_flags + '</span>');
   if (c.member_access) tags.push('<span class="tag tag-azul">Integração</span>');
   const estrelas = c.rating ? '<div class="estrelas">' + '★'.repeat(c.rating) + '<span style="color:var(--fill-3)">' + '★'.repeat(5 - c.rating) + '</span></div>' : '';
+  // PRÉ-QUALIFICAÇÃO: a caixinha de seleção e o selo (nota, situação,
+  // entrevista) vêm do admin-prequal.js. Se ele não carregou, o cartão
+  // fica exatamente como sempre foi.
+  const pq = (typeof pqCartao === 'function') ? pqCartao(c) : { caixa: '', linha: '' };
   return '<div class="cartao" draggable="true" data-id="' + c.id + '">' +
-    '<div class="row" style="align-items:flex-start"><div style="flex:1;min-width:0">' +
+    '<div class="row" style="align-items:flex-start">' + pq.caixa + '<div style="flex:1;min-width:0">' +
     '<div class="nome">' + esc(c.name) + '</div>' +
     '<div class="vaga">' + esc(c.role_applied || '—') + (c.city ? ' · ' + esc(c.city) : '') + '</div>' +
     '</div>' + estrelas + '</div>' +
     (tags.length ? '<div class="tags">' + tags.join('') + '</div>' : '') +
+    pq.linha +
     '</div>';
 }
 
@@ -76,7 +81,10 @@ function ligaArrasto() {
   document.querySelectorAll('.cartao').forEach(function (el) {
     el.addEventListener('dragstart', function () { arrastando = el; el.classList.add('arrastando'); });
     el.addEventListener('dragend', function () { el.classList.remove('arrastando'); arrastando = null; });
-    el.addEventListener('click', function () { abreCandidato(el.dataset.id); });
+    el.addEventListener('click', function (ev) {
+      if (ev.target.closest && ev.target.closest('.pq-caixa')) return;      // marcar a caixinha não abre a ficha
+      abreCandidato(el.dataset.id);
+    });
   });
   document.querySelectorAll('.coluna').forEach(function (col) {
     col.addEventListener('dragover', function (e) { e.preventDefault(); col.classList.add('hover'); });
@@ -102,6 +110,7 @@ function ligaArrasto() {
       }
     });
   });
+  if (typeof pqLigaQuadro === 'function') pqLigaQuadro();
 }
 
 ligaBusca('busca', desenhaBoard, 0);
@@ -141,6 +150,9 @@ async function abreCandidato(id) {
 function desenhaGaveta(sub) {
   const c = atualCand.candidate;
   const abas = [['dados', 'Formulário'], ['disc', 'DISC'], ['quiz', 'Quiz'], ['acoes', 'Ações'], ['hist', 'Histórico']];
+  // a aba da Pré-qualificação com IA (nota, critérios, conversa) mora no admin-prequal.js
+  const temPq = typeof pqGavetaHtml === 'function';
+  if (temPq) abas.splice(1, 0, ['pq', 'Pré-qualificação']);
   let html = '<div class="sub-abas">' + abas.map(function (a) {
     return '<button data-sub="' + a[0] + '" class="' + (a[0] === sub ? 'on' : '') + '">' + a[1] + '</button>';
   }).join('') + '</div>';
@@ -150,6 +162,7 @@ function desenhaGaveta(sub) {
   if (sub === 'quiz') html += gavetaQuiz();
   if (sub === 'acoes') html += gavetaAcoes();
   if (sub === 'hist') html += gavetaHist();
+  if (sub === 'pq' && temPq) html += pqGavetaHtml();
 
   const corpo = document.getElementById('g-corpo');
   corpo.innerHTML = html;
@@ -159,6 +172,7 @@ function desenhaGaveta(sub) {
   });
   if (sub === 'acoes') ligaAcoes();
   if (sub === 'quiz') ligaQuizNotas();
+  if (sub === 'pq' && temPq) pqGavetaLiga();
 
   const bc = document.getElementById('btn-curriculo');
   if (bc) bc.addEventListener('click', async function () {

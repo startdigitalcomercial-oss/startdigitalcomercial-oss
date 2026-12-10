@@ -158,6 +158,7 @@ document.getElementById('form-login').addEventListener('submit', async function 
    ============================================================ */
 const TITULOS = {
   dashboard: 'Dashboard', vagas: 'Vagas abertas', triagem: 'Triagem', candidatos: 'Candidatos',
+  vgprequal: 'Pré-Qualificações', vgagenda: 'Agenda de entrevistas',
   prequalificacao: 'Pré Qualificação', aurea: 'Aurea', preonboarding: 'Pré Onboarding',
   conteudo: 'Aulas da integração', quiz: 'Quiz de seleção',
   colaboradores: 'Colaboradores', avisos: 'Avisos para o time', usuarios: 'Usuários do painel',
@@ -248,6 +249,8 @@ document.getElementById('abas').addEventListener('click', function (ev) {
     cmagenda: (typeof carregaGmAgenda === 'function' ? carregaGmAgenda : (typeof carregaCmAgenda === 'function' ? carregaCmAgenda : null)),
     gamificacao: (typeof carregaGamificacao === 'function' ? carregaGamificacao : null),
     contratos: (typeof carregaContratos === 'function' ? carregaContratos : null),
+    vgprequal: (typeof carregaVgPrequal === 'function' ? carregaVgPrequal : null),
+    vgagenda: (typeof carregaVgAgenda === 'function' ? carregaVgAgenda : null),
     cmatendimento: (typeof carregaCmAtendimento === 'function' ? carregaCmAtendimento : null),
     cmsimulacoes: (typeof carregaSimulacoes === 'function' ? carregaSimulacoes : null),
     cmblackfriday: (typeof carregaCmBlackFriday === 'function' ? carregaCmBlackFriday : null),
