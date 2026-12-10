@@ -69,6 +69,16 @@ const ACOES = {
   aparencia_salvar: 'livre',
   sms_rotas: 'ver', sms_entregas: 'ver', wa_status: 'ver', wa_estado: 'ver',
 
+  // --- PRÉ-QUALIFICAÇÃO INTELIGENTE (Vagas) ---
+  // olhar: todo mundo que vê a Triagem. Operar (iniciar, assumir a
+  // conversa, agendar): quem pode disparar mensagem. Configurar
+  // (perguntas, nota de corte, agenda, número): só o Dono — essa parte
+  // é conferida dentro do api/_lib/prequal.js.
+  pq_painel: 'ver', pq_sessao: 'ver', pq_vagas: 'ver', pq_vaga: 'ver', pq_config: 'ver', pq_agenda: 'ver',
+  pq_iniciar: 'enviar', pq_reenviar: 'enviar', pq_assumir: 'enviar', pq_enviar: 'enviar',
+  pq_revisar: 'enviar', pq_encerrar: 'enviar', pq_entrevista_salvar: 'enviar',
+  pq_vaga_salvar: 'ajustes', pq_config_salvar: 'ajustes', pq_whats_salvar: 'ajustes', pq_whats_conectar: 'ajustes',
+
   // --- correcao do quiz: o avaliador pode ---
   grade_attempt: 'quiz_nota',
   update_candidate: 'candidato_nota',
@@ -196,7 +206,7 @@ const ACOES = {
    ============================================================ */
 const MODULOS = [
   { chave: 'vagas', nome: 'Vagas', grupo: 'principal',
-    abas: ['dashboard', 'vagas', 'triagem', 'candidatos'] },
+    abas: ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda'] },
   { chave: 'automacao', nome: 'Automação', grupo: 'automacao',
     abas: ['prequalificacao', 'aurea', 'preonboarding'] },
   { chave: 'colaboradores', nome: 'Colaboradores', grupo: 'time',
@@ -224,7 +234,7 @@ const PREFIXOS = [
   ['cm_', 'comercial'], ['mt_', 'comercial'], ['gm_', 'comercial'], ['ct_', 'comercial'],
   ['sp_', 'colaboradores'], ['pl_', 'colaboradores'],
   ['aurea', 'automacao'], ['prequal', 'automacao'],
-  ['vaga', 'vagas'], ['wa_', 'rh'], ['sms_', 'rh'],
+  ['vaga', 'vagas'], ['pq_', 'vagas'], ['wa_', 'rh'], ['sms_', 'rh'],
   ['usuario_', 'rh'], ['cv_', 'rh'],
   ['lesson_', 'academy'], ['module_', 'academy'], ['question_', 'academy'],
   ['quiz_', 'academy'], ['template', 'academy'], ['team', 'colaboradores'],
@@ -383,23 +393,23 @@ function recado(papel, acao) {
 // mas quem realmente barra e o servidor.
 function menuDoPapel(papel) {
   if (papel === 'dono') {
-    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'prequalificacao', 'aurea', 'preonboarding',
+    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oponboarding', 'opagenda',
       'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes', 'usuarios'];
   }
   if (papel === 'rh') {
-    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'prequalificacao', 'aurea', 'preonboarding',
+    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oponboarding', 'opagenda',
       'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes'];
   }
   if (papel === 'avaliador') {
-    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'quiz', 'conteudo'];
+    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'quiz', 'conteudo'];
   }
-  return ['dashboard', 'vagas', 'triagem', 'candidatos', 'colaboradores', 'conteudo', 'quiz'];
+  return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'colaboradores', 'conteudo', 'quiz'];
 }
 
 module.exports = {
