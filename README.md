@@ -338,9 +338,13 @@ O caminho: **Triagem → marcar candidatos → Iniciar Pré-Qualificação → c
   (ordem, peso de 0 a 10, obrigatória, ativa), a **nota mínima** (7,0 de fábrica), as
   instruções para a IA e a primeira mensagem. Vaga sem perguntas próprias usa o roteiro
   padrão que já existia; ao salvar, ela ganha um só dela.
-- **A conversa não é formulário**: a IA reage ao que a pessoa disse, pede um exemplo
-  quando a resposta vem vaga e tem limite de turnos. As perguntas ficam "congeladas" na
-  conversa: mudar o roteiro depois não mexe em quem já começou.
+- **O tom é de recrutadora de RH**: mensagens de uma ou duas frases, uma pergunta por
+  vez, sem emoji e sem elogio a cada resposta. Abre com a apresentação e "A oportunidade
+  ainda faz sentido para você?", pergunta se a pessoa está trabalhando, faz de 3 a 5
+  perguntas e para assim que as obrigatórias foram respondidas. Se faltar um requisito
+  essencial (ex.: vaga presencial e a pessoa não pode vir), ela para ali e manda para a
+  revisão do recrutador. As perguntas ficam "congeladas" na conversa: mudar o roteiro
+  depois não mexe em quem já começou.
 - **A nota** é conta do servidor: média das notas de cada pergunta pelo peso. A ficha do
   candidato (aba **Pré-qualificação**) mostra nota, critério por critério, resumo, pontos
   fortes, pontos para aprofundar e a conversa inteira numa sanfona.
