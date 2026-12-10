@@ -319,3 +319,49 @@ Banco: `sql/2026-12-06-contratos.sql` (tabelas `ct_modelos`, `ct_signatarios`,
 `sql/2026-12-07-contratos-bonus.sql` (tabela `ct_bonus` e três colunas em
 `ct_contratos`) e `sql/2026-12-08-contratos-links-e-personalizacao.sql` (mais três
 colunas em `ct_contratos`). Nenhuma variável de ambiente nova. Testes: `node tools/test-contratos.js`.
+
+## Pré-Qualificação Inteligente de candidatos (Vagas)
+
+A Áurea chama o candidato no WhatsApp, conversa sobre a vaga, dá uma **nota de 0 a 10
+explicada** e — se ele passar do corte — **agenda a entrevista sozinha**. Tudo dentro do
+menu **Vagas**; o funil antigo (landing → Áurea → cadastro) continua igual.
+
+O caminho: **Triagem → marcar candidatos → Iniciar Pré-Qualificação → conversa → nota →
+(passou) horários → entrevista na Agenda → etapa "Entrevista"** ou **(não passou)
+"Revisão do recrutador"**. Ninguém é reprovado pela IA.
+
+- **Triagem**: cada cartão da etapa Triagem tem uma caixinha. Marque um ou vários (até 30
+  por vez, para proteger o número) e clique em **Iniciar Pré-Qualificação**. Cada candidato
+  ganha a sua conversa. O cartão mostra a nota, a situação e a data da entrevista — e se
+  atualiza sozinho, sem F5.
+- **Vagas → Pré-Qualificações** (só o Dono altera; o RH consulta): por vaga, as perguntas
+  (ordem, peso de 0 a 10, obrigatória, ativa), a **nota mínima** (7,0 de fábrica), as
+  instruções para a IA e a primeira mensagem. Vaga sem perguntas próprias usa o roteiro
+  padrão que já existia; ao salvar, ela ganha um só dela.
+- **A conversa não é formulário**: a IA reage ao que a pessoa disse, pede um exemplo
+  quando a resposta vem vaga e tem limite de turnos. As perguntas ficam "congeladas" na
+  conversa: mudar o roteiro depois não mexe em quem já começou.
+- **A nota** é conta do servidor: média das notas de cada pergunta pelo peso. A ficha do
+  candidato (aba **Pré-qualificação**) mostra nota, critério por critério, resumo, pontos
+  fortes, pontos para aprofundar e a conversa inteira numa sanfona.
+- **Características pessoais** (raça, religião, saúde, gravidez, estado civil, idade…)
+  nunca entram na nota — nem quando a pessoa conta por conta própria. A regra vai escrita
+  nos dois comandos da IA (o da conversa e o da avaliação).
+- **Agenda** (Vagas → Agenda): a IA oferece 3 horários livres, entende "2", "a primeira",
+  "quinta às 14h" e marca. Um índice único no banco impede dois candidatos no mesmo
+  horário. Dá para agendar, alterar, cancelar e marcar "Realizada / Não compareceu" pela
+  mão. A tabela já tem o campo para um dia sincronizar com o Google Calendar.
+- **Assumir conversa**: na ficha, o recrutador assume e a IA se cala ("Atendimento
+  manual"); ele escreve pelo próprio painel e devolve para a IA quando quiser.
+- **Sem resposta**: um lembrete depois de 24 h (só entre 8h e 20h) e, se continuar o
+  silêncio, "Sem resposta". Os lembretes são conferidos enquanto alguém está com o painel
+  aberto — não existe robô rodando de madrugada.
+- **WhatsApp de Recrutamento**: em Pré-Qualificações → Configurações dá para conectar um
+  número só de vagas. Sem ele, vale o WhatsApp principal do sistema.
+- **Mesma pessoa em duas vagas**: duas conversas separadas; no mesmo WhatsApp, uma por
+  vez (a segunda fica "Na fila" e começa sozinha quando a primeira termina).
+
+Arquivos: `api/_lib/prequal.js` (a conversa), `api/_lib/prequal-base.js` (configuração,
+perguntas e agenda), `public/js/admin-prequal.js` (as telas) e
+`sql/2026-12-10-prequalificacao-triagem.sql` (rode no Supabase antes de publicar).
+Teste: `ADMIN_PASSWORD="sua-senha" node tools/test-prequal.js` (os 10 cenários).
