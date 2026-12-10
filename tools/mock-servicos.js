@@ -125,8 +125,14 @@ const server = http.createServer(async function (req, res) {
       const pendentes = roteiro.filter(function (q) { return q.pendente; });
       const ultima = ultimaDoUsuario(), baixo = ultima.toLowerCase();
       const falasDaIA = (body.messages || []).filter(function (m) { return m.role === 'assistant'; }).length;
-      let respostas = [], mensagem = '', concluir = false, motivo = null;
+      let respostas = [], mensagem = '', concluir = false, motivo = null, impeditivo = null;
+      // ele contou se esta trabalhando: vai para "situacao_atual" (contexto, sem nota)
+      const sit = ultima.match(/(?:hoje |atualmente )?(?:trabalho (?:n[ao]|numa?|em|como)[^.,\n]*|estou desempregad[oa][^.,\n]*)/i);
       if (/n[aã]o tenho (mais )?interesse/.test(baixo)) { concluir = true; motivo = 'sem_interesse'; mensagem = 'Tudo bem, obrigada pelo seu tempo!'; }
+      // requisito essencial nao atendido: a IA para de perguntar
+      else if (/n[aã]o consigo trabalhar presencial/.test(baixo)) { concluir = true; motivo = 'fora_do_criterio'; impeditivo = 'A vaga é presencial e ele disse que não consegue comparecer.'; }
+      // o espelho "escorrega" de proposito: elogio + emoji + travessao, para o teste ver a rede de seguranca do tom
+      else if (/\[ia tagarela\]/.test(baixo)) mensagem = 'Que legal! Excelente! 😊 ' + (pendentes[0] ? pendentes[0].pergunta : '') + ' — pode contar';
       else if (/quero parar|desisto/.test(baixo)) { concluir = true; motivo = 'desistencia'; mensagem = 'Sem problema, obrigada!'; }
       else if (falasDaIA <= 1 && !/\[responde tudo\]/.test(baixo)) {
         // ele so respondeu ao "podemos conversar?": comeca pela primeira pergunta
@@ -140,7 +146,7 @@ const server = http.createServer(async function (req, res) {
         const sobra = pendentes.filter(function (q) { return cobre.indexOf(q) < 0; });
         if (sobra.length) mensagem = 'Entendi! ' + sobra[0].pergunta; else concluir = true;
       }
-      return json({ content: [{ type: 'tool_use', name: tool.name, input: { mensagem: mensagem, respostas: respostas, concluir: concluir, motivo: motivo } }] });
+      return json({ content: [{ type: 'tool_use', name: tool.name, input: { mensagem: mensagem, respostas: respostas, concluir: concluir, motivo: motivo, impeditivo: impeditivo, situacao_atual: sit ? sit[0].trim() : null } }] });
     }
 
     if (tool && tool.name === 'avaliar_prequalificacao') {
@@ -155,12 +161,13 @@ const server = http.createServer(async function (req, res) {
       });
       global.__avaliacao = { texto: texto, system: sys };
       return json({ content: [{ type: 'tool_use', name: tool.name, input: { criterios: criterios, resumo: 'Resumo da conversa (teste).',
-        pontos_fortes: ['Comunicação clara'], pontos_aprofundar: ['Confirmar resultados em entrevista'] } }] });
+        pontos_fortes: ['Comunicação clara'], pontos_aprofundar: ['Confirmar resultados em entrevista'],
+        impeditivo: /s[oó] consigo remoto/i.test(texto) ? 'A vaga é presencial e ele só consegue trabalhar remoto.' : null } }] });
     }
 
     if (tool && tool.name === 'interpretar_resposta_agenda') {
       const t = ultimaDoUsuario().toLowerCase();
-      let intencao = 'duvida', opcao = null, outros = false, mensagem = 'A conversa é rápida, uns 30 minutos.';
+      let intencao = 'duvida', opcao = null, outros = false, mensagem = 'A entrevista dura cerca de 30 minutos.';
       if (/pode ser o do meio/.test(t)) { intencao = 'escolher'; opcao = 2; }
       else if (/cancelar|n[aã]o quero mais/.test(t)) intencao = 'cancelar';
       else if (/remarcar|n[aã]o vou conseguir|trocar o hor/.test(t)) { intencao = 'remarcar'; outros = true; }
