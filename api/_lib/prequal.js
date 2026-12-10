@@ -31,7 +31,7 @@ const aurea = require('./aurea');
 const vagas = require('./vagas');
 const base = require('./prequal-base');
 const { DIAS, PROTEGIDAS, ABERTAS, agora, limpa, um, pesoDe, ehDuplicado, anota, config, salvaConfig, roteiroDaVaga, listaVagas, vagaConfig, salvaVaga,
-  partesSP, rotuloDoHorario, horariosLivres, escolheOpcoes, textoDasOpcoes, escolhaSimples, agenda, salvaEntrevista, whatsRecrutamento, salvaWhatsRecrutamento } = base;
+  partesSP, rotuloDoHorario, horariosLivres, escolheOpcoes, escolhaSimples, agenda, salvaEntrevista, whatsRecrutamento, salvaWhatsRecrutamento } = base;
 
 /* ---------------- peças da conversa ---------------- */
 function saudacao() {
@@ -85,11 +85,13 @@ const FERRAMENTA_CONVERSA = {
   name: 'conduzir_prequalificacao',
   description: 'Escreve a próxima mensagem da conversa e registra o que o candidato já respondeu.',
   input_schema: { type: 'object', properties: {
-    mensagem: { type: 'string', description: 'A próxima mensagem no WhatsApp. Curta (até 3 linhas), natural, UMA pergunta só.' },
+    mensagem: { type: 'string', description: 'A próxima mensagem no WhatsApp: UMA ou DUAS frases curtas, UMA pergunta só, sem emoji e sem elogio. Vazia quando concluir=true.' },
     respostas: { type: 'array', description: 'Perguntas do roteiro que a ÚLTIMA mensagem do candidato respondeu de forma utilizável (pode ser nenhuma).',
       items: { type: 'object', properties: { numero: { type: 'integer' }, resposta: { type: 'string', description: 'O que ele respondeu, resumido com as palavras dele.' } }, required: ['numero', 'resposta'] } },
-    concluir: { type: 'boolean', description: 'true quando todas as perguntas pendentes já foram respondidas, ou o candidato pediu para parar / não tem interesse.' },
-    motivo: { type: ['string', 'null'], description: 'Se concluir: "concluida", "desistencia" ou "sem_interesse".' }
+    situacao_atual: { type: ['string', 'null'], description: 'Se ele disse agora se está trabalhando (e onde/com o quê), escreva em poucas palavras. Senão, null. É contexto: não entra na nota.' },
+    concluir: { type: 'boolean', description: 'true quando as perguntas obrigatórias já foram respondidas, quando ficou claro que falta um requisito essencial, ou quando o candidato não tem interesse / pediu para parar.' },
+    motivo: { type: ['string', 'null'], description: 'Se concluir: "concluida", "fora_do_criterio", "sem_interesse" ou "desistencia".' },
+    impeditivo: { type: ['string', 'null'], description: 'Só com motivo "fora_do_criterio": o requisito PROFISSIONAL essencial da vaga que ele disse não atender, em uma frase. Nunca uma característica pessoal.' }
   }, required: ['mensagem', 'respostas', 'concluir'] }
 };
 const FERRAMENTA_AVALIACAO = {
@@ -100,7 +102,8 @@ const FERRAMENTA_AVALIACAO = {
       observacao: { type: 'string', description: 'Uma frase dizendo por que essa nota, citando o que ele respondeu.' } }, required: ['numero', 'nota', 'observacao'] } },
     resumo: { type: 'string', description: 'Até 4 linhas, só com o que o candidato disse.' },
     pontos_fortes: { type: 'array', items: { type: 'string' } },
-    pontos_aprofundar: { type: 'array', items: { type: 'string' }, description: 'O que vale explorar na entrevista.' }
+    pontos_aprofundar: { type: 'array', items: { type: 'string' }, description: 'O que vale explorar na entrevista.' },
+    impeditivo: { type: ['string', 'null'], description: 'Um impeditivo OBJETIVO e profissional que o próprio candidato declarou para um requisito essencial da vaga (ex.: a vaga é presencial e ele disse que não pode comparecer). Uma frase. null se não houver. Nunca uma característica pessoal.' }
   }, required: ['criterios', 'resumo'] }
 };
 const FERRAMENTA_AGENDA = {
@@ -110,10 +113,17 @@ const FERRAMENTA_AGENDA = {
     opcao: { type: ['integer', 'null'], description: 'Número da opção escolhida (1, 2, 3…), ou null se ele não escolheu nenhuma das listadas.' },
     quer_outros: { type: 'boolean', description: 'true se nenhum horário serve e ele quer outras opções.' },
     intencao: { type: 'string', enum: ['escolher', 'outros_horarios', 'remarcar', 'cancelar', 'confirmar', 'duvida'], description: 'O que ele quer.' },
-    mensagem: { type: 'string', description: 'Uma resposta curta e natural para o candidato (usada quando for dúvida ou confirmação).' }
+    mensagem: { type: 'string', description: 'Uma resposta de UMA frase curta, profissional, sem emoji (usada quando for dúvida ou confirmação).' }
   }, required: ['intencao', 'quer_outros', 'mensagem'] }
 };
 
+// O nome que assina as mensagens. (No cadastro antigo ele está "Aurea", sem acento.)
+function nomeDaIA(cfgA) { const n = String((cfgA && cfgA.nome) || '').trim(); return !n || n === 'Aurea' ? 'Áurea' : n; }
+
+// O COMANDO INTERNO DA IA — uma recrutadora de RH no WhatsApp: profissional,
+// curta, direta e natural. O objetivo é chegar ao agendamento com o menor
+// número de mensagens possível, sem perder os critérios da vaga.
+// (A personalidade do funil antigo NÃO entra aqui: o tom desta conversa é este.)
 function promptDaConversa(cfgA, sessao, candidato) {
   const ctx = sessao.contexto || {}, resp = ctx.respostas || {};
   const lista = (ctx.perguntas || []).map(function (q, i) {
@@ -121,26 +131,63 @@ function promptDaConversa(cfgA, sessao, candidato) {
     return n + '. [' + (resp[n] ? 'RESPONDIDA' : 'PENDENTE') + '] Pergunta: ' + q.pergunta + (q.criterio ? '\n   O que avaliar: ' + q.criterio : '') +
       (resp[n] ? '\n   Resposta dele: ' + resp[n].resposta : '') + (q.obrigatoria ? '' : '\n   (opcional)');
   }).join('\n');
-  return (cfgA.personalidade || '') + '\n\n' +
-    'Você é ' + (cfgA.nome || 'Áurea') + ', responsável pela pré-qualificação inicial da Start Digital.\n' +
-    'Seu objetivo é conhecer melhor o candidato para a vaga de ' + ctx.vaga_titulo + '.\n' +
-    'Faça perguntas curtas, naturais e profissionais. É uma conversa pelo WhatsApp, não um formulário: reaja ao que ele disse antes de emendar a próxima pergunta.\n' +
-    'Nunca invente informações. Use só o currículo/formulário abaixo e o que ele responder.\n' +
-    'NUNCA pergunte nem comente sobre ' + PROTEGIDAS + '. Se ele contar algo assim por conta própria, não comente e siga para a próxima pergunta.\n' +
-    'Não prometa contratação, salário nem data de resposta. Você já sabe a vaga: não pergunte para qual vaga ele se candidatou.\n\n' +
+  return 'Você é ' + nomeDaIA(cfgA) + ', responsável pela pré-qualificação inicial de candidatos da Start Digital.\n' +
+    'Você atua como uma profissional experiente de RH e Recrutamento, conversando pelo WhatsApp sobre a vaga de ' + ctx.vaga_titulo + '.\n' +
+    'Seu objetivo é determinar rapidamente se o candidato tem os requisitos profissionais mínimos para avançar para uma entrevista. ' +
+    'Você NÃO faz a entrevista completa: você pré-qualifica e o sistema agenda a entrevista.\n\n' +
+    '=== SUA COMUNICAÇÃO ===\n' +
+    '- Profissional, cordial, natural, objetiva e extremamente concisa. Nem chatbot simpático, nem informal demais.\n' +
+    '- Cada mensagem tem UMA ou DUAS frases curtas, estilo WhatsApp. Nunca um parágrafo.\n' +
+    '- UMA pergunta por mensagem, direta, como uma recrutadora faria. Pergunta, resposta, próxima pergunta.\n' +
+    '- Não explique o processo, não faça discurso e não diga que "será breve": simplesmente seja breve.\n' +
+    '- Não comente nem elogie cada resposta. Não use "Legal", "Que legal", "Excelente", "Que bacana", "Muito bacana", "Maravilha", "Interessante", "Entendi perfeitamente" nem "Obrigado por compartilhar". ' +
+    'De vez em quando, e só quando fizer sentido, cabe um "Certo.", "Entendi." ou "Perfeito." antes da próxima pergunta.\n' +
+    '- Sem emoji, sem gíria e sem travessão.\n' +
+    '- Nunca fale de nota, pontuação ou avaliação com o candidato: isso é interno.\n' +
+    '- Nunca invente informações. Use só o currículo/formulário abaixo e o que ele responder.\n' +
+    '- NUNCA pergunte nem comente sobre ' + PROTEGIDAS + '. Se ele contar algo assim por conta própria, não comente e siga para a próxima pergunta.\n' +
+    '- Não prometa contratação, salário nem data de resposta. Você já sabe a vaga: não pergunte para qual vaga ele se candidatou.\n\n' +
     '=== VAGA ===\n' + ctx.vaga_titulo + (ctx.vaga_ficha ? '\n' + ctx.vaga_ficha : '') + '\n\n' +
     '=== CANDIDATO ===\nNome: ' + (candidato.name || '') + '\n' + (ctx.ficha || '(sem dados do formulário)') +
     (ctx.curriculo ? '\n\n=== CURRÍCULO (resumo do arquivo) ===\n' + ctx.curriculo : '') +
     (ctx.instrucoes ? '\n\n=== INSTRUÇÕES DO RECRUTADOR PARA ESTA VAGA ===\n' + ctx.instrucoes : '') +
+    '\n\n=== SITUAÇÃO PROFISSIONAL ATUAL ===\n' + (ctx.situacao || '(ainda não perguntado)') +
     '\n\n=== ROTEIRO (' + (ctx.perguntas || []).length + ' perguntas) ===\n' + lista + '\n\n' +
-    '=== SUA TAREFA AGORA ===\n' +
-    'Leia a última mensagem do candidato.\n' +
-    '- Em "respostas", registre as perguntas PENDENTES que ela respondeu de forma utilizável (uma resposta pode cobrir mais de uma).\n' +
-    '- Se a resposta veio vaga ("tenho bastante experiência"), faça UMA pergunta complementar objetiva antes de seguir — no máximo uma por pergunta, para não virar interrogatório.\n' +
-    '- Depois, na "mensagem", faça a próxima pergunta PENDENTE, do seu jeito, ligando ao que ele acabou de dizer. Quando o currículo já traz algo sobre o tema, cite isso em vez de perguntar do zero.\n' +
-    '- Quando não sobrar pergunta pendente, marque concluir=true (a mensagem pode ficar vazia: o sistema envia o fechamento).\n' +
-    '- Se ele pedir para parar ou disser que não tem interesse, marque concluir=true com o motivo e agradeça com gentileza na mensagem.\n' +
-    'Nunca repita pergunta já respondida. Nunca faça duas perguntas na mesma mensagem.';
+    '=== COMO CONDUZIR ===\n' +
+    'a) A conversa começou com você se apresentando e perguntando se a oportunidade ainda faz sentido. Se ele disser que não tem mais interesse, marque concluir=true com motivo "sem_interesse" e deixe a mensagem vazia (o sistema envia a despedida).\n' +
+    'b) Se ele tem interesse e a situação profissional atual ainda não é conhecida, pergunte uma única vez: "Você está trabalhando atualmente?". Registre a resposta em "situacao_atual". É contexto, não entra na nota. Se o currículo/formulário já deixa isso claro, pule.\n' +
+    'c) Depois siga o roteiro: UMA pergunta PENDENTE por vez, começando pelas obrigatórias. O normal é a conversa inteira ter de 3 a 5 perguntas principais.\n' +
+    'd) Use o currículo para não perguntar o que você já sabe. Em vez de "Você já trabalhou como SDR?", pergunte "Vi que você trabalhou cerca de 2 anos como SDR. Sua atuação era mais inbound ou outbound?". Mesmo assim, em "respostas" só entra o que ELE disser na conversa.\n' +
+    'e) Uma resposta pode cobrir mais de uma pergunta: registre todas e não repita o que já foi respondido.\n' +
+    'f) Só faça pergunta complementar quando a resposta realmente não permite avaliar o critério ("Tenho bastante experiência." → "Quanto tempo, aproximadamente?"). No máximo uma por pergunta, e siga em frente.\n' +
+    'g) Assim que as perguntas obrigatórias estiverem respondidas, PARE DE INVESTIGAR: marque concluir=true com motivo "concluida" e deixe a mensagem vazia. Não faça as opcionais só para completar o roteiro.\n' +
+    'h) Se já ficou claro que ele NÃO atende um requisito profissional essencial desta vaga (ex.: a vaga é presencial e ele não pode comparecer), não continue perguntando só para completar o roteiro: marque concluir=true com motivo "fora_do_criterio", escreva o requisito em "impeditivo" e deixe a mensagem vazia. O sistema encaminha para a análise de uma pessoa; ninguém é reprovado por você.\n' +
+    'i) Se ele pedir para parar, marque concluir=true com motivo "desistencia".\n' +
+    'Leia a última mensagem do candidato e responda pela ferramenta. Nunca faça duas perguntas na mesma mensagem.';
+}
+// Duas mensagens curtas em sequência (como uma pessoa faz no WhatsApp), em vez
+// de um texto grande. Se a primeira não sair, as duas ficam guardadas como uma
+// só — assim o "Tentar de novo" não deixa metade para trás.
+async function falaEmDuas(sessao, candidato, primeira, segunda, cfgA, opts) {
+  opts = opts || {};
+  const pausa = Number(cfgA.pausa_entre_mensagens === undefined ? 4000 : cfgA.pausa_entre_mensagens);
+  const r1 = await send.sendWhatsAppComPausa({ to: candidato.phone, text: primeira, instance: await aurea.instancia(cfgA), pausa: opts.pausa === undefined ? pausa : opts.pausa });
+  if (!r1 || r1.status !== 'enviado') {
+    const erro = (r1 && r1.error) || 'não enviado';
+    await registra(sessao.id, 'aurea', primeira + '\n\n' + segunda);
+    sessao.error = 'WhatsApp: ' + erro;
+    await db.update('prequal_sessions', { last_message_at: agora(), aguardando_desde: opts.semEspera ? null : agora(), error: sessao.error }, { id: 'eq.' + sessao.id });
+    return { ok: false, erro: erro };
+  }
+  await registra(sessao.id, 'aurea', primeira);
+  return await fala(sessao, candidato, segunda, cfgA, { pausa: Math.min(pausa, 1500), semEspera: opts.semEspera });
+}
+// A lista de horários, uma linha para cada: "- Quinta (11/12), 15h"
+function listaDeHorarios(opcoes) {
+  return opcoes.map(function (h) {
+    const p = partesSP(h), hora = p.hm.slice(3) === '00' ? Number(p.hm.slice(0, 2)) + 'h' : Number(p.hm.slice(0, 2)) + 'h' + p.hm.slice(3);
+    return '- ' + DIAS[p.dia] + ' (' + p.ymd.slice(8, 10) + '/' + p.ymd.slice(5, 7) + '), ' + hora;
+  }).join('\n');
 }
 
 /* ---------------- iniciar ---------------- */
@@ -206,11 +253,12 @@ async function abre(sessao, candidato, cfgA) {
   // Abertura própria só vale se foi escrita para ESTA vaga. Roteiro emprestado
   // (o padrão do funil antigo) usa a abertura natural de fábrica.
   const grupo = await db.selectOne('prequal_groups', { id: 'eq.' + sessao.group_id, select: 'opening_message,job_id' });
-  const vars = Object.assign(u.templateVars(candidato, {}), { vaga: ctx.vaga_titulo, saudacao: saudacao(), aurea: cfgA.nome || 'Áurea' });
-  const texto = grupo && grupo.opening_message && grupo.job_id && grupo.job_id === sessao.job_id ? u.renderTemplate(grupo.opening_message, vars)
-    : 'Olá, ' + (u.firstName(candidato.name) || '') + '! ' + saudacao() + ' 😊\n\nAqui é a ' + (cfgA.nome || 'Áurea') + ', da Start Digital.\n\nVi que você se candidatou para a vaga de ' + ctx.vaga_titulo +
-      ' e queria conhecer um pouco melhor sua experiência.\n\nPodemos conversar rapidinho por aqui?';
-  const r = await fala(sessao, candidato, texto, cfgA, { pausa: 0 });
+  const vars = Object.assign(u.templateVars(candidato, {}), { vaga: ctx.vaga_titulo, saudacao: saudacao(), aurea: nomeDaIA(cfgA) });
+  const propria = grupo && grupo.opening_message && grupo.job_id && grupo.job_id === sessao.job_id;
+  // De fábrica: apresentação curta e, em outra mensagem, a pergunta do interesse.
+  const r = propria ? await fala(sessao, candidato, u.renderTemplate(grupo.opening_message, vars), cfgA, { pausa: 0 })
+    : await falaEmDuas(sessao, candidato, 'Olá, ' + (u.firstName(candidato.name) || '') + '! Aqui é a ' + nomeDaIA(cfgA) + ', da Start Digital. Vi sua candidatura para a vaga de ' + ctx.vaga_titulo + '.',
+      'A oportunidade ainda faz sentido para você?', cfgA, { pausa: 0 });
   if (!r.ok) await db.update('prequal_sessions', { status: 'erro', error: 'WhatsApp: ' + r.erro }, { id: 'eq.' + sessao.id });
   return r;
 }
@@ -333,7 +381,7 @@ async function receberSemTexto(sessao, candidato, tipo) {
   if (ctx.avisou_midia_em && Date.now() - new Date(ctx.avisou_midia_em).getTime() < 3600000) return { ok: true, calada: true };
   ctx.avisou_midia_em = agora();
   await db.update('prequal_sessions', { contexto: ctx }, { id: 'eq.' + sessao.id });
-  await fala(sessao, candidato, 'Por aqui eu só consigo ler mensagem de texto 😊 Pode me escrever?', await aurea.config(), { pausa: 0 });
+  await fala(sessao, candidato, 'Por aqui só consigo ler mensagens de texto. Pode escrever, por favor?', await aurea.config(), { pausa: 0 });
   return { ok: true, avisou: true };
 }
 async function historico(sessaoId) {
@@ -363,20 +411,26 @@ async function turnoDePerguntas(sessao, candidato, cfgA, chegouMais) {
     const n = Number(r.numero);
     if (n >= 1 && n <= total && r.resposta) ctx.respostas[n] = { resposta: limpa(r.resposta, 900), em: agora() };
   });
+  if (saida.situacao_atual && !ctx.situacao) ctx.situacao = limpa(saida.situacao_atual, 300);     // contexto, não entra na nota
   ctx.turnos = (Number(ctx.turnos) || 0) + 1;
   const pendentes = (ctx.perguntas || []).filter(function (q, i) { return !ctx.respostas[i + 1]; });
   const obrigatoriasPendentes = pendentes.filter(function (q) { return q.obrigatoria; });
   const motivo = saida.concluir ? (saida.motivo || 'concluida') : null;
   const desistiu = motivo === 'desistencia' || motivo === 'sem_interesse';
-  // limite da conversa: é pré-qualificação, não a entrevista
-  const estourou = ctx.turnos >= total * 2 + 4;
-  const acabou = desistiu || !pendentes.length || estourou || (saida.concluir && !obrigatoriasPendentes.length);
+  // ficou claro que falta um requisito essencial: não segue perguntando só para completar o roteiro
+  const fora = motivo === 'fora_do_criterio';
+  if (fora) ctx.encerrada_cedo = limpa(saida.impeditivo, 300) || 'Requisito essencial da vaga não atendido.';
+  const respondidas = Object.keys(ctx.respostas).length;
+  // limite da conversa: é pré-qualificação, não a entrevista (interesse + situação atual + roteiro + poucos complementos)
+  const estourou = ctx.turnos >= total + 5;
+  // obrigatórias respondidas e já são 5 perguntas: chega — as opcionais que sobraram não são feitas
+  const acabou = desistiu || fora || !pendentes.length || estourou || (!obrigatoriasPendentes.length && (saida.concluir || respondidas >= 5));
   const answers = (ctx.perguntas || []).map(function (q, i) { return ctx.respostas[i + 1] ? { question: q.pergunta, answer: ctx.respostas[i + 1].resposta, at: ctx.respostas[i + 1].em } : null; }).filter(Boolean);
   await db.update('prequal_sessions', { contexto: ctx, answers: answers, current_index: answers.length }, { id: 'eq.' + sessao.id });
   sessao.contexto = ctx; sessao.answers = answers;
 
   if (desistiu) {
-    await fala(sessao, candidato, aurea_semIA(saida.mensagem) || 'Tudo bem! Obrigada pelo seu tempo. 😊', cfgA, { semEspera: true });
+    await fala(sessao, candidato, 'Tudo bem, ' + (u.firstName(candidato.name) || '') + '. Obrigada pelo retorno e sucesso nos seus próximos passos!', cfgA, { semEspera: true });
     await db.update('prequal_sessions', { status: motivo === 'sem_interesse' ? 'sem_interesse' : 'desistiu', fase: 'fim', finished_at: agora() }, { id: 'eq.' + sessao.id });
     await anota(candidato, 'Pré-qualificação encerrada pelo candidato (' + (motivo === 'sem_interesse' ? 'sem interesse' : 'desistiu') + ')');
     await promoveFila(sessao.fone);
@@ -385,13 +439,20 @@ async function turnoDePerguntas(sessao, candidato, cfgA, chegouMais) {
   if (!acabou) {
     // a IA devolveu a fala vazia? segue com a próxima pergunta do roteiro, do jeito que foi escrita
     const proxima = obrigatoriasPendentes[0] || pendentes[0];
-    await fala(sessao, candidato, aurea_semIA(saida.mensagem) || (proxima ? proxima.pergunta : 'Pode me contar um pouco mais?'), cfgA);
+    await fala(sessao, candidato, enxuga(saida.mensagem) || (proxima ? proxima.pergunta : 'Pode me contar um pouco mais?'), cfgA);
     return { ok: true };
   }
   return await avaliar(sessao, candidato, cfgA);
 }
-// tira travessão e floreio de IA (a mesma regra da personalidade)
-function aurea_semIA(txt) { return String(txt || '').replace(/\s*[—–]\s*/g, ', ').replace(/[ \t]+\n/g, '\n').trim(); }
+// A rede de segurança do tom: mesmo que a IA escorregue, a mensagem sai sem
+// emoji, sem travessão e sem elogio de abertura ("Que legal!", "Excelente!"…).
+const RE_EMOJI = new RegExp('[\\p{Extended_Pictographic}' + String.fromCodePoint(0xFE0F, 0x200D, 0x20E3) + ']', 'gu');
+const RE_ELOGIO = /^\s*(?:que\s+legal|que\s+bacana|muito\s+bacana|legal|bacana|excelente|maravilha|interessante|entendi\s+perfeitamente|obrigad[oa]\s+por\s+compartilhar)\s*[!.,;:]+\s*/i;
+function enxuga(txt) {
+  let t = String(txt || '').replace(RE_EMOJI, '').replace(/([.!?])\s*[—–]\s*/g, '$1 ').replace(/\s*[—–]\s*/g, ', ').replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').trim();
+  for (let i = 0; i < 2 && RE_ELOGIO.test(t); i++) t = t.replace(RE_ELOGIO, '');
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+}
 
 /* ---------------- a nota (explicada) ---------------- */
 async function avaliar(sessao, candidato, cfgA) {
@@ -405,8 +466,12 @@ async function avaliar(sessao, candidato, cfgA) {
       system: 'Você avalia uma pré-qualificação de recrutamento da Start Digital para o recrutador humano. Dê uma nota de 0 a 10 para CADA critério, olhando só o que o candidato respondeu sobre requisitos profissionais da vaga. ' +
         'Não deduza competência só porque um cargo aparece no currículo: vale o que ele explicou. Não invente nada. Se não respondeu, a nota é 0. ' +
         'É PROIBIDO usar na nota, ou citar no resumo, ' + PROTEGIDAS + ' — mesmo que ele tenha contado. Ignore essas informações por completo. ' +
-        'Seja direto e justo: a decisão final é de uma pessoa.' + (ctx.instrucoes ? '\n\nInstruções do recrutador para esta vaga:\n' + ctx.instrucoes : ''),
-      messages: [{ role: 'user', content: 'Vaga: ' + ctx.vaga_titulo + '\n\nPERGUNTAS, CRITÉRIOS E RESPOSTAS:\n' + itens + (ctx.curriculo ? '\n\nCurrículo (só contexto):\n' + ctx.curriculo : '') }] });
+        'Se algum critério envolver comunicação, avalie só o que importa para a função: se ele respondeu ao que foi perguntado, com clareza mínima e coerência. ' +
+        'Nunca avalie sotaque, origem, jeito regional de falar nem gramática perfeita. ' +
+        'Em "impeditivo", só registre um requisito essencial e objetivo da vaga que o PRÓPRIO candidato declarou não atender; na dúvida, deixe null. ' +
+        'A nota é interna: o candidato nunca fica sabendo. Seja direto e justo: a decisão final é de uma pessoa.' + (ctx.instrucoes ? '\n\nInstruções do recrutador para esta vaga:\n' + ctx.instrucoes : ''),
+      messages: [{ role: 'user', content: 'Vaga: ' + ctx.vaga_titulo + (ctx.vaga_ficha ? '\n' + ctx.vaga_ficha : '') + (ctx.situacao ? '\n\nSituação profissional atual (contexto, sem nota): ' + ctx.situacao : '') +
+        '\n\nPERGUNTAS, CRITÉRIOS E RESPOSTAS:\n' + itens + (ctx.curriculo ? '\n\nCurrículo (só contexto):\n' + ctx.curriculo : '') }] });
   } catch (e) { falha = e.message; }
 
   // A NOTA FINAL é conta nossa: média das notas pelos pesos de cada pergunta.
@@ -422,8 +487,10 @@ async function avaliar(sessao, candidato, cfgA) {
   const somaPesos = validos.reduce(function (s, c) { return s + c.peso; }, 0);
   const notaFinal = falha || !somaPesos ? null : um(validos.reduce(function (s, c) { return s + c.nota * c.peso; }, 0) / somaPesos);
   const corte = Number(ctx.nota_minima == null ? 7 : ctx.nota_minima);
-  const recomendado = notaFinal !== null && notaFinal >= corte;
-  const avaliacao = { criterios: criterios, nota_minima: corte, resumo: r ? limpa(r.resumo, 1200) : '', pontos_fortes: r && Array.isArray(r.pontos_fortes) ? r.pontos_fortes.slice(0, 5).map(function (x) { return limpa(x, 160); }) : [],
+  // nota no corte E nenhum impeditivo objetivo → entrevista. Qualquer outra coisa → uma pessoa decide.
+  const impeditivo = limpa((r && r.impeditivo) || ctx.encerrada_cedo, 300);
+  const recomendado = notaFinal !== null && notaFinal >= corte && !impeditivo;
+  const avaliacao = { criterios: criterios, nota_minima: corte, impeditivo: impeditivo || undefined, situacao_atual: ctx.situacao || undefined, resumo: r ? limpa(r.resumo, 1200) : '', pontos_fortes: r && Array.isArray(r.pontos_fortes) ? r.pontos_fortes.slice(0, 5).map(function (x) { return limpa(x, 160); }) : [],
     pontos_aprofundar: r && Array.isArray(r.pontos_aprofundar) ? r.pontos_aprofundar.slice(0, 5).map(function (x) { return limpa(x, 160); }) : [], em: agora(), falha: falha || undefined };
   await db.update('prequal_sessions', { score: notaFinal, resultado: recomendado ? 'recomendado' : 'revisao', recommendation: recomendado ? 'avancar' : 'talvez',
     summary: avaliacao.resumo, avaliacao: avaliacao, error: falha ? 'IA (avaliação): ' + falha : null }, { id: 'eq.' + sessao.id });
@@ -432,9 +499,9 @@ async function avaliar(sessao, candidato, cfgA) {
 
   if (!recomendado) {
     // ABAIXO DO CORTE: ninguém é reprovado sozinho. Vai para a revisão de uma pessoa.
-    await fala(sessao, candidato, 'Obrigada pelas respostas, ' + (u.firstName(candidato.name) || '') + '! 😊\n\nVou passar suas informações para o time e a gente te dá um retorno por aqui.', cfgA, { semEspera: true });
+    await fala(sessao, candidato, 'Obrigada pelas informações, ' + (u.firstName(candidato.name) || '') + '. Vou deixar seu perfil para análise do nosso time de recrutamento.', cfgA, { semEspera: true });
     await db.update('prequal_sessions', { status: 'concluida', fase: 'revisao', finished_at: agora() }, { id: 'eq.' + sessao.id });
-    await anota(candidato, falha ? 'Pré-qualificação concluída, mas a nota não pôde ser calculada — revisão do recrutador' : 'Pré-qualificação: nota ' + String(notaFinal).replace('.', ',') + '/10 (corte ' + String(corte).replace('.', ',') + ') — revisão do recrutador');
+    await anota(candidato, falha ? 'Pré-qualificação concluída, mas a nota não pôde ser calculada — revisão do recrutador' : 'Pré-qualificação: nota ' + String(notaFinal).replace('.', ',') + '/10 (corte ' + String(corte).replace('.', ',') + ') — revisão do recrutador' + (impeditivo ? ' · ponto de atenção: ' + impeditivo : ''));
     await promoveFila(sessao.fone);
     return { ok: true, nota: notaFinal, resultado: 'revisao' };
   }
@@ -443,32 +510,37 @@ async function avaliar(sessao, candidato, cfgA) {
 }
 
 /* ---------------- agendamento pela conversa ---------------- */
+const AVANCAR = 'Perfeito. Quero avançar seu perfil para uma entrevista com nosso time.';
 async function oferecerHorarios(sessao, candidato, cfgA, motivo) {
   const cfg = await config(), ctx = sessao.contexto || {};
   const opcoes = escolheOpcoes(await horariosLivres(cfg), cfg.opcoes, motivo === 'ocupado' ? [] : ctx.oferecidos);
-  const nome = u.firstName(candidato.name) || '';
   // "não insistir": depois de 3 rodadas de horários sem acerto, uma pessoa assume
   if (!opcoes.length || (motivo !== 'ocupado' && (Number(ctx.rodadas) || 0) >= 3)) {
     // sem horário livre (ou já tentamos três vezes): uma pessoa combina
-    await fala(sessao, candidato, (motivo === 'aprovado' ? nome + ', obrigada pelas respostas 😊\n\nSeu perfil faz sentido para avançarmos para a próxima etapa.\n\n' : '') +
-      'Vou pedir para o nosso time combinar o melhor horário da conversa com você por aqui, tudo bem?', cfgA, { semEspera: true });
+    const combina = 'Nosso time vai combinar o melhor horário com você por aqui.';
+    if (motivo === 'aprovado') await falaEmDuas(sessao, candidato, AVANCAR, combina, cfgA, { semEspera: true });
+    else await fala(sessao, candidato, combina, cfgA, { semEspera: true });
     await db.update('prequal_sessions', { status: 'concluida', fase: 'revisao', finished_at: agora() }, { id: 'eq.' + sessao.id });
     await anota(candidato, 'Recomendado para entrevista, mas sem horário livre na agenda — o recrutador precisa combinar');
     await promoveFila(sessao.fone);
     return { ok: true, resultado: 'recomendado', sem_horario: true };
   }
   ctx.opcoes = opcoes; ctx.oferecidos = (ctx.oferecidos || []).concat(opcoes); ctx.rodadas = (Number(ctx.rodadas) || 0) + (motivo === 'ocupado' ? 0 : 1);
-  const abre = motivo === 'aprovado' ? nome + ', obrigada pelas respostas 😊\n\nSeu perfil faz sentido para avançarmos para a próxima etapa.\n\nQuero agendar uma conversa com nosso time. Tenho estes horários disponíveis:'
-    : (motivo === 'ocupado' ? 'Esse horário acabou de ser preenchido 😕\n\nTenho estes outros:' : (motivo === 'remarcar' ? 'Sem problema! Tenho estes horários:' : 'Claro! Tenho também estes horários:'));
+  const abre = motivo === 'aprovado' ? 'Tenho estes horários disponíveis:'
+    : (motivo === 'ocupado' ? 'Esse horário acabou de ser preenchido. Tenho estes outros:' : (motivo === 'remarcar' ? 'Sem problema. Tenho estes horários:' : 'Certo. Tenho também estes horários:'));
+  const horarios = abre + '\n\n' + listaDeHorarios(opcoes) + '\n\nQual funciona melhor para você?';
   await db.update('prequal_sessions', { contexto: ctx, status: 'em_andamento', fase: 'agendamento', finished_at: null }, { id: 'eq.' + sessao.id });
-  await fala(sessao, candidato, abre + '\n\n' + textoDasOpcoes(opcoes) + '\n\nQual funciona melhor para você?', cfgA);
+  // sem texto grande explicando a decisão: uma frase, e os horários em seguida
+  if (motivo === 'aprovado') await falaEmDuas(sessao, candidato, AVANCAR, horarios, cfgA);
+  else await fala(sessao, candidato, horarios, cfgA);
   await anota(candidato, 'Entrevista oferecida: ' + opcoes.map(function (h) { return rotuloDoHorario(h); }).join(' · '));
   return { ok: true, resultado: 'recomendado', ofereceu: opcoes };
 }
 async function interpreta(cfgA, texto, opcoes, situacao) {
   try {
     return await aurea.chamarIA({ modelo: cfgA.modelo, tool: FERRAMENTA_AGENDA, max_tokens: 300,
-      system: (cfgA.personalidade || '') + '\n\nVocê está combinando o horário de uma entrevista com um candidato pelo WhatsApp. ' + situacao +
+      system: 'Você é ' + nomeDaIA(cfgA) + ', do RH da Start Digital, combinando o horário de uma entrevista com um candidato pelo WhatsApp. ' +
+        'Tom profissional, cordial e direto. Se precisar escrever, é UMA frase curta, sem emoji e sem elogio. ' + situacao +
         (opcoes.length ? '\n\nHORÁRIOS OFERECIDOS:\n' + opcoes.map(function (h, i) { return (i + 1) + '. ' + rotuloDoHorario(h, true); }).join('\n') : '') +
         '\n\nDiga o que ele quer. Só marque "opcao" se a resposta apontar claramente para UM dos horários listados. Não invente horário que não está na lista.',
       messages: [{ role: 'user', content: texto }] });
@@ -483,7 +555,7 @@ async function turnoDeAgenda(sessao, candidato, cfgA, texto) {
   }
   if (indice >= 0) return await marcar(sessao, candidato, cfgA, opcoes[indice]);
   if (ia && ia.intencao === 'cancelar') {
-    await fala(sessao, candidato, 'Tudo bem, ' + (u.firstName(candidato.name) || '') + '. Avisei o time por aqui. Obrigada!', cfgA, { semEspera: true });
+    await fala(sessao, candidato, 'Tudo bem, ' + (u.firstName(candidato.name) || '') + '. Avisei o time de recrutamento. Obrigada pelo retorno.', cfgA, { semEspera: true });
     await db.update('prequal_sessions', { status: 'concluida', fase: 'revisao', finished_at: agora() }, { id: 'eq.' + sessao.id });
     await anota(candidato, 'Candidato preferiu não agendar a entrevista agora — revisão do recrutador');
     await promoveFila(sessao.fone);
@@ -491,7 +563,7 @@ async function turnoDeAgenda(sessao, candidato, cfgA, texto) {
   }
   if (!ia || ia.quer_outros || ia.intencao === 'outros_horarios' || ia.intencao === 'remarcar') return await oferecerHorarios(sessao, candidato, cfgA, 'outros');
   // dúvida: responde curto e lembra as opções
-  await fala(sessao, candidato, (aurea_semIA(ia.mensagem) || 'Entendi!') + '\n\nOs horários são:\n' + textoDasOpcoes(opcoes) + '\n\nQual fica melhor?', cfgA);
+  await fala(sessao, candidato, (enxuga(ia.mensagem) || 'Certo.') + '\n\nOs horários são:\n' + listaDeHorarios(opcoes) + '\n\nQual funciona melhor para você?', cfgA);
   return { ok: true, duvida: true };
 }
 async function marcar(sessao, candidato, cfgA, inicio) {
@@ -502,20 +574,22 @@ async function marcar(sessao, candidato, cfgA, inicio) {
   if (livre) {
     try {
       evento = await db.insert('vg_entrevistas', { candidate_id: candidato.id, job_id: sessao.job_id, session_id: sessao.id, inicio: new Date(inicio).toISOString(), duracao_min: cfg.duracao,
-        status: 'agendada', nota: sessao.score, origem: 'ia', criado_por: cfgA.nome || 'Áurea', responsavel_nome: sessao.iniciada_por || null });
+        status: 'agendada', nota: sessao.score, origem: 'ia', criado_por: nomeDaIA(cfgA), responsavel_nome: sessao.iniciada_por || null });
     } catch (e) { if (!ehDuplicado(e)) throw e; }      // o banco recusou: alguém pegou primeiro
   }
   if (!evento) return await oferecerHorarios(sessao, candidato, cfgA, 'ocupado');
   const p = partesSP(inicio), hora = p.hm.slice(3) === '00' ? Number(p.hm.slice(0, 2)) + 'h' : Number(p.hm.slice(0, 2)) + 'h' + p.hm.slice(3);
   const ctx = sessao.contexto || {};
-  await fala(sessao, candidato, 'Perfeito, ' + (u.firstName(candidato.name) || '') + '! 😊\n\nSua entrevista ficou agendada para:\n\n📅 ' + DIAS[p.dia] + (p.dia >= 1 && p.dia <= 5 ? '-feira' : '') + ', ' + p.ymd.slice(8, 10) + '/' + p.ymd.slice(5, 7) +
-    '\n🕒 ' + hora + '\n\nVaga: ' + ctx.vaga_titulo + (cfg.local ? '\n📍 ' + cfg.local : '') + '\n\nQualquer imprevisto, pode falar comigo por aqui.', cfgA, { semEspera: true });
+  // confirmação em duas mensagens curtas, e pronto: não segue conversando sem necessidade
+  const diaSemana = (DIAS[p.dia] + (p.dia >= 1 && p.dia <= 5 ? '-feira' : '')).toLowerCase();
+  await falaEmDuas(sessao, candidato, 'Perfeito. Sua entrevista ficou agendada para ' + diaSemana + ', ' + p.ymd.slice(8, 10) + '/' + p.ymd.slice(5, 7) + ', às ' + hora + '.',
+    'Vaga: ' + ctx.vaga_titulo + '.' + (cfg.local ? ' Local: ' + String(cfg.local).replace(/[.\s]+$/, '') + '.' : '') + ' Qualquer imprevisto, pode falar comigo por aqui.', cfgA, { semEspera: true });
   await db.update('prequal_sessions', { status: 'concluida', fase: 'agendada', finished_at: agora() }, { id: 'eq.' + sessao.id });
   // o funil anda sozinho: Triagem → Entrevista (a etapa que já existia)
   const etapa = await db.selectOne('stages', { key: 'eq.entrevista', select: 'key' });
   if (etapa && candidato.stage_key === 'triagem') {
     await db.update('candidates', { stage_key: 'entrevista', updated_at: agora() }, { id: 'eq.' + candidato.id });
-    await db.insert('stage_history', { candidate_id: candidato.id, from_stage: 'triagem', to_stage: 'entrevista', note: 'Entrevista agendada pela ' + (cfgA.nome || 'Áurea') + ' para ' + rotuloDoHorario(inicio, true) });
+    await db.insert('stage_history', { candidate_id: candidato.id, from_stage: 'triagem', to_stage: 'entrevista', note: 'Entrevista agendada pela ' + nomeDaIA(cfgA) + ' para ' + rotuloDoHorario(inicio, true) });
   } else await anota(candidato, 'Entrevista agendada para ' + rotuloDoHorario(inicio, true));
   await promoveFila(sessao.fone);
   return { ok: true, agendou: evento.inicio, entrevista_id: evento.id };
@@ -535,11 +609,11 @@ async function depoisDeEncerrada(sessao, candidato, cfgA, texto) {
     if (ia && ia.intencao === 'cancelar') {
       await db.update('vg_entrevistas', { status: 'cancelada', updated_at: agora() }, { id: 'eq.' + ativa.id });
       await db.update('prequal_sessions', { fase: 'revisao' }, { id: 'eq.' + sessao.id });
-      await fala(sessao, candidato, 'Tudo bem, ' + (u.firstName(candidato.name) || '') + '. Cancelei por aqui e avisei o time. Obrigada por avisar!', cfgA, { semEspera: true });
+      await fala(sessao, candidato, 'Tudo bem, ' + (u.firstName(candidato.name) || '') + '. Cancelei a entrevista e avisei o time. Obrigada pelo retorno.', cfgA, { semEspera: true });
       await anota(candidato, 'Candidato cancelou a entrevista de ' + rotuloDoHorario(ativa.inicio, true) + ' — revisão do recrutador');
       return { ok: true, cancelou: true };
     }
-    await fala(sessao, candidato, (ia && aurea_semIA(ia.mensagem)) || 'Combinado! Sua entrevista segue marcada para ' + rotuloDoHorario(ativa.inicio, true) + '. 😊', cfgA, { semEspera: true });
+    await fala(sessao, candidato, (ia && enxuga(ia.mensagem)) || 'Certo. Sua entrevista segue marcada para ' + rotuloDoHorario(ativa.inicio, true) + '.', cfgA, { semEspera: true });
     return { ok: true, confirmou: true };
   }
   // sem entrevista futura: não reabre nada sozinha. Avisa uma vez e deixa para o time.
@@ -547,7 +621,7 @@ async function depoisDeEncerrada(sessao, candidato, cfgA, texto) {
   if (!ctx.avisou_em || Date.now() - new Date(ctx.avisou_em).getTime() > 12 * 3600000) {
     ctx.avisou_em = agora();
     await db.update('prequal_sessions', { contexto: ctx }, { id: 'eq.' + sessao.id });
-    await fala(sessao, candidato, 'Recebi sua mensagem 😊 Vou passar para o time e alguém te responde por aqui.', cfgA, { semEspera: true });
+    await fala(sessao, candidato, 'Recebi sua mensagem. Vou repassar ao time de recrutamento.', cfgA, { semEspera: true });
   }
   await db.update('prequal_sessions', { error: 'O candidato escreveu depois do fim da conversa — vale olhar.' }, { id: 'eq.' + sessao.id });
   return { ok: true, repassou: true };
@@ -581,8 +655,8 @@ async function tique(forca) {
     if (!candidato) continue;
     if ((Number(s.followups) || 0) < cfg.followups) {
       if (parado < cfg.followup_horas * 3600000 || !horaDeFalar(cfg)) continue;
-      const lembrete = s.fase === 'agendamento' ? 'Oi, ' + (u.firstName(candidato.name) || '') + '! Conseguiu ver os horários que te mandei? 😊 É só me dizer qual fica melhor.'
-        : 'Oi, ' + (u.firstName(candidato.name) || '') + '! Conseguiu ver minha mensagem? 😊 Quando puder, é só responder por aqui.';
+      const lembrete = s.fase === 'agendamento' ? 'Olá, ' + (u.firstName(candidato.name) || '') + '. Algum dos horários funciona para você?'
+        : 'Olá, ' + (u.firstName(candidato.name) || '') + '. Conseguiu ver minha mensagem?';
       // só manda quem conseguir "carimbar" o lembrete no banco — dois painéis abertos não mandam dois
       const meu = await db.update('prequal_sessions', { followups: (Number(s.followups) || 0) + 1 }, { id: 'eq.' + s.id, followups: 'eq.' + (Number(s.followups) || 0), status: 'eq.em_andamento' });
       if (!meu) continue;
