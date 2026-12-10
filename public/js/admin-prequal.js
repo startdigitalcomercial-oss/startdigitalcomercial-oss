@@ -313,7 +313,7 @@ function pqGvHtml(d) {
     (s.entrevista ? '<div style="margin-top:6px;font-size:14px"><strong>Entrevista:</strong> ' + esc(s.entrevista.rotulo) + '</div>' : '') +
     (s.modo === 'manual' && s.assumida_por ? '<div class="small muted" style="margin-top:4px">Assumida por ' + esc(s.assumida_por) + '</div>' : '') +
     '</div></div>';
-  if (s.nota !== null) h += '<p class="small muted" style="margin:10px 0 0">' + (s.resultado === 'recomendado' ? 'Recomendado para entrevista.' : 'Abaixo da nota mínima: a decisão é do recrutador. Nenhuma reprovação foi enviada.') + '</p>';
+  if (s.nota !== null) h += '<p class="small muted" style="margin:10px 0 0">' + (s.resultado === 'recomendado' ? 'Recomendado para entrevista.' : (a && a.impeditivo ? 'Encaminhado para a sua análise por um ponto de atenção: ' + esc(a.impeditivo) + ' Nenhuma reprovação foi enviada.' : 'Abaixo da nota mínima: a decisão é do recrutador. Nenhuma reprovação foi enviada.')) + '</p>';
   if (s.erro) h += '<div class="alert alert-aviso" style="margin-top:12px">' + esc(s.erro) + '</div>';
   if (pode.operar) {
     h += '<div class="pq-acoes">';
@@ -442,9 +442,9 @@ async function pqRoteiro() {
     '<div class="hint">De 0 a 10. Abaixo disso o candidato fica em “Revisão do recrutador”.</div></div>' +
     '<div class="field" style="margin:0"><label>Situação</label><label style="display:flex;align-items:center;gap:8px;height:44px;font-weight:400;cursor:pointer"><input type="checkbox" id="pq-ativa"' + (r.ativa ? ' checked' : '') + tr + ' style="width:16px;height:16px;accent-color:var(--accent)"> Pré-qualificação ligada para esta vaga</label></div></div>' +
     '<div class="field" style="margin-top:14px"><label for="pq-instr">Instruções para a IA <span style="font-weight:400;color:var(--label-3)">(opcional)</span></label><textarea id="pq-instr" rows="3" maxlength="3000" placeholder="Ex.: valorize experiência em agência; a vaga é presencial em Praia Grande."' + tr + '>' + esc(r.instrucoes) + '</textarea></div>' +
-    '<div class="field" style="margin-bottom:0"><label for="pq-abert">Primeira mensagem <span style="font-weight:400;color:var(--label-3)">(opcional)</span></label><textarea id="pq-abert" rows="3" maxlength="800" placeholder="Em branco, a Áurea usa a abertura padrão: “Olá, {{primeiro_nome}}! {{saudacao}}… Vi que você se candidatou para a vaga de {{vaga}}… Podemos conversar rapidinho por aqui?”"' + tr + '>' + esc(r.abertura) + '</textarea>' +
+    '<div class="field" style="margin-bottom:0"><label for="pq-abert">Primeira mensagem <span style="font-weight:400;color:var(--label-3)">(opcional)</span></label><textarea id="pq-abert" rows="3" maxlength="800" placeholder="Em branco, a Áurea abre com duas mensagens curtas: “Olá, {{primeiro_nome}}! Aqui é a Áurea, da Start Digital. Vi sua candidatura para a vaga de {{vaga}}.” e “A oportunidade ainda faz sentido para você?”"' + tr + '>' + esc(r.abertura) + '</textarea>' +
     '<div class="hint">Pode usar {{primeiro_nome}}, {{vaga}} e {{saudacao}} (bom dia/boa tarde/boa noite).</div></div></div>' +
-    '<div class="card"><h2>Perguntas</h2><p class="sub">A IA conversa com naturalidade: ela usa estas perguntas como roteiro, na ordem, e pede um exemplo quando a resposta vem vaga. O ideal é de 4 a 8.</p>' +
+    '<div class="card"><h2>Perguntas</h2><p class="sub">A IA faz uma pergunta curta por vez, na ordem, e só pede um complemento quando a resposta vem vaga. O ideal é de 3 a 5 perguntas obrigatórias: assim que elas são respondidas, ela para e avalia.</p>' +
     '<div id="pq-lista"></div>' + (pode ? '<div class="row row-wrap" style="margin-top:14px;justify-content:space-between"><button class="btn btn-sm btn-ghost" id="pq-add">+ Adicionar pergunta</button><button class="btn btn-sm" id="pq-salvar">Salvar</button></div>' : '') + '</div>';
   pqListaDesenha();
   if (!pode) return;
