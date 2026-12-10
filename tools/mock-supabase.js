@@ -271,6 +271,7 @@ const DB = {
 
   prequal_sessions: [],
   prequal_messages: [],
+  vg_entrevistas: [],
   candidates: [],
   stage_history: [],
   disc_results: [],
@@ -338,9 +339,11 @@ const DEFAULTS = {
   settings: function () { return { value: {} }; },
   message_templates: function () { return { id: seq('message_templates'), updated_at: agora() }; },
   jobs: function () { return { id: uuid(), requirements: [], responsibilities: [], benefits: [], campos_form: [], usa_whatsapp: true, active: true, featured: false, position: 1, views: 0, prequal_group_id: null, wa_perguntas: null, created_at: agora(), updated_at: agora() }; },
-  prequal_groups: function () { return { id: uuid(), active: true, is_default: false, auto_on_apply: true, job_id: null, created_at: agora() }; },
-  prequal_questions: function () { return { id: uuid(), position: 1, required: true, weight: 1, objective: null }; },
-  prequal_sessions: function () { return { id: uuid(), channel: 'whatsapp', status: 'aguardando', current_index: 0, answers: [], score: null, recommendation: null, summary: null, job_id: null, video_em: null, respostas_ok: false, last_message_at: null, started_at: agora(), finished_at: null, error: null }; },
+  prequal_groups: function () { return { id: uuid(), active: true, is_default: false, auto_on_apply: true, job_id: null, nota_minima: 7, instrucoes: null, opening_message: null, closing_message: null, role_target: null, description: null, created_at: agora() }; },
+  prequal_questions: function () { return { id: uuid(), position: 1, required: true, weight: 1, objective: null, active: true }; },
+  prequal_sessions: function () { return { id: uuid(), channel: 'whatsapp', status: 'aguardando', current_index: 0, answers: [], score: null, recommendation: null, summary: null, job_id: null, video_em: null, respostas_ok: false, last_message_at: null, started_at: agora(), finished_at: null, error: null, origem: null, modo: 'ia', fase: null, avaliacao: null, resultado: null, contexto: null, followups: 0, aguardando_desde: null, travada_ate: null, iniciada_por: null, assumida_por: null, assumida_em: null, fone: null }; },
+  // AGENDA DE VAGAS: entrevistas com candidatos
+  vg_entrevistas: function () { return { id: uuid(), job_id: null, session_id: null, duracao_min: 30, status: 'agendada', responsavel_id: null, responsavel_nome: null, nota: null, observacoes: null, origem: 'ia', google_event_id: null, criado_por: null, created_at: agora(), updated_at: agora() }; },
   prequal_messages: function () { return { id: seq('prequal_messages'), created_at: agora() }; },
   panel_users: function () { return { id: uuid(), role: 'leitura', active: true, must_change: true, password_hash: null, password_salt: null, last_login_at: null, created_by: null, collaborator_id: null, modulos: null, design: null, design_tour_em: null, design_escolhido_em: null, created_at: agora(), updated_at: agora() }; },
   panel_invites: function () { return { id: uuid(), role: 'rh', modulos: null, anotacao: null, created_by: null, created_by_id: null, created_at: agora(), tentativas: 0, falhas_desde: null, usos: 0, usado_em: null, user_id: null, collaborator_id: null, cancelado_em: null }; },
@@ -747,6 +750,13 @@ const server = http.createServer(function (req, res) {
         // o mesmo evento externo nunca entra duas vezes
         op_reunioes: function (r) { return r.externo_id ? 'reu|' + r.origem + '|' + r.externo_id : null; },
         op_google_contas: function (r) { return 'gc|' + String(r.dono || ''); },
+        // PRE-QUALIFICACAO DA TRIAGEM: uma conversa aberta por candidato
+        // (indice parcial, igual ao do banco) e um candidato por horario.
+        prequal_sessions: function (r) {
+          if (r.origem !== 'triagem' || ['em_andamento', 'na_fila'].indexOf(String(r.status)) < 0) return null;
+          return 'pqtri|' + r.candidate_id;
+        },
+        vg_entrevistas: function (r) { return r.status === 'agendada' ? 'vgent|' + new Date(r.inicio).toISOString() : null; },
         // um beneficio em aberto por colaborador
         benefit_releases: function (r) {
           if (['liberado', 'processando'].indexOf(String(r.status)) < 0) return null;
