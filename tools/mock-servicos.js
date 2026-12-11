@@ -125,7 +125,7 @@ const server = http.createServer(async function (req, res) {
       const pendentes = roteiro.filter(function (q) { return q.pendente; });
       const ultima = ultimaDoUsuario(), baixo = ultima.toLowerCase();
       const falasDaIA = (body.messages || []).filter(function (m) { return m.role === 'assistant'; }).length;
-      let respostas = [], mensagem = '', concluir = false, motivo = null, impeditivo = null;
+      let respostas = [], mensagem = '', mensagens = null, concluir = false, motivo = null, impeditivo = null;
       // ele contou se esta trabalhando: vai para "situacao_atual" (contexto, sem nota)
       const sit = ultima.match(/(?:hoje |atualmente )?(?:trabalho (?:n[ao]|numa?|em|como)[^.,\n]*|estou desempregad[oa][^.,\n]*)/i);
       if (/n[aã]o tenho (mais )?interesse/.test(baixo)) { concluir = true; motivo = 'sem_interesse'; mensagem = 'Tudo bem, obrigada pelo seu tempo!'; }
@@ -137,16 +137,26 @@ const server = http.createServer(async function (req, res) {
       else if (falasDaIA <= 1 && !/\[responde tudo\]/.test(baixo)) {
         // ele so respondeu ao "podemos conversar?": comeca pela primeira pergunta
         mensagem = 'Que bom! ' + (pendentes[0] ? pendentes[0].pergunta : '');
+      } else if (/vaga [eé] presencial\?/.test(baixo)) {
+        // o candidato fez uma pergunta: responde primeiro (curto) e so depois segue o roteiro. Nada e registrado como resposta.
+        mensagens = ['Sim, é presencial em Praia Grande.', pendentes[0] ? pendentes[0].pergunta : 'Você teria disponibilidade?'];
       } else if (/tenho bastante experi[eê]ncia\s*$/.test(baixo.trim())) {
         // resposta vaga: UMA pergunta complementar, sem registrar nada ainda
         mensagem = 'Legal! Pode me dar um exemplo concreto disso? [complemento]';
       } else {
         const cobre = /\[responde tudo\]/.test(baixo) ? pendentes : pendentes.slice(0, 1);
-        respostas = cobre.map(function (q) { return { numero: q.n, resposta: ultima.replace(/\[responde tudo\]/i, '').trim().slice(0, 300) }; });
+        respostas = cobre.map(function (q) { return { numero: q.n, resposta: ultima.replace(/\[(responde tudo|fragmenta|bloco|picado)\]/gi, '').trim().slice(0, 300) }; });
         const sobra = pendentes.filter(function (q) { return cobre.indexOf(q) < 0; });
-        if (sobra.length) mensagem = 'Entendi! ' + sobra[0].pergunta; else concluir = true;
+        if (!sobra.length) concluir = true;
+        // a IA decide em quantas mensagens responde (1 a 3). Os marcadores abaixo forcam cada caso no teste:
+        else if (/\[fragmenta\]/.test(baixo)) mensagens = ['Entendi.', 'Anotei o que você contou sobre isso.', sobra[0].pergunta];
+        // ...um "blocao" numa mensagem so (o sistema tem que quebrar nas frases)
+        else if (/\[bloco\]/.test(baixo)) mensagem = 'Entendi. Anotei tudo o que você contou sobre a sua trajetória profissional até aqui, incluindo a promoção interna e o período em que ficou no atendimento. ' + sobra[0].pergunta;
+        // ...e picado demais (o sistema tem que juntar e nunca passar de 3)
+        else if (/\[picado\]/.test(baixo)) mensagens = ['Certo.', 'Entendi.', 'Uma dúvida', 'rápida:', sobra[0].pergunta];
+        else mensagem = 'Entendi! ' + sobra[0].pergunta;
       }
-      return json({ content: [{ type: 'tool_use', name: tool.name, input: { mensagem: mensagem, respostas: respostas, concluir: concluir, motivo: motivo, impeditivo: impeditivo, situacao_atual: sit ? sit[0].trim() : null } }] });
+      return json({ content: [{ type: 'tool_use', name: tool.name, input: { mensagens: mensagens || (mensagem ? [mensagem] : []), respostas: respostas, concluir: concluir, motivo: motivo, impeditivo: impeditivo, situacao_atual: sit ? sit[0].trim() : null } }] });
     }
 
     if (tool && tool.name === 'avaliar_prequalificacao') {
@@ -237,7 +247,7 @@ const server = http.createServer(async function (req, res) {
 
   // presenca ("digitando...")
   if (url.pathname.indexOf('/chat/sendPresence/') === 0 || url.pathname.indexOf('/chat/updatePresence/') === 0) {
-    global.__waPresenca = (global.__waPresenca || []).concat([{ number: body.number, presence: body.presence, delay: body.delay }]);
+    global.__waPresenca = (global.__waPresenca || []).concat([{ number: body.number, presence: body.presence, delay: body.delay, em: Date.now() }]);
     return json({ presence: body.presence || 'composing' });
   }
   if (url.pathname === '/__presencas') return json(global.__waPresenca || []);
@@ -342,7 +352,7 @@ const server = http.createServer(async function (req, res) {
   }
   if (url.pathname.indexOf('/message/sendText/') === 0) {
     if (global.__zapFalha) return json({ status: 500, error: 'Internal Server Error', response: { message: 'Connection Closed' } }, 500);
-    global.__zap = { instancia: decodeURIComponent(url.pathname.split('/message/sendText/')[1] || ''), number: body.number, text: body.text };
+    global.__zap = { instancia: decodeURIComponent(url.pathname.split('/message/sendText/')[1] || ''), number: body.number, text: body.text, em: Date.now() };
     (global.__zaps = global.__zaps || []).push(global.__zap);
     if (global.__zaps.length > 400) global.__zaps.shift();
     return json({ key: { id: 'mock-' + Math.random().toString(36).slice(2, 9) } });
