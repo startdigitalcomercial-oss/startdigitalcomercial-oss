@@ -41,13 +41,67 @@ function saudacao() {
 // Lembrete só sai em horário razoável (de fábrica, 8h–20h de Brasília).
 function horaDeFalar(cfg) { const h = Number(partesSP(Date.now()).hm.slice(0, 2)); return h >= Number(cfg.falar_de) && h < Number(cfg.falar_ate); }
 async function registra(sessaoId, quem, texto) { await db.insert('prequal_messages', { session_id: sessaoId, role: quem, text: texto }); }
+/* ---------------- o ritmo da conversa ----------------
+   Ninguém responde no WhatsApp no mesmo segundo, nem sempre no mesmo
+   intervalo. Depois que o candidato fala, a primeira mensagem sai entre 8
+   e 12 segundos (com "digitando…"); os fragmentos seguintes, entre 3 e 6.
+   O valor é sorteado a cada vez. As faixas podem ser trocadas nos ajustes
+   guardados (vagas_prequal: ritmo_resposta e ritmo_fragmento, em segundos). */
+const RITMO = { resposta: [8, 12], fragmento: [3, 6] };
+function faixa(cfg, chave) {
+  const v = cfg && cfg['ritmo_' + chave];
+  const boa = Array.isArray(v) && v.length === 2 && v.every(function (n) { return Number.isFinite(Number(n)) && Number(n) >= 0 && Number(n) <= 30; }) && Number(v[0]) <= Number(v[1]);
+  return boa ? [Number(v[0]), Number(v[1])] : RITMO[chave];
+}
+function sorteia(f) { return Math.round((f[0] + Math.random() * (f[1] - f[0])) * 1000); }
+// jaFalou = true para envios que não respondem a ninguém (abertura, convite pela revisão): só a pausa curta entre mensagens.
+function novoRitmo(cfg, jaFalou, prazo) {
+  return { inicio: Date.now(), prazo: prazo || Date.now() + 45000, resposta: faixa(cfg, 'resposta'), fragmento: faixa(cfg, 'fragmento'), falou: !!jaFalou, mudou: null };
+}
+// Quanto esperar antes da próxima mensagem desta vez (em milissegundos).
+function pausaDaVez(ritmo) {
+  if (!ritmo) return 0;
+  let ms;
+  if (!ritmo.falou) {
+    // primeira resposta: conta desde que a mensagem dele chegou (o tempo que a IA levou pensando já passou)
+    const alvo = sorteia(ritmo.resposta);
+    ms = alvo ? Math.max(Math.min(alvo, 1500), alvo - (Date.now() - ritmo.inicio)) : 0;
+    ritmo.falou = true;
+  } else ms = sorteia(ritmo.fragmento);
+  // a função do servidor tem tempo contado: a pausa encolhe antes de estourar
+  return Math.max(0, Math.min(ms, ritmo.prazo - Date.now() - 12000));
+}
+const cochila = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); };
+// Mostra "digitando…" e espera. Durante a espera, confere de tempos em tempos se a
+// conversa mudou (o candidato escreveu de novo). Devolve false quando mudou: o que
+// ia ser dito perdeu o sentido e NÃO sai.
+async function digita(sessao, candidato, cfgA, ms) {
+  const mudou = sessao._ritmo && sessao._ritmo.mudou;
+  if (ms > 0) {
+    // sem esperar a resposta do servidor do WhatsApp: quem conta o tempo somos nós
+    Promise.resolve(aurea.instancia(cfgA)).then(function (inst) { return send.waDigitando(candidato.phone, inst, ms); }).catch(function () { });
+    let falta = ms;
+    while (falta > 0) {
+      const passo = Math.min(falta, 2000);
+      await cochila(passo); falta -= passo;
+      if (mudou && falta > 300 && await mudou()) return false;
+    }
+  }
+  return !(mudou && await mudou());
+}
 // A Áurea fala: envia, guarda na conversa e marca que estamos esperando resposta.
 async function fala(sessao, candidato, texto, cfgA, opts) {
   opts = opts || {};
-  const r = await send.sendWhatsAppComPausa({ to: candidato.phone, text: texto, instance: await aurea.instancia(cfgA),
-    pausa: opts.pausa === undefined ? Number(cfgA.pausa_entre_mensagens === undefined ? 4000 : cfgA.pausa_entre_mensagens) : opts.pausa });
+  if (opts.quem !== 'humano') {
+    await digita(Object.assign({}, sessao, { _ritmo: null }), candidato, cfgA, opts.pausa === undefined ? pausaDaVez(sessao._ritmo) : opts.pausa);
+    // alguém do RH assumiu enquanto a IA "digitava": a IA não envia mais nada
+    const viva = await db.selectOne('prequal_sessions', { id: 'eq.' + sessao.id, select: 'modo' });
+    if (viva && viva.modo === 'manual') return { ok: true, cancelada: true };
+  }
+  const r = await send.sendWhatsApp({ to: candidato.phone, text: texto, instance: await aurea.instancia(cfgA) });
   const falhou = !r || r.status !== 'enviado';
-  await registra(sessao.id, opts.quem || 'aurea', texto);
+  // se não saiu, guarda junto o que viria depois: o "Tentar de novo" manda tudo, sem deixar metade para trás
+  await registra(sessao.id, opts.quem || 'aurea', falhou && opts.seFalhar ? opts.seFalhar : texto);
   const patch = { last_message_at: agora(), aguardando_desde: opts.semEspera ? null : agora() };
   // o campo "error" é o aviso de ATENÇÃO da conversa. Aqui só entra/sai o aviso de WhatsApp.
   if (falhou) patch.error = 'WhatsApp: ' + ((r && r.error) || 'não enviado');
@@ -55,6 +109,21 @@ async function fala(sessao, candidato, texto, cfgA, opts) {
   if (patch.error !== undefined) sessao.error = patch.error;
   await db.update('prequal_sessions', patch, { id: 'eq.' + sessao.id });
   return { ok: !falhou, erro: falhou ? ((r && r.error) || 'não enviado') : null };
+}
+// A FILA DE MENSAGENS de uma resposta: de 1 a 3 mensagens curtas, uma depois da
+// outra, cada uma com o seu "digitando…". Se o candidato escrever no meio, o que
+// ainda não saiu é cancelado (interrompida) e a IA responde de novo, já com a
+// mensagem nova. Se o RH assumir no meio, nada mais sai (cancelada).
+async function falaPartes(sessao, candidato, partes, cfgA, opts) {
+  opts = opts || {};
+  for (let i = 0; i < partes.length; i++) {
+    if (!(await digita(sessao, candidato, cfgA, pausaDaVez(sessao._ritmo)))) return { ok: true, interrompida: true, enviadas: i };
+    const ultima = i === partes.length - 1;
+    const r = await fala(sessao, candidato, partes[i], cfgA, { pausa: 0, semEspera: ultima ? opts.semEspera : true, seFalhar: partes.slice(i).join('\n\n') });
+    if (r.cancelada) return { ok: true, cancelada: true, enviadas: i };
+    if (!r.ok) return { ok: false, erro: r.erro, enviadas: i };
+  }
+  return { ok: true, enviadas: partes.length };
 }
 // O que o sistema sabe do candidato (formulário). Nada é inventado.
 function fichaDoCandidato(c) {
@@ -85,14 +154,16 @@ const FERRAMENTA_CONVERSA = {
   name: 'conduzir_prequalificacao',
   description: 'Escreve a próxima mensagem da conversa e registra o que o candidato já respondeu.',
   input_schema: { type: 'object', properties: {
-    mensagem: { type: 'string', description: 'A próxima mensagem no WhatsApp: UMA ou DUAS frases curtas, UMA pergunta só, sem emoji e sem elogio. Vazia quando concluir=true.' },
+    mensagens: { type: 'array', maxItems: 3, items: { type: 'string' },
+      description: 'A sua resposta, como uma pessoa mandaria no WhatsApp: de 1 a 3 mensagens curtas, enviadas em sequência com uma pequena pausa. Resposta pequena = UMA mensagem só. ' +
+        'Só quebre em pontos naturais (reconhecimento → contexto → pergunta), cada mensagem com uma ideia inteira (em geral de 3 a 20 palavras). UMA pergunta principal no total, sempre na última. Sem emoji. Lista vazia quando concluir=true.' },
     respostas: { type: 'array', description: 'Perguntas do roteiro que a ÚLTIMA mensagem do candidato respondeu de forma utilizável (pode ser nenhuma).',
       items: { type: 'object', properties: { numero: { type: 'integer' }, resposta: { type: 'string', description: 'O que ele respondeu, resumido com as palavras dele.' } }, required: ['numero', 'resposta'] } },
     situacao_atual: { type: ['string', 'null'], description: 'Se ele disse agora se está trabalhando (e onde/com o quê), escreva em poucas palavras. Senão, null. É contexto: não entra na nota.' },
     concluir: { type: 'boolean', description: 'true quando as perguntas obrigatórias já foram respondidas, quando ficou claro que falta um requisito essencial, ou quando o candidato não tem interesse / pediu para parar.' },
     motivo: { type: ['string', 'null'], description: 'Se concluir: "concluida", "fora_do_criterio", "sem_interesse" ou "desistencia".' },
     impeditivo: { type: ['string', 'null'], description: 'Só com motivo "fora_do_criterio": o requisito PROFISSIONAL essencial da vaga que ele disse não atender, em uma frase. Nunca uma característica pessoal.' }
-  }, required: ['mensagem', 'respostas', 'concluir'] }
+  }, required: ['mensagens', 'respostas', 'concluir'] }
 };
 const FERRAMENTA_AVALIACAO = {
   name: 'avaliar_prequalificacao',
@@ -137,11 +208,15 @@ function promptDaConversa(cfgA, sessao, candidato) {
     'Você NÃO faz a entrevista completa: você pré-qualifica e o sistema agenda a entrevista.\n\n' +
     '=== SUA COMUNICAÇÃO ===\n' +
     '- Profissional, cordial, natural, objetiva e extremamente concisa. Nem chatbot simpático, nem informal demais.\n' +
-    '- Cada mensagem tem UMA ou DUAS frases curtas, estilo WhatsApp. Nunca um parágrafo.\n' +
-    '- UMA pergunta por mensagem, direta, como uma recrutadora faria. Pergunta, resposta, próxima pergunta.\n' +
+    '- Cada mensagem tem UMA ou DUAS frases curtas, estilo WhatsApp. Nunca um parágrafo, nunca um blocão.\n' +
+    '- UMA pergunta principal por vez, direta, como uma recrutadora faria. Pergunta, resposta, próxima pergunta.\n' +
+    '- Você escreve em "mensagens" de 1 a 3 mensagens curtas, que saem em sequência com uma pequena pausa. VOCÊ decide quando quebrar: ' +
+    'resposta pequena ("Você está trabalhando atualmente?") é UMA mensagem só; resposta média pode ir em 2; um pouco maior, em 2 ou 3. Nunca mais de 3.\n' +
+    '- Quebre só em pontos naturais: reconhecimento ("Entendi, Daniel.") → contexto ("Vi que você ficou dois anos na empresa e teve uma promoção interna.") → pergunta ("Você tinha contato direto com clientes nessa função?"). ' +
+    'Cada mensagem é uma ideia inteira, em geral de 3 a 20 palavras. Não pique uma frase simples em pedaços ("Você trabalha" / "atualmente?"): isso é artificial.\n' +
     '- Não explique o processo, não faça discurso e não diga que "será breve": simplesmente seja breve.\n' +
-    '- Não comente nem elogie cada resposta. Não use "Legal", "Que legal", "Excelente", "Que bacana", "Muito bacana", "Maravilha", "Interessante", "Entendi perfeitamente" nem "Obrigado por compartilhar". ' +
-    'De vez em quando, e só quando fizer sentido, cabe um "Certo.", "Entendi." ou "Perfeito." antes da próxima pergunta.\n' +
+    '- Não comente nem elogie cada resposta. Não use "Que legal", "Excelente", "Que bacana", "Muito bacana", "Maravilha", "Interessante", "Entendi perfeitamente" nem "Obrigado por compartilhar". ' +
+    'De vez em quando, e só quando fizer sentido, cabe um reconhecimento curto ("Certo.", "Entendi, Daniel.", "Perfeito.") antes da próxima pergunta. Não em toda resposta.\n' +
     '- Sem emoji, sem gíria e sem travessão.\n' +
     '- Nunca fale de nota, pontuação ou avaliação com o candidato: isso é interno.\n' +
     '- Nunca invente informações. Use só o currículo/formulário abaixo e o que ele responder.\n' +
@@ -153,34 +228,35 @@ function promptDaConversa(cfgA, sessao, candidato) {
     (ctx.instrucoes ? '\n\n=== INSTRUÇÕES DO RECRUTADOR PARA ESTA VAGA ===\n' + ctx.instrucoes : '') +
     '\n\n=== SITUAÇÃO PROFISSIONAL ATUAL ===\n' + (ctx.situacao || '(ainda não perguntado)') +
     '\n\n=== ROTEIRO (' + (ctx.perguntas || []).length + ' perguntas) ===\n' + lista + '\n\n' +
+    '=== O QUE VEM PRIMEIRO (nesta ordem) ===\n' +
+    '1. A mensagem MAIS RECENTE do candidato. 2. Uma pergunta que ele tenha feito. 3. Informação nova que ele contou sem você perguntar. 4. O que já foi dito antes na conversa. 5. Só então a próxima pergunta que você tinha planejado.\n' +
+    '- Se ele fizer uma pergunta ("Essa vaga é presencial?"), responda primeiro, de forma curta e direta ("Sim, é presencial em Praia Grande."), usando só o que está em VAGA e nas instruções. ' +
+    'Depois, se ainda fizer sentido, siga com a sua pergunta. Não comece toda vez com "Respondendo à sua pergunta". Se você não tem a informação (salário, benefício, detalhe que não está aqui), diga que o time de recrutamento confirma na entrevista. Nunca invente.\n' +
+    '- Antes de perguntar qualquer coisa, confira se a resposta já apareceu no currículo, numa mensagem anterior ou na mensagem mais recente. Se ele já respondeu por conta própria algo que você ia perguntar, registre em "respostas" (ou em "situacao_atual") e NÃO pergunte de novo.\n' +
+    '- Priorizar a última mensagem não é esquecer as anteriores: junte as duas informações.\n' +
+    '- Se a sua última fala parecer pela metade, é porque o candidato escreveu enquanto você digitava e o resto foi cancelado. Não retome o que ia dizer: responda ao que ele acabou de falar e siga dali.\n\n' +
     '=== COMO CONDUZIR ===\n' +
-    'a) A conversa começou com você se apresentando e perguntando se a oportunidade ainda faz sentido. Se ele disser que não tem mais interesse, marque concluir=true com motivo "sem_interesse" e deixe a mensagem vazia (o sistema envia a despedida).\n' +
+    'a) A conversa começou com você se apresentando e perguntando se a oportunidade ainda faz sentido. Se ele disser que não tem mais interesse, marque concluir=true com motivo "sem_interesse" e deixe "mensagens" vazia (o sistema envia a despedida).\n' +
     'b) Se ele tem interesse e a situação profissional atual ainda não é conhecida, pergunte uma única vez: "Você está trabalhando atualmente?". Registre a resposta em "situacao_atual". É contexto, não entra na nota. Se o currículo/formulário já deixa isso claro, pule.\n' +
     'c) Depois siga o roteiro: UMA pergunta PENDENTE por vez, começando pelas obrigatórias. O normal é a conversa inteira ter de 3 a 5 perguntas principais.\n' +
     'd) Use o currículo para não perguntar o que você já sabe. Em vez de "Você já trabalhou como SDR?", pergunte "Vi que você trabalhou cerca de 2 anos como SDR. Sua atuação era mais inbound ou outbound?". Mesmo assim, em "respostas" só entra o que ELE disser na conversa.\n' +
     'e) Uma resposta pode cobrir mais de uma pergunta: registre todas e não repita o que já foi respondido.\n' +
     'f) Só faça pergunta complementar quando a resposta realmente não permite avaliar o critério ("Tenho bastante experiência." → "Quanto tempo, aproximadamente?"). No máximo uma por pergunta, e siga em frente.\n' +
-    'g) Assim que as perguntas obrigatórias estiverem respondidas, PARE DE INVESTIGAR: marque concluir=true com motivo "concluida" e deixe a mensagem vazia. Não faça as opcionais só para completar o roteiro.\n' +
-    'h) Se já ficou claro que ele NÃO atende um requisito profissional essencial desta vaga (ex.: a vaga é presencial e ele não pode comparecer), não continue perguntando só para completar o roteiro: marque concluir=true com motivo "fora_do_criterio", escreva o requisito em "impeditivo" e deixe a mensagem vazia. O sistema encaminha para a análise de uma pessoa; ninguém é reprovado por você.\n' +
+    'g) Assim que as perguntas obrigatórias estiverem respondidas, PARE DE INVESTIGAR: marque concluir=true com motivo "concluida" e deixe "mensagens" vazia. Não faça as opcionais só para completar o roteiro.\n' +
+    'h) Se já ficou claro que ele NÃO atende um requisito profissional essencial desta vaga (ex.: a vaga é presencial e ele não pode comparecer), não continue perguntando só para completar o roteiro: marque concluir=true com motivo "fora_do_criterio", escreva o requisito em "impeditivo" e deixe "mensagens" vazia. O sistema encaminha para a análise de uma pessoa; ninguém é reprovado por você.\n' +
     'i) Se ele pedir para parar, marque concluir=true com motivo "desistencia".\n' +
-    'Leia a última mensagem do candidato e responda pela ferramenta. Nunca faça duas perguntas na mesma mensagem.';
+    'Leia a conversa inteira, com atenção especial à última mensagem do candidato, e responda pela ferramenta. Nunca faça duas perguntas principais na mesma resposta.';
 }
-// Duas mensagens curtas em sequência (como uma pessoa faz no WhatsApp), em vez
-// de um texto grande. Se a primeira não sair, as duas ficam guardadas como uma
-// só — assim o "Tentar de novo" não deixa metade para trás.
+// Duas mensagens fixas em sequência (apresentação + pergunta, transição +
+// horários, confirmação + detalhes), cada uma com o seu "digitando…". Se a
+// primeira não sair, as duas ficam guardadas como uma só — assim o "Tentar de
+// novo" não deixa metade para trás.
 async function falaEmDuas(sessao, candidato, primeira, segunda, cfgA, opts) {
   opts = opts || {};
-  const pausa = Number(cfgA.pausa_entre_mensagens === undefined ? 4000 : cfgA.pausa_entre_mensagens);
-  const r1 = await send.sendWhatsAppComPausa({ to: candidato.phone, text: primeira, instance: await aurea.instancia(cfgA), pausa: opts.pausa === undefined ? pausa : opts.pausa });
-  if (!r1 || r1.status !== 'enviado') {
-    const erro = (r1 && r1.error) || 'não enviado';
-    await registra(sessao.id, 'aurea', primeira + '\n\n' + segunda);
-    sessao.error = 'WhatsApp: ' + erro;
-    await db.update('prequal_sessions', { last_message_at: agora(), aguardando_desde: opts.semEspera ? null : agora(), error: sessao.error }, { id: 'eq.' + sessao.id });
-    return { ok: false, erro: erro };
-  }
-  await registra(sessao.id, 'aurea', primeira);
-  return await fala(sessao, candidato, segunda, cfgA, { pausa: Math.min(pausa, 1500), semEspera: opts.semEspera });
+  if (!sessao._ritmo) sessao._ritmo = novoRitmo(await config(), true);
+  const r1 = await fala(sessao, candidato, primeira, cfgA, { pausa: opts.pausa, semEspera: true, seFalhar: primeira + '\n\n' + segunda });
+  if (r1.cancelada || !r1.ok) return r1;
+  return await fala(sessao, candidato, segunda, cfgA, { semEspera: opts.semEspera });
 }
 // A lista de horários, uma linha para cada: "- Quinta (11/12), 15h"
 function listaDeHorarios(opcoes) {
@@ -255,6 +331,7 @@ async function abre(sessao, candidato, cfgA) {
   const grupo = await db.selectOne('prequal_groups', { id: 'eq.' + sessao.group_id, select: 'opening_message,job_id' });
   const vars = Object.assign(u.templateVars(candidato, {}), { vaga: ctx.vaga_titulo, saudacao: saudacao(), aurea: nomeDaIA(cfgA) });
   const propria = grupo && grupo.opening_message && grupo.job_id && grupo.job_id === sessao.job_id;
+  sessao._ritmo = novoRitmo(await config(), true);
   // De fábrica: apresentação curta e, em outra mensagem, a pergunta do interesse.
   const r = propria ? await fala(sessao, candidato, u.renderTemplate(grupo.opening_message, vars), cfgA, { pausa: 0 })
     : await falaEmDuas(sessao, candidato, 'Olá, ' + (u.firstName(candidato.name) || '') + '! Aqui é a ' + nomeDaIA(cfgA) + ', da Start Digital. Vi sua candidatura para a vaga de ' + ctx.vaga_titulo + '.',
@@ -318,12 +395,16 @@ async function sessaoDoTelefone(candidatos) {
 async function ultimaMensagem(sessaoId) {
   return (await db.select('prequal_messages', { session_id: 'eq.' + sessaoId, select: 'id,role,text', order: 'created_at.desc,id.desc', limit: 1 }))[0] || null;
 }
-// O que o candidato escreveu desde a nossa última fala (ele pode mandar em 2, 3 mensagens).
-async function ultimasDoCandidato(sessaoId) {
+// O que o candidato escreveu DEPOIS de uma certa mensagem (ele pode mandar em 2, 3 mensagens).
+async function doCandidatoDepoisDe(sessaoId, id) {
   const msgs = await db.select('prequal_messages', { session_id: 'eq.' + sessaoId, select: 'id,role,text', order: 'created_at.desc,id.desc', limit: 12 });
-  const juntas = [];
-  for (const m of msgs) { if (m.role !== 'candidato') break; juntas.unshift(m.text); }
-  return juntas.join('\n');
+  return msgs.filter(function (m) { return m.role === 'candidato' && Number(m.id) > Number(id); }).reverse().map(function (m) { return m.text; }).join('\n');
+}
+// A "versão" de uma resposta planejada é a última mensagem que a IA leu.
+// Chegou mensagem do candidato depois dela? Então a resposta planejada venceu.
+async function haNovaDoCandidato(sessaoId, id) {
+  const msgs = await db.select('prequal_messages', { session_id: 'eq.' + sessaoId, select: 'id,role', order: 'created_at.desc,id.desc', limit: 8 });
+  return msgs.some(function (m) { return m.role === 'candidato' && Number(m.id) > Number(id); });
 }
 async function receber(sessao, candidato, texto) {
   await registra(sessao.id, 'candidato', texto);
@@ -344,26 +425,40 @@ async function pegaAVez(sessaoId) {
   // a trava venceu (o processo anterior morreu no meio): toma para si
   return !!(await db.update('prequal_sessions', { travada_ate: ate }, { id: 'eq.' + sessaoId, travada_ate: 'eq.' + viva.travada_ate }));
 }
-async function processa(sessao, candidato, texto) {
+async function processa(sessao, candidato, texto, opts) {
+  opts = opts || {};
   if (!(await pegaAVez(sessao.id))) return { ok: true, aguardou: true };
+  const prazo = Date.now() + 45000;                 // a função do servidor vive 60 s: sobra folga
   try {
-    const cfgA = await aurea.config();
-    let r = { ok: true };
+    const cfgA = await aurea.config(), cfg = opts.semPausa ? { ritmo_resposta: [0, 0], ritmo_fragmento: [0, 0] } : await config();
+    let r = { ok: true }, lidaAntes = null;
     for (let volta = 0; volta < 3; volta++) {
       const s = await db.selectOne('prequal_sessions', { id: 'eq.' + sessao.id, select: '*' });
       if (!s || s.modo === 'manual') return { ok: true, manual: true };
       const lida = await ultimaMensagem(s.id);
-      if (volta > 0) texto = await ultimasDoCandidato(s.id) || texto;
-      // chegou mais mensagem enquanto a IA pensava? então a resposta ainda não vale: lê de novo
-      const chegouMais = volta >= 2 ? async function () { return false; } : async function () { const u2 = await ultimaMensagem(s.id); return !!u2 && !!lida && u2.id !== lida.id && u2.role === 'candidato'; };
+      if (volta > 0 && lidaAntes) texto = await doCandidatoDepoisDe(s.id, lidaAntes.id) || texto;
+      // na última tentativa (ou com o tempo no fim) a resposta sai inteira, sem ser cancelada de novo
+      const ultimaVolta = volta >= 2 || !lida || Date.now() > prazo - 22000;
+      s._ritmo = novoRitmo(cfg, false, prazo);
+      // "o candidato escreveu depois do que eu li?" — é isso que cancela o que ainda não saiu
+      s._ritmo.mudou = ultimaVolta ? null : function () { return haNovaDoCandidato(s.id, lida.id); };
+      if (s.contexto && s.contexto.pendente_desde) { delete s.contexto.pendente_desde; await db.update('prequal_sessions', { contexto: s.contexto }, { id: 'eq.' + s.id }); }
       if (s.status === 'sem_resposta') { await db.update('prequal_sessions', { status: 'em_andamento', finished_at: null }, { id: 'eq.' + s.id }); s.status = 'em_andamento'; await anota(candidato, 'Candidato voltou a responder a pré-qualificação'); }
-      if (s.status === 'em_andamento' && s.fase === 'perguntas') r = await turnoDePerguntas(s, candidato, cfgA, chegouMais);
+      if (s.status === 'em_andamento' && s.fase === 'perguntas') r = await turnoDePerguntas(s, candidato, cfgA);
       else if (s.status === 'em_andamento' && s.fase === 'agendamento') r = await turnoDeAgenda(s, candidato, cfgA, texto);
       else r = await depoisDeEncerrada(s, candidato, cfgA, texto);
-      if (r && r.refazer) continue;
-      // a pessoa escreveu de novo enquanto a resposta era digitada? responde também
-      const fim = await ultimaMensagem(s.id);
-      if (!(volta < 2 && fim && lida && fim.role === 'candidato' && fim.id !== lida.id)) return r;
+      if (r && r.cancelada) return { ok: true, manual: true };
+      if (ultimaVolta) {
+        // ficou mensagem dele sem resposta e o tempo acabou: marca para ser atendida em seguida (ver tique)
+        if (lida && await haNovaDoCandidato(s.id, lida.id)) {
+          const v = await db.selectOne('prequal_sessions', { id: 'eq.' + s.id, select: 'contexto,status,modo' });
+          if (v && v.modo !== 'manual') await db.update('prequal_sessions', { contexto: Object.assign({}, v.contexto || {}, { pendente_desde: agora() }) }, { id: 'eq.' + s.id });
+        }
+        return r;
+      }
+      // a resposta foi cancelada no meio, ou ele escreveu de novo enquanto a última mensagem saía: responde já com tudo
+      if (!(r && r.refazer) && !(await haNovaDoCandidato(s.id, lida.id))) return r;
+      lidaAntes = lida;
     }
     return r;
   } finally {
@@ -392,10 +487,10 @@ async function historico(sessaoId) {
     if (ult && ult.role === papel) ult.content += '\n' + m.text; else saida.push({ role: papel, content: m.text });
   });
   if (!saida.length || saida[0].role !== 'user') saida.unshift({ role: 'user', content: '(início da conversa)' });
-  if (saida[saida.length - 1].role !== 'user') saida.push({ role: 'user', content: '(sem mensagem nova)' });
+  if (saida[saida.length - 1].role !== 'user') saida.push({ role: 'user', content: '(o candidato escreveu enquanto você digitava: releia as últimas mensagens dele acima e continue dali)' });
   return saida;
 }
-async function turnoDePerguntas(sessao, candidato, cfgA, chegouMais) {
+async function turnoDePerguntas(sessao, candidato, cfgA) {
   const ctx = sessao.contexto || {}, total = (ctx.perguntas || []).length;
   let saida;
   try {
@@ -404,7 +499,8 @@ async function turnoDePerguntas(sessao, candidato, cfgA, chegouMais) {
     await db.update('prequal_sessions', { error: 'IA: ' + e.message }, { id: 'eq.' + sessao.id });
     return { ok: false, erro: e.message };
   }
-  if (chegouMais && await chegouMais()) return { refazer: true };          // nada foi gravado nem enviado
+  const mudou = sessao._ritmo && sessao._ritmo.mudou;
+  if (mudou && await mudou()) return { refazer: true };                     // nada foi gravado nem enviado
   if (/^IA/.test(sessao.error || '')) { await db.update('prequal_sessions', { error: null }, { id: 'eq.' + sessao.id }); sessao.error = null; }
   ctx.respostas = ctx.respostas || {};
   (Array.isArray(saida.respostas) ? saida.respostas : []).forEach(function (r) {
@@ -439,19 +535,61 @@ async function turnoDePerguntas(sessao, candidato, cfgA, chegouMais) {
   if (!acabou) {
     // a IA devolveu a fala vazia? segue com a próxima pergunta do roteiro, do jeito que foi escrita
     const proxima = obrigatoriasPendentes[0] || pendentes[0];
-    await fala(sessao, candidato, enxuga(saida.mensagem) || (proxima ? proxima.pergunta : 'Pode me contar um pouco mais?'), cfgA);
-    return { ok: true };
+    const partes = emPartes(saida);
+    if (!partes.length) partes.push(proxima ? proxima.pergunta : 'Pode detalhar um pouco mais?');
+    const r = await falaPartes(sessao, candidato, partes, cfgA);
+    if (r.interrompida) {
+      // o candidato escreveu no meio: o resto da fila foi cancelado e esta vez não conta no limite da conversa
+      ctx.turnos = Math.max(0, ctx.turnos - 1); ctx.interrupcoes = (Number(ctx.interrupcoes) || 0) + 1;
+      await db.update('prequal_sessions', { contexto: ctx }, { id: 'eq.' + sessao.id });
+      return { refazer: true, enviadas: r.enviadas };
+    }
+    return r.cancelada ? { ok: true, cancelada: true } : { ok: true, partes: r.enviadas };
   }
   return await avaliar(sessao, candidato, cfgA);
 }
 // A rede de segurança do tom: mesmo que a IA escorregue, a mensagem sai sem
 // emoji, sem travessão e sem elogio de abertura ("Que legal!", "Excelente!"…).
 const RE_EMOJI = new RegExp('[\\p{Extended_Pictographic}' + String.fromCodePoint(0xFE0F, 0x200D, 0x20E3) + ']', 'gu');
-const RE_ELOGIO = /^\s*(?:que\s+legal|que\s+bacana|muito\s+bacana|legal|bacana|excelente|maravilha|interessante|entendi\s+perfeitamente|obrigad[oa]\s+por\s+compartilhar)\s*[!.,;:]+\s*/i;
+const RE_ELOGIO = /^\s*(?:que\s+legal|que\s+bacana|muito\s+bacana|excelente|maravilha|interessante|entendi\s+perfeitamente|obrigad[oa]\s+por\s+compartilhar)\s*[!.,;:]+\s*/i;
 function enxuga(txt) {
   let t = String(txt || '').replace(RE_EMOJI, '').replace(/([.!?])\s*[—–]\s*/g, '$1 ').replace(/\s*[—–]\s*/g, ', ').replace(/[ \t]+\n/g, '\n').replace(/ {2,}/g, ' ').trim();
-  for (let i = 0; i < 2 && RE_ELOGIO.test(t); i++) t = t.replace(RE_ELOGIO, '');
+  let tirou = false;
+  for (let i = 0; i < 2 && RE_ELOGIO.test(t); i++) { t = t.replace(RE_ELOGIO, ''); tirou = true; }
+  if (tirou && /^\S+[.!]?$/.test(t)) return '';             // sobrou só o nome ("Excelente, Daniel!" → "Daniel!"): não vale uma mensagem
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+}
+// A resposta da IA vira uma FILA de 1 a 3 mensagens curtas. Quem decide onde
+// quebrar é a IA (campo "mensagens"); aqui fica só a rede de segurança:
+//  · veio um blocão numa mensagem só → quebra em frases (reconhecimento / contexto / pergunta);
+//  · veio picado demais ("Você trabalha" / "atualmente?") → junta de volta;
+//  · veio mais de 3 → junta o miolo. Nunca saem mais de 3 seguidas.
+const palavras = function (t) { return String(t).trim().split(/\s+/).filter(Boolean).length; };
+function emPartes(saida) {
+  const cruas = Array.isArray(saida && saida.mensagens) && saida.mensagens.length ? saida.mensagens : [saida && saida.mensagem];
+  const itens = [];                                    // min = no original começava com letra minúscula (sinal de frase cortada)
+  cruas.forEach(function (c) {
+    String(c == null ? '' : c).split(/\n\s*\n/).forEach(function (p) { const cru = p.trim(), t = enxuga(cru); if (t) itens.push({ t: t, min: /^\p{Ll}/u.test(cru) }); });
+  });
+  for (let i = 0; i < itens.length - 1;) {
+    const a = itens[i], b = itens[i + 1];
+    // pedaço sem ponto final seguido de continuação ("Você trabalha" / "atualmente?") é frase picada: cola de volta.
+    // (no WhatsApp muita gente não põe ponto final, então "Entendi, Daniel" / "Vi que…" continua sendo duas mensagens)
+    const picada = !/[.!?…:]["”')]?$/.test(a.t) && (b.min || palavras(b.t) === 1);
+    // duas mensagens de uma palavra só em seguida ("Legal." / "Daniel.") viram uma
+    const soltas = palavras(a.t) === 1 && palavras(b.t) === 1;
+    if (picada || soltas) { itens.splice(i, 2, { t: a.t + ' ' + (picada ? b.t.charAt(0).toLowerCase() + b.t.slice(1) : b.t), min: a.min }); continue; }
+    i++;
+  }
+  let partes = itens.map(function (x) { return x.t; });
+  // blocão numa mensagem só: quebra nas frases
+  if (partes.length === 1 && partes[0].length > 140) {
+    const frases = partes[0].split(/(?<=[.!?…])\s+(?=[\p{Lu}"“¿¡0-9])/u).filter(Boolean);
+    if (frases.length === 2) partes = frases;
+    else if (frases.length > 2) partes = [frases[0], frases.slice(1, -1).join(' '), frases[frases.length - 1]];
+  }
+  if (partes.length > 3) partes = [partes[0], partes.slice(1, -1).join(' '), partes[partes.length - 1]];
+  return partes;
 }
 
 /* ---------------- a nota (explicada) ---------------- */
@@ -563,8 +701,9 @@ async function turnoDeAgenda(sessao, candidato, cfgA, texto) {
   }
   if (!ia || ia.quer_outros || ia.intencao === 'outros_horarios' || ia.intencao === 'remarcar') return await oferecerHorarios(sessao, candidato, cfgA, 'outros');
   // dúvida: responde curto e lembra as opções
-  await fala(sessao, candidato, (enxuga(ia.mensagem) || 'Certo.') + '\n\nOs horários são:\n' + listaDeHorarios(opcoes) + '\n\nQual funciona melhor para você?', cfgA);
-  return { ok: true, duvida: true };
+  const r = await falaPartes(sessao, candidato, [enxuga(ia.mensagem) || 'Certo.', 'Os horários são:\n' + listaDeHorarios(opcoes) + '\n\nQual funciona melhor para você?'], cfgA);
+  if (r.interrompida) return { refazer: true };
+  return r.cancelada ? { ok: true, cancelada: true } : { ok: true, duvida: true };
 }
 async function marcar(sessao, candidato, cfgA, inicio) {
   const cfg = await config();
@@ -647,8 +786,23 @@ async function tique(forca) {
   if (!forca && Date.now() - ULTIMO_TIQUE < 45000) return { pulou: true };
   ULTIMO_TIQUE = Date.now();
   const cfg = await config(), cfgA = await aurea.config();
-  const abertas = (await db.select('prequal_sessions', { status: 'eq.em_andamento', select: '*' })).filter(function (s) { return s.origem === 'triagem' && s.modo !== 'manual' && s.aguardando_desde; });
-  let lembretes = 0, encerradas = 0;
+  const todas = (await db.select('prequal_sessions', { status: 'eq.em_andamento', select: '*' })).filter(function (s) { return s.origem === 'triagem' && s.modo !== 'manual'; });
+  const abertas = todas.filter(function (s) { return s.aguardando_desde; });
+  let lembretes = 0, encerradas = 0, atendidas = 0;
+  // Mensagem do candidato que ficou sem resposta (ele escreveu várias vezes seguidas e o tempo
+  // do servidor acabou, ou o processo caiu no meio): responde agora, sem pausas. No máximo 2 por vez.
+  for (const s of todas) {
+    if (atendidas >= 2) break;
+    const marcada = s.contexto && s.contexto.pendente_desde && Date.now() - new Date(s.contexto.pendente_desde).getTime() > 20000;
+    const caiu = s.travada_ate && new Date(s.travada_ate).getTime() < Date.now() - 30000;
+    if (!(marcada || caiu) || /^IA/.test(s.error || '')) continue;
+    if (s.travada_ate && new Date(s.travada_ate).getTime() > Date.now()) continue;             // tem gente respondendo agora
+    const ult = await ultimaMensagem(s.id);
+    if (!ult || ult.role !== 'candidato') { if (marcada) { delete s.contexto.pendente_desde; await db.update('prequal_sessions', { contexto: s.contexto }, { id: 'eq.' + s.id }); } continue; }
+    const candidato = await db.selectOne('candidates', { id: 'eq.' + s.candidate_id, select: '*' });
+    if (!candidato) continue;
+    try { await processa(s, candidato, ult.text, { semPausa: true }); atendidas++; } catch (e) { /* tenta de novo na próxima */ }
+  }
   for (const s of abertas) {
     const parado = Date.now() - new Date(s.aguardando_desde).getTime();
     const candidato = await db.selectOne('candidates', { id: 'eq.' + s.candidate_id, select: '*' });
@@ -670,7 +824,7 @@ async function tique(forca) {
       encerradas++;
     }
   }
-  return { lembretes: lembretes, sem_resposta: encerradas };
+  return { lembretes: lembretes, sem_resposta: encerradas, atendidas: atendidas };
 }
 
 /* ---------------- humano assume / devolve ---------------- */
@@ -819,6 +973,6 @@ async function rota(action, c) {
 
 module.exports = {
   PADRAO: base.PADRAO, config, salvaConfig, roteiroDaVaga, listaVagas, vagaConfig, salvaVaga, horariosLivres, escolheOpcoes, escolhaSimples, rotuloDoHorario, partesSP,
-  iniciar, abre, tentarDeNovo, sessaoDoTelefone, receber, receberSemTexto, processa, avaliar, oferecerHorarios, marcar, tique, promoveFila, assumir, enviarManual, revisar, encerrar,
+  iniciar, abre, tentarDeNovo, sessaoDoTelefone, receber, receberSemTexto, processa, emPartes, enxuga, pausaDaVez, novoRitmo, avaliar, oferecerHorarios, marcar, tique, promoveFila, assumir, enviarManual, revisar, encerrar,
   painel, detalhe, agenda, salvaEntrevista, whatsRecrutamento, salvaWhatsRecrutamento, rota, situacao
 };
