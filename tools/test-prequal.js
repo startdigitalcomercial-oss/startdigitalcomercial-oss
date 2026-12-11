@@ -14,6 +14,9 @@
 //   8. humano assume a conversa → a IA se cala
 //   9. WhatsApp fora do ar
 //  10. duas pessoas iniciam o mesmo candidato ao mesmo tempo
+// E a conversa natural: resposta em 1 a 3 mensagens curtas, pausas que
+// variam, e o candidato podendo interromper (o que ainda não saiu é
+// cancelado e a IA responde de novo, já com a mensagem nova).
 // E mais: permissões, configuração, agenda, e as regras que não
 // podem quebrar (característica pessoal fora da nota; nota calculada
 // pelo servidor).
@@ -70,6 +73,14 @@ async function candidato(nome, vagaId, vagaTitulo, fone) {
 const sessaoDe = async function (candId) { return (await banco('prequal_sessions', 'GET', 'candidate_id=eq.' + candId + '&origem=eq.triagem&order=started_at.desc'))[0] || null; };
 const mexeSessao = function (id, patch) { return banco('prequal_sessions', 'PATCH', 'id=eq.' + id, patch); };
 const painel = async function (extra) { return adm('pq_painel', null, T, extra || ''); };
+// as pausas da conversa (em segundos): [de, até] da primeira resposta e dos fragmentos seguintes
+async function ritmo(resposta, fragmento) {
+  const atual = ((await banco('settings', 'GET', 'select=value&key=eq.vagas_prequal'))[0] || {}).value || {};
+  await banco('settings', 'DELETE', 'key=eq.vagas_prequal');
+  await banco('settings', 'POST', '', { key: 'vagas_prequal', value: Object.assign({}, atual, { ritmo_resposta: resposta, ritmo_fragmento: fragmento }) });
+}
+const dorme = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+async function ate(fn, ms) { const fim = Date.now() + (ms || 8000); while (Date.now() < fim) { if (await fn()) return true; await dorme(80); } return false; }
 // responde as 3 perguntas do roteiro de teste; "notas" entra no texto e o espelho da IA usa como nota
 async function respondeTudo(c, notas) {
   await chega(c.fone, 'Sim, pode');
@@ -86,6 +97,7 @@ async function respondeTudo(c, notas) {
   // casa limpa: nada de conversa/entrevista de uma rodada anterior
   await banco('vg_entrevistas', 'DELETE', 'id=not.is.null'); await banco('prequal_sessions', 'DELETE', 'origem=eq.triagem');
   await banco('prequal_groups', 'DELETE', 'job_id=not.is.null'); await banco('settings', 'DELETE', 'key=eq.vagas_prequal');
+  await ritmo([0, 0], [0, 0]);                              // sem pausas: os testes de ritmo ligam as pausas quando precisam
   const aureaAntes = ((await banco('settings', 'GET', 'select=value&key=eq.aurea'))[0] || {}).value || null;
   // o WhatsApp principal do sistema (no espelho local ele nasce vazio)
   const zapOriginal = (await banco('settings', 'GET', 'select=value&key=eq.whatsapp'))[0] || null;
@@ -189,7 +201,10 @@ async function respondeTudo(c, notas) {
   check('o comando da IA leva vaga, dados do candidato e as instruções do recrutador', prompt.system.indexOf(tituloA) >= 0 && /3 anos em agência/.test(prompt.system) && /Valorize experiência em agência/.test(prompt.system), prompt.system.slice(0, 300));
   check('o comando proíbe perguntar/comentar características pessoais e prometer contratação', /NUNCA pergunte nem comente sobre raça/.test(prompt.system) && /religião/.test(prompt.system) && /Não prometa contratação/.test(prompt.system));
   check('a pergunta desligada não entra no roteiro', prompt.system.indexOf('Pergunta desligada') < 0);
-  check('novo perfil: profissional de RH e Recrutamento, mensagens de UMA ou DUAS frases, UMA pergunta por vez', /profissional experiente de RH e Recrutamento/.test(prompt.system) && /UMA ou DUAS frases curtas/.test(prompt.system) && /UMA pergunta por mensagem/.test(prompt.system));
+  check('novo perfil: profissional de RH e Recrutamento, mensagens de UMA ou DUAS frases, UMA pergunta principal por vez', /profissional experiente de RH e Recrutamento/.test(prompt.system) && /UMA ou DUAS frases curtas/.test(prompt.system) && /UMA pergunta principal por vez/.test(prompt.system));
+  check('o comando manda responder em 1 a 3 mensagens curtas, quebrando só em pontos naturais (a IA decide)', /de 1 a 3 mensagens curtas/.test(prompt.system) && /VOCÊ decide quando quebrar/.test(prompt.system) && /Nunca mais de 3/.test(prompt.system) && /reconhecimento .* contexto .* pergunta/.test(prompt.system) && /Não pique uma frase simples/.test(prompt.system));
+  check('o comando dá a ordem de prioridade: mensagem mais recente → pergunta dele → informação nova → contexto → roteiro', /1\. A mensagem MAIS RECENTE do candidato\. 2\. Uma pergunta que ele tenha feito\. 3\. Informação nova/.test(prompt.system) && /5\. Só então a próxima pergunta/.test(prompt.system));
+  check('o comando manda responder a pergunta do candidato antes de seguir, sem inventar, e não repetir o que já foi dito', /responda primeiro, de forma curta e direta/.test(prompt.system) && /Nunca invente/.test(prompt.system) && /NÃO pergunte de novo/.test(prompt.system) && /não é esquecer as anteriores/.test(prompt.system));
   check('o comando pede 3 a 5 perguntas, usar o currículo e parar assim que der para decidir', /de 3 a 5 perguntas principais/.test(prompt.system) && /Use o currículo para não perguntar o que você já sabe/.test(prompt.system) && /PARE DE INVESTIGAR/.test(prompt.system));
   check('o comando proíbe elogio a cada resposta, emoji e falar da nota', /Não comente nem elogie cada resposta/.test(prompt.system) && /Sem emoji/.test(prompt.system) && /Nunca fale de nota/.test(prompt.system));
   check('o comando manda perguntar (uma vez) se está trabalhando atualmente', /Você está trabalhando atualmente\?/.test(prompt.system) && /SITUAÇÃO PROFISSIONAL ATUAL ===\n\(ainda não perguntado\)/.test(prompt.system));
@@ -463,6 +478,119 @@ async function respondeTudo(c, notas) {
   await adm('pq_encerrar', { id: sL.id }, RH);
 
   /* ------------------------------------------------------------ */
+  console.log('\n-- conversa natural: 1 a 3 mensagens curtas por resposta --');
+  const textos = async function (c) { return (await paraFone(c.fone)).map(function (z) { return z.text; }); };
+  const f1 = await candidato('Daniel Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: f1.id }, RH);
+  await chega(f1.fone, 'Sim');
+  let n0 = (await paraFone(f1.fone)).length;
+  await chega(f1.fone, 'Trabalhei dois anos na área, nota 9 [fragmenta]');
+  let tx = (await textos(f1)).slice(n0);
+  check('a resposta sai em 3 mensagens curtas: reconhecimento → contexto → pergunta', tx.length === 3 && tx[0] === 'Entendi.' && /^Anotei/.test(tx[1]) && tx[2] === PERGUNTAS[1].pergunta, tx);
+  const dF1 = await adm('pq_sessao', null, T, 'candidate_id=' + f1.id);
+  check('cada pedaço fica guardado como uma mensagem separada na conversa, e a IA só passa a esperar depois do último', dF1.mensagens.slice(-3).every(function (m) { return m.quem === 'aurea'; }) && dF1.mensagens.slice(-3)[0].texto === 'Entendi.' && !!(await sessaoDe(f1.id)).aguardando_desde && !/\[fragmenta\]/.test((await sessaoDe(f1.id)).contexto.respostas['1'].resposta));
+  n0 = (await paraFone(f1.fone)).length;
+  await chega(f1.fone, 'Meta Ads e Google Ads, nota 8');
+  check('resposta pequena sai em UMA mensagem só (não fragmenta à toa)', (await textos(f1)).slice(n0).length === 1, (await textos(f1)).slice(n0));
+  n0 = (await paraFone(f1.fone)).length;
+  await chega(f1.fone, 'Essa vaga é presencial?');
+  tx = (await textos(f1)).slice(n0);
+  check('o candidato fez uma pergunta: a IA responde primeiro (curto) e só depois segue o roteiro', tx.length === 2 && /^Sim, é presencial/.test(tx[0]) && tx[1] === PERGUNTAS[2].pergunta && !(await sessaoDe(f1.id)).contexto.respostas['3'], tx);
+  await adm('pq_encerrar', { id: (await sessaoDe(f1.id)).id }, RH);
+
+  const f2 = await candidato('Elaine Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: f2.id }, RH);
+  await chega(f2.fone, 'Sim');
+  n0 = (await paraFone(f2.fone)).length;
+  await chega(f2.fone, 'Trabalhei na área, nota 9 [bloco]');
+  tx = (await textos(f2)).slice(n0);
+  check('se a IA mandar um "blocão" numa mensagem só, o sistema quebra nas frases (no máximo 3) e a pergunta fica por último', tx.length === 3 && tx[0] === 'Entendi.' && /atendimento\.$/.test(tx[1]) && tx[2] === PERGUNTAS[1].pergunta, tx);
+  n0 = (await paraFone(f2.fone)).length;
+  await chega(f2.fone, 'Uso Meta Ads, nota 8 [picado]');
+  tx = (await textos(f2)).slice(n0);
+  check('se a IA picar demais (5 pedaços), o sistema junta: nunca mais de 3 e nenhuma frase cortada no meio', tx.length === 3 && tx[0] === 'Certo. Entendi.' && tx[1] === 'Uma dúvida rápida:' && tx[2] === PERGUNTAS[2].pergunta, tx);
+  await adm('pq_encerrar', { id: (await sessaoDe(f2.id)).id }, RH);
+
+  console.log('\n-- ritmo: "digitando…" e pausas que variam --');
+  const f3 = await candidato('Fabiana Exemplo', VAGA_A, tituloA);
+  await ritmo([1.2, 1.6], [0.6, 0.9]);
+  await adm('pq_iniciar', { candidate_id: f3.id }, RH);
+  const ab3 = await paraFone(f3.fone);
+  check('abertura: a segunda mensagem sai depois de uma pequena pausa (não no mesmo instante)', ab3.length === 2 && ab3[1].em - ab3[0].em >= 500 && ab3[1].em - ab3[0].em <= 1600, ab3.map(function (z) { return z.em; }));
+  let t0 = Date.now();
+  await chega(f3.fone, 'Sim');
+  const primeira = (await paraFone(f3.fone)).slice(-1)[0];
+  check('depois que o candidato fala, a primeira resposta espera a pausa de resposta (aqui 1,2 a 1,6 s)', primeira.em - t0 >= 1100 && primeira.em - t0 <= 2600, primeira.em - t0);
+  const pres0 = (await espelho('/__presencas')).length;
+  t0 = Date.now();
+  await chega(f3.fone, 'Trabalho há 3 anos, nota 9 [fragmenta]');
+  const z3 = (await paraFone(f3.fone)).slice(-3), pres = (await espelho('/__presencas')).slice(pres0).filter(function (p) { return String(p.number).slice(-8) === f3.fone.slice(-8); });
+  const vaos = [z3[0].em - t0, z3[1].em - z3[0].em, z3[2].em - z3[1].em];
+  check('fragmentos: pausa menor entre eles (0,6 a 0,9 s), sem esperar a pausa cheia de novo', vaos[0] >= 1100 && vaos[1] >= 550 && vaos[1] <= 1500 && vaos[2] >= 550 && vaos[2] <= 1500, vaos);
+  check('"digitando…" aparece antes de CADA mensagem', pres.length === 3 && pres.every(function (p) { return p.presence === 'composing'; }) && pres[0].em <= z3[0].em && pres[1].em >= z3[0].em && pres[1].em <= z3[1].em && pres[2].em >= z3[1].em && pres[2].em <= z3[2].em, pres);
+  check('os tempos são sorteados dentro das faixas (nada de intervalo fixo)', pres[0].delay >= 300 && pres[0].delay <= 1600 && [pres[1].delay, pres[2].delay].every(function (d) { return d >= 600 && d <= 900; }) && new Set(pres.map(function (p) { return p.delay; })).size >= 2, pres.map(function (p) { return p.delay; }));
+  await ritmo([0, 0], [0, 0]);
+  await adm('pq_encerrar', { id: (await sessaoDe(f3.id)).id }, RH);
+
+  console.log('\n-- o candidato interrompe: o que ainda não saiu é cancelado --');
+  const f4 = await candidato('Gustavo Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: f4.id }, RH);
+  await chega(f4.fone, 'Sim');
+  await ritmo([0.2, 0.3], [1.5, 1.8]);
+  n0 = (await paraFone(f4.fone)).length;
+  const emCurso = chega(f4.fone, 'Fiquei dois anos na empresa, nota 9 [fragmenta]');                  // a IA vai responder em 3 partes…
+  const saiu1 = await ate(async function () { return (await textos(f4)).slice(n0).indexOf('Entendi.') >= 0; }, 6000);
+  const meio = await chega(f4.fone, 'Ah, e uso Meta Ads e Google Ads todo dia, nota 8');                // …e ele escreve antes da 2ª parte
+  await emCurso;
+  tx = (await textos(f4)).slice(n0);
+  const s4f = await sessaoDe(f4.id);
+  check('a 1ª parte saiu e o candidato escreveu no meio: as partes que faltavam NÃO são enviadas', saiu1 && tx[0] === 'Entendi.' && tx.every(function (t) { return !/^Anotei/.test(t); }), tx);
+  check('a mensagem nova não é ignorada: a IA responde de novo, já contando com ela (uma resposta só)', tx.length === 2 && tx[1].indexOf(PERGUNTAS[2].pergunta) >= 0 && /Meta Ads e Google Ads todo dia/.test(s4f.contexto.respostas['2'].resposta), { tx: tx, r: s4f.contexto.respostas });
+  check('o contexto anterior não se perde (a 1ª resposta continua registrada)', /dois anos na empresa/.test(s4f.contexto.respostas['1'].resposta));
+  check('ele já respondeu por conta própria o que seria perguntado: a IA não pergunta de novo', tx.every(function (t) { return t.indexOf(PERGUNTAS[1].pergunta) < 0; }));
+  check('quem chegou no meio só deixou a mensagem (não gerou uma segunda resposta em paralelo)', meio.resultado && meio.resultado.aguardou === true && !s4f.travada_ate && s4f.contexto.interrupcoes === 1, { meio: meio, i: s4f.contexto.interrupcoes });
+  await adm('pq_encerrar', { id: s4f.id }, RH);
+
+  const f5 = await candidato('Helena Exemplo', VAGA_A, tituloA);
+  await ritmo([0, 0], [0, 0]);
+  await adm('pq_iniciar', { candidate_id: f5.id }, RH);
+  await chega(f5.fone, 'Sim');
+  await ritmo([0.2, 0.3], [1.5, 1.8]);
+  n0 = (await paraFone(f5.fone)).length;
+  const emCurso5 = chega(f5.fone, 'Tenho 4 anos de experiência, nota 9 [fragmenta]');
+  await ate(async function () { return (await textos(f5)).slice(n0).indexOf('Entendi.') >= 0; }, 6000);
+  const as5 = await adm('pq_assumir', { id: (await sessaoDe(f5.id)).id }, RH);                             // o RH assume no meio da fila
+  const fim5 = await emCurso5;
+  await dorme(2200);
+  tx = (await textos(f5)).slice(n0);
+  check('o RH assumiu no meio da resposta: a fila pendente é cancelada e a IA não envia mais nada', as5.ok && tx.length === 1 && tx[0] === 'Entendi.' && (await sessaoDe(f5.id)).modo === 'manual' && !(await sessaoDe(f5.id)).travada_ate && fim5.resultado && fim5.resultado.manual === true, { tx: tx, fim: fim5 });
+  await ritmo([0, 0], [0, 0]);
+  await adm('pq_encerrar', { id: (await sessaoDe(f5.id)).id }, RH);
+
+  console.log('\n-- nenhuma mensagem do candidato fica para trás --');
+  const f6 = await candidato('Ivo Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: f6.id }, RH);
+  await chega(f6.fone, 'Sim');
+  let s6f = await sessaoDe(f6.id);
+  // o candidato mandou várias seguidas e o tempo do servidor acabou antes da última: ela fica marcada
+  await banco('prequal_messages', 'POST', '', { session_id: s6f.id, role: 'candidato', text: 'Trabalho há 5 anos com isso, nota 9' });
+  await mexeSessao(s6f.id, { aguardando_desde: null, contexto: Object.assign({}, s6f.contexto, { pendente_desde: horasAtras(0.02) }) });
+  n0 = (await paraFone(f6.fone)).length;
+  await painel('conferir=1');
+  s6f = await sessaoDe(f6.id);
+  check('mensagem que ficou sem resposta é atendida logo em seguida (sem o candidato precisar escrever de novo)', (await paraFone(f6.fone)).length === n0 + 1 && !!s6f.contexto.respostas['1'] && !s6f.contexto.pendente_desde && (await ultimoZap(f6.fone)).indexOf(PERGUNTAS[1].pergunta) >= 0, s6f.contexto);
+  // o processo caiu no meio de uma resposta (a trava ficou velha)
+  await banco('prequal_messages', 'POST', '', { session_id: s6f.id, role: 'candidato', text: 'Meta Ads e Google Ads, nota 8' });
+  await mexeSessao(s6f.id, { aguardando_desde: null, travada_ate: horasAtras(0.05) });
+  await painel('conferir=1');
+  s6f = await sessaoDe(f6.id);
+  check('se o servidor cair no meio de uma resposta, a conversa é retomada sozinha', !!s6f.contexto.respostas['2'] && !s6f.travada_ate && (await paraFone(f6.fone)).length === n0 + 2);
+  await painel('conferir=1');
+  check('e nada é respondido duas vezes', (await paraFone(f6.fone)).length === n0 + 2);
+  await adm('pq_encerrar', { id: s6f.id }, RH);
+  check('salvar as configurações pela tela não apaga as faixas do ritmo', (await adm('pq_config_salvar', { duracao: 30 }, T)).ok && JSON.stringify(((await banco('settings', 'GET', 'select=value&key=eq.vagas_prequal'))[0].value || {}).ritmo_resposta) === '[0,0]');
+
+  /* ------------------------------------------------------------ */
   console.log('\n-- agenda de vagas --');
   const ag = await adm('pq_agenda', null, LEITOR);
   const meu = ag.eventos.filter(function (e) { return e.candidate_id === c1.id && e.status === 'agendada'; })[0];
@@ -530,6 +658,19 @@ async function respondeTudo(c, notas) {
   const muitos = []; for (let d = 1; d <= 4; d++) for (let h = 12; h <= 20; h++) muitos.push(new Date(new Date(base + 'T00:00:00.000Z').getTime() + d * 86400000 + h * 3600000).toISOString());
   const tres = pq.escolheOpcoes(muitos, 3, []);
   check('as opções vêm espalhadas (manhã e tarde, mais de um dia), nunca um calendário inteiro', tres.length === 3 && new Set(tres.map(function (h) { return pq.partesSP(h).ymd; })).size >= 2 && pq.escolheOpcoes(muitos, 3, tres).every(function (h) { return tres.indexOf(h) < 0; }), tres);
+
+  console.log('\n-- a fila de mensagens e as pausas (sem depender da IA) --');
+  const P = function (x) { return JSON.stringify(pq.emPartes(x)); };
+  check('pergunta simples = 1 mensagem; reconhecimento + contexto + pergunta = 3', P({ mensagens: ['Você está trabalhando atualmente?'] }) === '["Você está trabalhando atualmente?"]' &&
+    pq.emPartes({ mensagens: ['Entendi, Daniel.', 'Vi que você ficou dois anos na empresa e teve uma promoção interna.', 'Você tinha contato direto com clientes nessa função?'] }).length === 3);
+  check('"Legal." "Daniel." "Entendi." "Você trabalha" "atualmente?" não sai picado assim', P({ mensagens: ['Legal.', 'Daniel.', 'Entendi.', 'Você trabalha', 'atualmente?'] }) === '["Legal. Daniel.","Entendi.","Você trabalha atualmente?"]', P({ mensagens: ['Legal.', 'Daniel.', 'Entendi.', 'Você trabalha', 'atualmente?'] }));
+  check('mensagem sem ponto final (jeito de WhatsApp) continua sendo uma mensagem inteira', pq.emPartes({ mensagens: ['Entendi, Daniel', 'Vi que você ficou dois anos na empresa', 'Sua atuação era diretamente com vendas?'] }).length === 3);
+  check('"Certo. Você está trabalhando atualmente?" não é quebrado à força', pq.emPartes({ mensagem: 'Certo. Você está trabalhando atualmente?' }).length === 1 && pq.emPartes({ mensagens: [] }).length === 0);
+  check('elogio vazio e emoji saem; "Excelente, Daniel!" sozinho nem vira mensagem', P({ mensagens: ['Excelente, Daniel!', 'Você já trabalhou com prospecção ativa? 😊'] }) === '["Você já trabalhou com prospecção ativa?"]', P({ mensagens: ['Excelente, Daniel!', 'Você já trabalhou com prospecção ativa? 😊'] }));
+  const sorteios = []; for (let i = 0; i < 40; i++) { const rt = pq.novoRitmo({}, false); sorteios.push([pq.pausaDaVez(rt), pq.pausaDaVez(rt), pq.pausaDaVez(rt)]); }
+  check('de fábrica: 1ª resposta entre 8 e 12 s, fragmentos entre 3 e 6 s, sempre variando', sorteios.every(function (x) { return x[0] >= 7900 && x[0] <= 12000 && x[1] >= 3000 && x[1] <= 6000 && x[2] >= 3000 && x[2] <= 6000; }) && new Set(sorteios.map(function (x) { return x[0]; })).size > 20 && new Set(sorteios.map(function (x) { return x[1]; })).size > 20, sorteios.slice(0, 3));
+  const apertado = pq.novoRitmo({}, false, Date.now() + 14000);
+  check('com o tempo do servidor no fim, a pausa encolhe em vez de estourar', pq.pausaDaVez(apertado) <= 2000 && pq.pausaDaVez(pq.novoRitmo({ ritmo_resposta: [0, 0], ritmo_fragmento: [0, 0] }, false)) === 0);
 
   // arruma a casa
   await banco('settings', 'DELETE', 'key=eq.whatsapp');
