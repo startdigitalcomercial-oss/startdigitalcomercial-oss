@@ -345,6 +345,14 @@ O caminho: **Triagem → marcar candidatos → Iniciar Pré-Qualificação → c
   essencial (ex.: vaga presencial e a pessoa não pode vir), ela para ali e manda para a
   revisão do recrutador. As perguntas ficam "congeladas" na conversa: mudar o roteiro
   depois não mexe em quem já começou.
+- **Conversa de WhatsApp de verdade**: cada resposta sai em 1, 2 ou no máximo 3 mensagens
+  curtas (reconhecimento → contexto → pergunta), com "digitando…" antes de cada uma. A
+  primeira sai de 8 a 12 segundos depois que o candidato fala; as seguintes, de 3 a 6
+  segundos — o tempo é sorteado a cada vez. **Se o candidato escrever no meio**, o que
+  ainda não foi enviado é cancelado e a IA responde de novo, já contando com a mensagem
+  nova (sem repetir pergunta que ele acabou de responder). Se o RH assumir no meio, a fila
+  é cancelada e a IA se cala. Pergunta do candidato ("a vaga é presencial?") é respondida
+  primeiro, com o que está cadastrado na vaga.
 - **A nota** é conta do servidor: média das notas de cada pergunta pelo peso. A ficha do
   candidato (aba **Pré-qualificação**) mostra nota, critério por critério, resumo, pontos
   fortes, pontos para aprofundar e a conversa inteira numa sanfona.
