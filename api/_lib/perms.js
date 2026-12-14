@@ -110,13 +110,21 @@ const ACOES = {
   fg_lista: 'financeiro', fg_salvar: 'financeiro_mexer', fg_excluir: 'financeiro_mexer',
 
   // --- OPERACAO: a carteira de trafego por gestor ---
-  op_dashboard: 'ver', op_gestores: 'ver', op_carteira: 'ver', op_cliente_historico: 'ver',
+  // (nova Operação) olhar: quem tem o módulo. O que cada um ENXERGA — a
+  // própria carteira, a equipe ou tudo — e quem vê valores em dinheiro
+  // é decidido dentro do api/operacao.js, pela hierarquia.
+  op_base: 'ver', op_painel: 'ver', op_detalhe: 'ver', op_gestores: 'ver', op_gestor: 'ver', op_lideres: 'ver',
+  op_capacidade: 'ver', op_head: 'ver', op_cliente: 'ver', op_clientes: 'ver', op_disponiveis: 'ver',
+  op_renovacoes: 'ver', op_churn: 'ver', op_riscos: 'ver', op_fechamentos: 'ver',
   ob_lista: 'ver', ob_salvar: 'mexer', ob_mover: 'mexer',
   ag_lista: 'ver', ag_salvar: 'mexer', ag_status: 'mexer', ag_excluir: 'mexer',
   ag_google_status: 'ver', ag_google_ligar: 'ajustes',
   ag_google_desligar: 'ajustes', ag_google_sync: 'mexer',
   op_gestor_salvar: 'mexer', op_cliente_salvar: 'mexer',
   op_cliente_excluir: 'mexer', op_movimentar: 'mexer',
+  op_equipe_salvar: 'ajustes', op_config_salvar: 'ajustes', op_importar: 'mexer', op_upsell: 'mexer',
+  op_renovacao_salvar: 'mexer', op_cancelamento_salvar: 'mexer', op_risco_salvar: 'mexer',
+  op_plano_salvar: 'mexer', op_fechamento_salvar: 'mexer',
 
   // --- START PLAY: a roleta. Ver o historico e coisa de quem cuida
   // do time; mexer nos premios tambem. Giro em si nao passa por aqui:
@@ -212,7 +220,7 @@ const MODULOS = [
   { chave: 'colaboradores', nome: 'Colaboradores', grupo: 'time',
     abas: ['colaboradores', 'avisos', 'space', 'play'] },
   { chave: 'operacao', nome: 'Operação', grupo: 'operacao',
-    abas: ['opdash', 'opgestores', 'oponboarding', 'opagenda'] },
+    abas: ['opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda'] },
   { chave: 'comercial', nome: 'Comercial', grupo: 'comercial',
     abas: ['gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos'] },
   { chave: 'academy', nome: 'Start Academy', grupo: 'conteudo',
@@ -395,14 +403,14 @@ function menuDoPapel(papel) {
   if (papel === 'dono') {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
-      'opdash', 'opgestores', 'oponboarding', 'opagenda',
+      'opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda',
       'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes', 'usuarios'];
   }
   if (papel === 'rh') {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
-      'opdash', 'opgestores', 'oponboarding', 'opagenda',
+      'opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda',
       'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes'];
   }
