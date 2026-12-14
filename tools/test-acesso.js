@@ -164,7 +164,7 @@ const linkDaSenha = (texto) => { const m = String(texto || '').match(/criar-senh
     euAntiga.menu.indexOf('cmsimulacoes') >= 0 && euAntiga.menu.indexOf('usuarios') < 0, euAntiga.menu);
   check('e continua entrando em tudo o que o nivel permite',
     (await chama('financeiro', 'fin_resumo', null, null, T_ANTIGA)).ok === true &&
-    (await chama('operacao', 'op_dashboard', null, null, T_ANTIGA)).ok === true &&
+    (await chama('operacao', 'op_painel', null, null, T_ANTIGA)).ok === true &&
     (await adm('board', null, null, T_ANTIGA)).ok === true);
   check('e continua SEM mexer em usuarios (isso sempre foi so do Dono)',
     (await adm('usuarios', null, null, T_ANTIGA)).ok === false);
@@ -377,7 +377,7 @@ const linkDaSenha = (texto) => { const m = String(texto || '').match(/criar-senh
   const barrado = [
     ['financeiro', 'fin_lista', 'Financeiro'], ['financeiro', 'fin_resumo', 'Financeiro'],
     ['financeiro', 'fc_lista', 'Financeiro'], ['financeiro', 'fin_dre', 'Financeiro'],
-    ['operacao', 'op_dashboard', 'Operação'], ['agenda', 'ag_lista', 'Operação'],
+    ['operacao', 'op_painel', 'Operação'], ['agenda', 'ag_lista', 'Operação'],
     ['admin', 'board', 'Vagas'], ['admin', 'dashboard', 'Vagas'], ['admin', 'vagas', 'Vagas'],
     ['admin', 'team', 'Colaboradores'], ['admin', 'content', 'Start Academy'],
     ['admin', 'settings', 'RH'], ['space', 'sp_painel', 'Colaboradores'], ['play', 'pl_painel', 'Colaboradores']
@@ -402,7 +402,7 @@ const linkDaSenha = (texto) => { const m = String(texto || '').match(/criar-senh
   check('vale NA HORA, com o mesmo login aberto',
     (await chama('financeiro', 'fin_resumo', null, null, TB)).ok === true);
   check('e o que nao foi liberado continua fechado',
-    (await chama('operacao', 'op_dashboard', null, null, TB))._status === 403);
+    (await chama('operacao', 'op_painel', null, null, TB))._status === 403);
   const menos = await adm('usuario_salvar', { id: uBarbara.id, modulos: ['financeiro'] });
   check('o Dono tira o Comercial', menos.ok === true);
   check('o Comercial fecha na hora, sem esperar novo login',
@@ -427,7 +427,7 @@ const linkDaSenha = (texto) => { const m = String(texto || '').match(/criar-senh
   check('e a ordem do menu e a de sempre (Operacao antes do Comercial)',
     euB3.menu.indexOf('opdash') < euB3.menu.indexOf('cmleads'));
   check('Operacao abre, Financeiro nao',
-    (await chama('operacao', 'op_dashboard', null, null, TB)).ok === true &&
+    (await chama('operacao', 'op_painel', null, null, TB)).ok === true &&
     (await chama('financeiro', 'fin_lista', null, null, TB))._status === 403);
 
   /* ============================================================
@@ -644,7 +644,7 @@ const linkDaSenha = (texto) => { const m = String(texto || '').match(/criar-senh
      CASO 13 — administrador com acesso total
      ============================================================ */
   console.log('\n-- caso 13: administrador com acesso total --');
-  for (const [rota, acao] of [['financeiro', 'fin_resumo'], ['operacao', 'op_dashboard'], ['comercial', 'cm_participantes'],
+  for (const [rota, acao] of [['financeiro', 'fin_resumo'], ['operacao', 'op_painel'], ['comercial', 'cm_participantes'],
     ['comercial', 'mt_placar'], ['admin', 'board'], ['admin', 'team'], ['admin', 'content'], ['admin', 'settings'],
     ['admin', 'usuarios'], ['agenda', 'ag_lista'], ['space', 'sp_painel'], ['play', 'pl_painel']]) {
     check('o Dono continua abrindo ' + acao, (await chama(rota, acao)).ok === true);
