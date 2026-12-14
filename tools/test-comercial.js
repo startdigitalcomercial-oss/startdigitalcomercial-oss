@@ -314,7 +314,7 @@ function hoje() {
 
   // ---------------------------------------------------------------
   console.log('\n-- o resto do sistema continua de pe --');
-  const painelOp = await chama('operacao', 'op_dashboard');
+  const painelOp = await chama('operacao', 'op_painel');
   check('o Dashboard Operacional responde igual', painelOp.ok === true, painelOp.error);
   const ob = await chama('operacao', 'ob_lista');
   check('o Onboarding responde igual', ob.ok === true, ob.error);
