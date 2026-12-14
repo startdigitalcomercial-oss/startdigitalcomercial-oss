@@ -240,13 +240,14 @@ const DB = {
     return {
       id: 'bbbb000' + (i + 1) + '-000' + (i + 1) + '-400' + (i + 1) + '-800' + (i + 1) + '-00000000000' + (i + 1),
       nome: r[0], collaborator_id: null, cor: r[1], ativo: true, position: i + 1,
-      created_at: agora(), updated_at: agora()
+      lider_id: null, capacidade: 20, created_at: agora(), updated_at: agora()
     };
   }),
   op_clientes: [],
   op_eventos: [],
   op_onboardings: [],
   op_reunioes: [],
+  op_equipe: [], op_gestor_lideres: [], op_renovacoes: [], op_cancelamentos: [], op_planos: [], op_fechamentos: [],
   op_google_contas: [],
 
   play_prizes: [
@@ -316,9 +317,16 @@ const DEFAULTS = {
   stage_history: function () { return { id: seq('stage_history'), created_at: agora(), note: null, from_stage: null, to_stage: null }; },
   benefit_vouchers: function () { return { id: uuid(), valor: 0, descricao: null, ativo: true, position: 1, created_at: agora(), updated_at: agora() }; },
   benefit_releases: function () { return { id: uuid(), status: 'liberado', voucher_id: null, liberado_por: null, liberado_em: agora(), pix_chave: null, pix_tipo: null, asaas_id: null, asaas_status: null, comprovante_url: null, falha_motivo: null, solicitado_em: null, pago_em: null, created_at: agora(), updated_at: agora() }; },
-  op_gestores: function () { return { id: uuid(), collaborator_id: null, cor: 'azul', ativo: true, position: 1, created_at: agora(), updated_at: agora() }; },
-  op_clientes: function () { return { id: uuid(), customer_id: null, gestor_id: null, categoria: null, satisfacao: null, fase: 'onboarding', status: 'ativo', entrou_em: agora().slice(0, 10), excluido_em: null, created_at: agora(), updated_at: agora() }; },
-  op_eventos: function () { return { id: uuid(), de: null, para: null, quem: null, observacao: null, quando: agora() }; },
+  op_gestores: function () { return { id: uuid(), collaborator_id: null, cor: 'azul', ativo: true, position: 1, lider_id: null, capacidade: 20, created_at: agora(), updated_at: agora() }; },
+  op_clientes: function () { return { id: uuid(), customer_id: null, gestor_id: null, categoria: null, satisfacao: null, fase: 'onboarding', status: 'ativo', entrou_em: agora().slice(0, 10), excluido_em: null, created_at: agora(), updated_at: agora(), saude: 'saudavel', risco: null, produtos: [], nicho: null, origem: null, closer: null, sdr: null, contrato_inicio: null, contrato_meses: null, renovacao_em: null, renovacao_auto: false, ativado_em: null, cancelado_em: null }; },
+  op_eventos: function () { return { id: uuid(), de: null, para: null, quem: null, observacao: null, quando: agora(), gestor_id: null, lider_id: null, valor_centavos: null, dados: null, criado_em: agora() + String(seq('op_eventos')).padStart(9, '0') }; },
+  // NOVA OPERACAO (Start Intelligence)
+  op_equipe: function () { return { id: uuid(), collaborator_id: null, ativo: true, position: 1, created_at: agora(), updated_at: agora() }; },
+  op_gestor_lideres: function () { return { id: uuid(), lider_id: null, desde: agora(), quem: null }; },
+  op_renovacoes: function () { return { id: uuid(), status: 'aguardando', valor_atual_centavos: null, valor_novo_centavos: null, meses: null, probabilidade: null, responsavel: null, proxima_acao: null, observacoes: null, gestor_id: null, lider_id: null, concluida_em: null, atualizado_por: null, created_at: agora(), updated_at: agora() }; },
+  op_cancelamentos: function () { return { id: uuid(), tipo: 'total', status: 'solicitado', efetivo_em: null, motivo2: null, retencao: null, recuperavel: null, classificacao: 'em_analise', classificado_por: null, produtos: [], valor_centavos: null, permanencia_dias: null, gestor_id: null, lider_id: null, closer: null, sdr: null, observacao: null, criado_por: null, created_at: agora(), updated_at: agora() }; },
+  op_planos: function () { return { id: uuid(), origem: 'head', cliente_id: null, fechamento_id: null, acao: null, responsavel: null, prioridade: 'media', prazo: null, status: 'aberto', resultado_esperado: null, resultado: null, historico: [], criado_por: null, created_at: agora(), updated_at: agora() }; },
+  op_fechamentos: function () { return { id: uuid(), dono_id: '00000000-0000-0000-0000-000000000000', dono_nome: null, lider_id: null, status: 'preenchendo', numeros: null, texto: {}, parecer: {}, versao: 1, historico: [], enviado_em: null, enviado_por: null, validado_em: null, validado_por: null, created_at: agora(), updated_at: agora() }; },
   op_onboardings: function () { return { id: uuid(), gestor_id: null, situacao: 'a_iniciar', inicio_previsto: null, iniciado_em: null, prazo: null, concluido_em: null, observacao: null, created_at: agora(), updated_at: agora() }; },
   op_reunioes: function () { return { id: uuid(), cliente_id: null, gestor_id: null, fim: null, status: 'agendada', link: null, observacao: null, origem: 'sistema', externo_id: null, externo_conta: null, resolvido_em: null, resolvido_por: null, created_at: agora(), updated_at: agora() }; },
   op_google_contas: function () { return { id: uuid(), panel_user_id: null, email: null, access_token: null, refresh_token: null, expira_em: null, escopo: null, ultimo_sync: null, created_at: agora(), updated_at: agora() }; },
@@ -389,7 +397,7 @@ function seq(t) {
    "Clientes" nasce vazia no espelho local. */
 (function backfillClientes() {
   const chave = function (nome) {
-    return String(nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    return String(nome || '').normalize('NFD').replace(new RegExp('[' + String.fromCharCode(768) + '-' + String.fromCharCode(879) + ']', 'g'), '')
       .toLowerCase().replace(/\s+/g, ' ').trim();
   };
   const porChave = {};
@@ -480,6 +488,7 @@ function aplica(rows, params) {
       return 0;
     });
   }
+  if (params.offset) out = out.slice(Number(params.offset));
   if (params.limit) out = out.slice(0, Number(params.limit));
   // projecao de colunas (igual ao ?select= do PostgREST)
   if (params.select && params.select !== '*') {
@@ -723,6 +732,12 @@ const server = http.createServer(function (req, res) {
         play_spins: function (r) { return r.client_token ? 'giro|' + r.client_token : null; },
         // um gestor por nome; um cliente do Financeiro em uma carteira so
         op_gestores: function (r) { return 'gestor|' + String(r.nome || '').trim().toLowerCase(); },
+        // NOVA OPERACAO: uma pessoa por funcao, uma renovacao por vencimento, um pedido
+        // de cancelamento total aberto por cliente e um fechamento por semana/nivel/dono
+        op_equipe: function (r) { return 'equipe|' + r.papel + '|' + String(r.nome || '').trim().toLowerCase(); },
+        op_renovacoes: function (r) { return 'ren|' + r.cliente_id + '|' + r.vence_em; },
+        op_cancelamentos: function (r) { return r.tipo === 'total' && r.status === 'solicitado' ? 'canc|' + r.cliente_id : null; },
+        op_fechamentos: function (r) { return 'fech|' + r.semana + '|' + r.nivel + '|' + r.dono_id; },
         // ACESSO: um colaborador tem no maximo UM usuario (indice parcial,
         // igual ao do banco) e o hash de um convite nunca se repete.
         panel_users: function (r) { return r.collaborator_id ? 'colab|' + r.collaborator_id : null; },
