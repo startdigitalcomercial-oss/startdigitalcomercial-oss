@@ -273,6 +273,7 @@ const DB = {
   prequal_sessions: [],
   prequal_messages: [],
   vg_entrevistas: [],
+  wa_recebidas: [], pq_log: [],
   candidates: [],
   stage_history: [],
   disc_results: [],
@@ -352,7 +353,10 @@ const DEFAULTS = {
   prequal_sessions: function () { return { id: uuid(), channel: 'whatsapp', status: 'aguardando', current_index: 0, answers: [], score: null, recommendation: null, summary: null, job_id: null, video_em: null, respostas_ok: false, last_message_at: null, started_at: agora(), finished_at: null, error: null, origem: null, modo: 'ia', fase: null, avaliacao: null, resultado: null, contexto: null, followups: 0, aguardando_desde: null, travada_ate: null, iniciada_por: null, assumida_por: null, assumida_em: null, fone: null }; },
   // AGENDA DE VAGAS: entrevistas com candidatos
   vg_entrevistas: function () { return { id: uuid(), job_id: null, session_id: null, duracao_min: 30, status: 'agendada', responsavel_id: null, responsavel_nome: null, nota: null, observacoes: null, origem: 'ia', google_event_id: null, criado_por: null, created_at: agora(), updated_at: agora() }; },
-  prequal_messages: function () { return { id: seq('prequal_messages'), created_at: agora() }; },
+  prequal_messages: function () { return { id: seq('prequal_messages'), tipo: 'texto', meta: null, created_at: agora() }; },
+  // IA de recrutamento: mensagens ja recebidas do WhatsApp (uma vez so) e o diario tecnico
+  wa_recebidas: function () { return { tipo: null, em: agora() }; },
+  pq_log: function () { return { id: seq('pq_log'), em: agora(), session_id: null, candidate_id: null, detalhe: null }; },
   panel_users: function () { return { id: uuid(), role: 'leitura', active: true, must_change: true, password_hash: null, password_salt: null, last_login_at: null, created_by: null, collaborator_id: null, modulos: null, design: null, design_tour_em: null, design_escolhido_em: null, created_at: agora(), updated_at: agora() }; },
   panel_invites: function () { return { id: uuid(), role: 'rh', modulos: null, anotacao: null, created_by: null, created_by_id: null, created_at: agora(), tentativas: 0, falhas_desde: null, usos: 0, usado_em: null, user_id: null, collaborator_id: null, cancelado_em: null }; },
   audit_log: function () { return { id: seq('audit_log'), detail: {}, created_at: agora() }; },
@@ -772,6 +776,7 @@ const server = http.createServer(function (req, res) {
           return 'pqtri|' + r.candidate_id;
         },
         vg_entrevistas: function (r) { return r.status === 'agendada' ? 'vgent|' + new Date(r.inicio).toISOString() : null; },
+        wa_recebidas: function (r) { return 'wa|' + r.id; },
         // um beneficio em aberto por colaborador
         benefit_releases: function (r) {
           if (['liberado', 'processando'].indexOf(String(r.status)) < 0) return null;
