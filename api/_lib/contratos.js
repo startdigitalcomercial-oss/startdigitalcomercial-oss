@@ -532,20 +532,29 @@ async function gerar(body, autor, req, opts) {
   const cfg = await config();
   // mexeu numa cláusula = contrato personalizado (mesmo que o modelo seja padrão)
   const tipo = modelo.padrao !== false && !editado ? 'padrao' : 'personalizado';
+  // ONDE CADA UM ASSINA: o desenho das páginas do contrato (o mesmo do PDF) e as posições padrão do modelo
+  const internosP = await signatarios(true);
+  const desenho = desenhoDoTexto(r.texto, codigo, versao);
+  const doModelo = modelo.campos && Number(modelo.campos.paginas) === desenho.paginas.length ? camposDeQuem(modelo.campos.itens, internosP, desenho.paginas.length) : [];
   if (previa) {
     const podeAutoP = tipo === 'padrao' || cfg.auto_personalizado;
-    return { texto: r.texto, tipo: tipo, personalizado: !!editado, modelo_nome: modelo.nome, versao: versao, codigo: codigo,
+    return { texto: r.texto, modelo_id: modelo.id, desenho: desenho, campos_padrao: doModelo, campos_padrao_fora: !!(modelo.campos && (modelo.campos.itens || []).length && !doModelo.length), pode_padrao: !!autor.gestor, tipo: tipo, personalizado: !!editado, modelo_nome: modelo.nome, versao: versao, codigo: codigo,
       // o que a closer vai conferir antes de enviar — os dados reais DESTE pedido
       conferencia: resumo, cliente_nome: dados.cliente_nome, contatos: { whatsapp: dados.whatsapp, email: dados.email },
       valor: dinheiro(centavos), bonus: escolhidos.map(function (b) { return b.nome; }),
-      signatarios: (await signatarios(true)).map(function (s) { return { nome: s.nome, papel: s.cargo || 'Start Digital', automatica: !!(podeAutoP && s.autorizado) }; })
-        .concat([{ nome: dados.responsavel, papel: 'Contratante', automatica: false, cliente: true }]),
+      signatarios: internosP.map(function (s) { return { quem: 'u:' + s.user_id, nome: s.nome, papel: s.cargo || 'Start Digital', automatica: !!(podeAutoP && s.autorizado) }; })
+        .concat([{ quem: 'cliente', nome: dados.responsavel, papel: 'Contratante', automatica: false, cliente: true }]),
       rodape: ['Assinatura eletrônica, conforme ' + BASE_LEGAL + '.', 'Hash do documento original (SHA-256): calculado no envio', 'Validação: ' + u.appUrl() + '/verificar/' + codigo] };
   }
   // CONFERÊNCIA FINAL: sem os quatro itens marcados, ou com dados diferentes dos conferidos, nada é enviado
   const conf = body.conferencia && typeof body.conferencia === 'object' ? body.conferencia : {}, marcados = conf.marcados || {}, vistos = conf.dados || {};
   if (!ITENS_CONFERENCIA.every(function (k) { return marcados[k] === true; })) return { erro: 'Confira e marque as quatro informações antes de enviar: setup, mensalidade, vencimento e nome do signatário.', status: 409 };
   if (!ITENS_CONFERENCIA.every(function (k) { return vistos[k] === resumo[k]; })) return { erro: 'Os dados do contrato mudaram depois da conferência. Confira de novo antes de enviar.', status: 409 };
+  // as posições das assinaturas: as que a closer marcou na conferência; se ela não mexeu, as do modelo.
+  // Campo em página que não existe (o texto mudou de tamanho) não passa: é preciso posicionar de novo.
+  const marcou = Array.isArray(conf.campos);
+  if (marcou && camposValidos(conf.campos).some(function (cp) { return cp.pagina >= desenho.paginas.length; })) return { erro: 'O documento mudou de tamanho depois que as assinaturas foram posicionadas. Abra "Posicionar assinaturas" e confira de novo.', status: 409 };
+  const campos = marcou ? camposDeQuem(conf.campos, internosP, desenho.paginas.length) : doModelo;
   const q = quem(req);
   const uid = (autor.sessao && autor.sessao.uid) || null;
   const venda = limpa(body.venda_id, 60) || null, lead = limpa(body.lead_id, 60) || null;
@@ -553,7 +562,7 @@ async function gerar(body, autor, req, opts) {
     codigo: codigo, versao: versao, substitui_id: anterior ? anterior.id : null, status: 'aguardando', tipo: tipo,
     modelo_id: modelo.id, modelo_nome: modelo.nome, valor_centavos: centavos, setup_centavos: setup || null, mensalidade_centavos: mensalidade || null, vencimento_dia: vencimento,
     conferencia: { por: autor.nome || 'senha mestra', em: agoraIso(), versao: versao, dados: Object.assign({}, resumo, { whatsapp: dados.whatsapp, email: dados.email }) },
-    corpo: r.texto, hash: sha256(r.texto), bonus: escolhidos, closer_id: closerId, closer_nome: closerNome,
+    corpo: r.texto, hash: sha256(r.texto), bonus: escolhidos, closer_id: closerId, closer_nome: closerNome, campos: campos.length ? campos : null,
     // de qual "versão" do modelo nasceu; e, se a closer alterou cláusulas, o
     // original e o alterado ficam guardados (para um dia comparar lado a lado)
     modelo_atualizado_em: modelo.updated_at || null,
@@ -564,6 +573,7 @@ async function gerar(body, autor, req, opts) {
     (escolhidos.length ? ' — bônus: ' + escolhidos.map(function (b) { return b.nome; }).join(', ') : '') +
     (editado ? ' — com cláusulas alteradas só neste contrato (personalizado)' : ''), autor.nome, q.ip);
   await evento(c.id, 'conferido', 'Conferência final feita por ' + (autor.nome || 'senha mestra') + ' — setup: ' + resumo.setup + '; mensalidade: ' + resumo.mensalidade + '; vencimento: ' + resumo.vencimento.toLowerCase() + '; signatário: ' + resumo.signatario, autor.nome, q.ip);
+  if (campos.length) await evento(c.id, 'posicoes', 'Assinaturas posicionadas no documento: ' + campos.length + (campos.length === 1 ? ' campo' : ' campos') + (marcou ? ' definidos por ' + (autor.nome || 'senha mestra') : ' (posições padrão do modelo)'), autor.nome, q.ip);
   if (anterior && anterior.status !== 'cancelado') {
     await regua.encerra(anterior.id, 'substituido', autor.nome);
     await db.update('ct_contratos', { status: 'substituido', updated_at: agoraIso() }, { id: 'eq.' + anterior.id });
@@ -803,6 +813,8 @@ async function abrir(token, req) {
     assinou: !!(x.cliente && x.cliente.status === 'assinado'),
     verificado: !!(x.cliente && x.cliente.otp_validado_em && Date.now() - new Date(x.cliente.otp_validado_em).getTime() < ACEITE_MINUTOS * 60000),
     canais: { whatsapp: mascaraFone(c.whatsapp), email: mascaraEmail(c.email) },
+    // onde a assinatura e a rubrica do cliente vão aparecer (quando a closer posicionou)
+    locais: camposValidos(c.campos).filter(function (cp) { return cp.quem === 'cliente'; }).map(function (cp) { return { tipo: cp.tipo, pagina: cp.pagina + 1 }; }),
     consentimento: CONSENTIMENTO, verificar: u.appUrl() + '/verificar/' + c.codigo
   };
 }
@@ -908,6 +920,31 @@ function camposValidos(lista) {
   }).filter(Boolean);
 }
 
+// O desenho das páginas do contrato (as linhas de texto e onde caem), igual ao do PDF: é sobre ele que a closer posiciona as assinaturas.
+function desenhoDoTexto(texto, codigo, versao) {
+  const blocos = [{ t: 'h1', x: 'Contrato ' + codigo + (versao > 1 ? ' — versão ' + versao : '') }].concat(blocosDoTexto(texto));
+  const m = pdf.gera(blocos, { mapa: true });
+  return { largura: m.largura, altura: m.altura, paginas: m.paginas };
+}
+// Só valem campos de quem realmente assina este contrato (o cliente e os signatários ativos) e em página que existe.
+function camposDeQuem(lista, internos, paginas) {
+  const valem = { cliente: true };
+  (internos || []).forEach(function (s) { valem['u:' + s.user_id] = true; });
+  return camposValidos(lista).filter(function (cp) { return cp.quem && valem[cp.quem] && cp.pagina < paginas; }).map(function (cp) { return { quem: cp.quem, tipo: cp.tipo, pagina: cp.pagina, x: cp.x, y: cp.y, w: cp.w, h: cp.h }; });
+}
+// As posições padrão de um modelo (quem cuida dos modelos é o gestor).
+async function salvaDesenho(body) {
+  body = body || {};
+  const m = await db.selectOne('ct_modelos', { id: 'eq.' + limpa(body.modelo_id, 60), select: 'id,nome' });
+  if (!m) return { erro: 'Modelo não encontrado.', status: 404 };
+  const paginas = Math.round(Number(body.paginas));
+  if (!(paginas >= 1 && paginas <= 400)) return { erro: 'Faltou dizer quantas páginas o documento tinha.' };
+  const itens = camposValidos(body.campos).filter(function (cp) { return cp.quem && cp.pagina < paginas; }).map(function (cp) { return { quem: cp.quem, tipo: cp.tipo, pagina: cp.pagina, x: cp.x, y: cp.y, w: cp.w, h: cp.h }; });
+  // não mexe em updated_at: ele marca a versão do TEXTO do modelo, e o texto não mudou
+  await db.update('ct_modelos', { campos: itens.length ? { paginas: paginas, itens: itens, em: agoraIso() } : null }, { id: 'eq.' + m.id });
+  return { ok: true, campos: itens.length };
+}
+
 /* ---------------- conclusão, PDF e verificação ---------------- */
 // O PDF oficial sai daqui, do servidor, a partir do texto congelado e
 // dos registros de assinatura. Mesmo conteúdo = mesmo arquivo.
@@ -969,12 +1006,19 @@ function comAssinaturas(c, ass, blocos, opts) {
   const fim = blocos.findIndex(function (b) { return b.t === 'pagina'; });
   const campos = camposValidos(c.campos);
   if (campos.length) {
+    const comLugar = {};
     opts.campos = campos.map(function (cp) {
       const k = ass.findIndex(function (a) { return a.id === cp.assinatura_id || (cp.quem && quemDoCampo(a) === cp.quem); }), f = k >= 0 ? figs[k] : null;
+      if (k >= 0 && cp.tipo !== 'rubrica') comLugar[k] = true;
       const img = f ? (cp.tipo === 'rubrica' ? f.rubrica : f.assinatura) : null;
       return img ? { pagina: cp.pagina, x: cp.x, y: cp.y, w: cp.w, h: cp.h, img: img } : null;
     }).filter(Boolean);
-    return blocos;
+    // quem assinou e não ganhou um lugar marcado não some do documento: vai num quadro ao final
+    const semLugar = ass.map(function (a, k) { return a.status === 'assinado' && !comLugar[k] ? k : -1; }).filter(function (k) { return k >= 0; });
+    if (!semLugar.length) return blocos;
+    return blocos.slice(0, fim).concat([{ t: 'h2', x: 'Assinaturas' }, { t: 'assina', itens: semLugar.map(function (k) {
+      return { img: figs[k] ? figs[k].assinatura : null, sem: figs[k] ? '' : 'Assinado eletronicamente', nome: ass[k].nome, papel: ass[k].papel || '', nota: 'Assinado eletronicamente em ' + dataHoraBr(ass[k].assinado_em) };
+    }) }], blocos.slice(fim));
   }
   const quadro = [{ t: 'h2', x: 'Assinaturas' }, { t: 'assina', itens: ass.map(function (a, k) {
     const ok = a.status === 'assinado';
@@ -1069,5 +1113,5 @@ module.exports = {
   config, salvaConfig, modelos, salvaModelo, signatarios, salvaSignatario, minhaAssinatura, autorizar, revogar,
   gerar, lista, detalhe, reenviar, cancelar, assinarInterno, abrir, pedirCodigo, validarCodigo, assinarCliente,
   pdfInterno, pdfPublico, docxInterno, verificar, montaPdf, montaDocx, blocosDoTexto, linkDoSignatario, textoDoModelo, linkAtual,
-  evento, novoLink, porToken, resumoConferencia
+  evento, novoLink, porToken, resumoConferencia, salvaDesenho, desenhoDoTexto
 };
