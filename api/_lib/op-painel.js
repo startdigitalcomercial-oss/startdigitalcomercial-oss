@@ -147,9 +147,21 @@ async function painel(params, eu, ctx) {
     card('mrr_perdido', 'Receita recorrente perdida', a.mrr_perdido, b.mrr_perdido, 'brl', 'desce', { nota: a.sem_valor_churn ? a.sem_valor_churn + ' cancelamento' + (a.sem_valor_churn === 1 ? '' : 's') + ' sem valor registrado' : '' });
     card('mrr_upsell', 'Receita adicionada por upsell', a.mrr_upsell, b.mrr_upsell, 'brl', 'sobe');
   }
+  // de quantos em quantos saiu cada taxa (para o destaque mostrar "1 de 14")
+  cards.forEach(function (c) {
+    if (c.chave === 'taxa_renovacao') c.partes = [a.r.renovadas.length, a.r.elegiveis.length];
+    if (c.chave === 'taxa_churn') c.partes = [a.churnBase.length, a.m.base_ini.length];
+  });
+  // para os gráficos de barras: a carteira de cada gestor e a saúde da base, hoje
+  const porGestor = f.gestores.map(function (g) {
+    const n = ativosHoje.filter(function (c) { return c.gestor_id === g.id; }).length, o = g.capacidade ? pct(n, g.capacidade) : null, fx = faixaDeOcupacao(ctx, o);
+    return { id: g.id, nome: g.nome, cor: g.cor, ativos: n, onboarding: onbHoje.filter(function (c) { return c.gestor_id === g.id; }).length, capacidade: g.capacidade, ocupacao: o, faixa: fx[0], faixa_nome: fx[1] };
+  }).sort(function (x, y) { return y.ativos - x.ativos || x.nome.localeCompare(y.nome, 'pt-BR'); });
+  const vivos = f.clientes.filter(function (c) { return !noStatus(c, 'cancelado') && f.agora(c); }), saude = {};
+  B.SAUDE.forEach(function (s) { saude[s] = vivos.filter(function (c) { return (c.saude || 'saudavel') === s; }).length; });
   const evolucao = { base_ini: a.m.base_ini.length, novos: a.m.novos.length, reativados: a.m.reativados.length, retomados: a.m.retomados.length, transf_in: a.m.transf_in.length,
     churn: a.m.churn.length, suspensos: a.m.suspensos.length, transf_out: a.m.transf_out.length, ajuste: a.m.ajuste, base_fim: a.m.base_fim.length, crescimento: a.crescimento, crescimento_pct: pct(a.crescimento, a.m.base_ini.length) };
-  return { periodo: p, cards: cards, evolucao: evolucao, serie: serie(ctx, f, params.serie === 'mes' ? 'mes' : 'semana', p.ate_conta), filtros: opcoesDeFiltro(ctx, eu),
+  return { periodo: p, cards: cards, evolucao: evolucao, por_gestor: porGestor, saude: saude, serie: serie(ctx, f, params.serie === 'mes' ? 'mes' : 'semana', p.ate_conta), filtros: opcoesDeFiltro(ctx, eu),
     aviso: ctx.clientes.length ? '' : 'Ainda não há clientes na operação. Traga os clientes do Financeiro em Gestores de tráfego → Trazer clientes.' };
 }
 // 12 semanas (ou 12 meses) terminando no fim do período: base final, entradas e saídas de cada uma
