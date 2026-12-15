@@ -134,9 +134,36 @@ function gera(blocos, opts) {
   const paginas = [[]];
   let y = A - MARGEM;
   const nova = function () { paginas.push([]); y = A - MARGEM; };
+  // figuras (assinaturas e rubricas): cada uma entra uma vez no arquivo, mesmo usada em varias paginas
+  const figuras = [];
+  const registra = function (img) { let k = figuras.indexOf(img); if (k < 0) { figuras.push(img); k = figuras.length - 1; } return k; };
+  const corta = function (txt, tam, negrito, cabe) { txt = String(txt || ''); while (txt.length > 3 && largura(txt, tam, negrito) > cabe) txt = txt.slice(0, -4).trim() + '...'; return txt; };
+  let ultimaRub = -1;                                  // ate que pagina vao as rubricas (-1 = nenhuma)
 
   (blocos || []).forEach(function (b) {
     if (b.t === 'pagina') { if (paginas[paginas.length - 1].length) nova(); return; }
+    if (b.t === 'fimrubricas') { ultimaRub = paginas.length - 1; return; }
+    // QUADRO DE ASSINATURAS: duas por linha — a figura pousada na linha, o nome, o papel e a data
+    if (b.t === 'assina') {
+      const itens = b.itens || [], vao = 28, larg = (util - vao) / 2, alto = 106;
+      for (let k = 0; k < itens.length; k += 2) {
+        if (y - alto < MARGEM + RODAPE) nova();
+        const pg = paginas[paginas.length - 1], base = y - 64;
+        itens.slice(k, k + 2).forEach(function (it, j) {
+          const x0 = MARGEM + j * (larg + vao);
+          if (it.img) {
+            const esc = Math.min((larg - 20) / it.img.w, 56 / it.img.h), w = it.img.w * esc, h = it.img.h * esc;
+            pg.push({ img: registra(it.img), x: x0 + (larg - w) / 2, y: base - h * 0.28, w: w, h: h });   // a cursiva cruza a linha, como no papel
+          } else if (it.sem) pg.push({ x: x0 + 2, y: base + 7, tam: 8.5, negrito: false, txt: corta(it.sem, 8.5, false, larg), cinza: '0.45' });
+          pg.push({ traco: [x0, base, x0 + larg] });
+          pg.push({ x: x0, y: base - 13, tam: 9.5, negrito: true, txt: corta(it.nome, 9.5, true, larg) });
+          if (it.papel) pg.push({ x: x0, y: base - 24, tam: 8.5, negrito: false, txt: corta(it.papel, 8.5, false, larg), cinza: '0.35' });
+          if (it.nota) pg.push({ x: x0, y: base - 34, tam: 7.2, negrito: false, txt: corta(it.nota, 7.2, false, larg), cinza: '0.45' });
+        });
+        y -= alto;
+      }
+      return;
+    }
     if (b.t === 'linha') {
       if (y - 14 < MARGEM + RODAPE) nova();
       y -= 6; paginas[paginas.length - 1].push({ linha: y }); y -= 10; return;
@@ -165,6 +192,27 @@ function gera(blocos, opts) {
     y -= e.depois;
   });
 
+  // CAMPOS POSICIONADOS: figura colocada num ponto exato de uma pagina (medidas em fracao da folha, do alto para baixo)
+  const soltos = {};
+  (opts.campos || []).forEach(function (cp) {
+    const i = Math.round(Number(cp.pagina));
+    if (!cp.img || !(i >= 0 && i < paginas.length)) return;
+    const cx = cp.x * L, cw = cp.w * L, ch = cp.h * A, cy = A - cp.y * A - ch;
+    const esc = Math.min(cw / cp.img.w, ch / cp.img.h), w = cp.img.w * esc, h = cp.img.h * esc;
+    (soltos[i] = soltos[i] || []).push({ img: registra(cp.img), x: cx + (cw - w) / 2, y: cy + (ch - h) / 2, w: w, h: h });
+  });
+  const rubricas = (opts.rubricas || []).filter(Boolean);
+  rubricas.forEach(registra);
+  // so o desenho das paginas, sem gerar arquivo: e o que a tela de "posicionar assinaturas" mostra
+  if (opts.mapa) {
+    return { largura: L, altura: A, corpo: ultimaRub, paginas: paginas.map(function (itens) {
+      return itens.filter(function (it) { return it.txt !== undefined || it.runs || it.linha !== undefined; }).map(function (it) {
+        if (it.linha !== undefined) return { linha: it.linha };
+        return it.runs ? { x: it.x, y: it.y, tam: it.tam, runs: it.runs } : { x: it.x, y: it.y, tam: it.tam, negrito: !!it.negrito, txt: it.txt };
+      });
+    }) };
+  }
+
   // ---- escreve o arquivo ----
   const pedacos = [], desloc = [];
   let pos = 0;
@@ -175,6 +223,8 @@ function gera(blocos, opts) {
   poe('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
   const total = paginas.length;
   const idPagina = function (i) { return 5 + i * 2; };
+  const idFigura = function (k) { return 5 + total * 2 + k * 2; };   // k: a mascara do traco; k + 1: a tinta
+  const poeFigura = function (it) { return 'q ' + num(it.w) + ' 0 0 ' + num(it.h) + ' ' + num(it.x) + ' ' + num(it.y) + ' cm /Im' + it.img + ' Do Q\n'; };
   objeto(1, '<< /Type /Catalog /Pages 2 0 R >>');
   objeto(2, '<< /Type /Pages /Count ' + total + ' /Kids [' + paginas.map(function (_, i) { return idPagina(i) + ' 0 R'; }).join(' ') + '] >>');
   objeto(3, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
@@ -196,11 +246,23 @@ function gera(blocos, opts) {
         partes.push(Buffer.from('ET\n', 'latin1'));
         return;
       }
-      partes.push(Buffer.from('BT /' + (it.negrito ? 'F2' : 'F1') + ' ' + it.tam + ' Tf 0.1 g ' + num(it.x) + ' ' + num(it.y) + ' Td (', 'latin1'));
+      if (it.img !== undefined) { partes.push(Buffer.from(poeFigura(it), 'latin1')); return; }
+      if (it.traco) { partes.push(Buffer.from('0.55 G 0.6 w ' + num(it.traco[0]) + ' ' + num(it.traco[1]) + ' m ' + num(it.traco[2]) + ' ' + num(it.traco[1]) + ' l S\n', 'latin1')); return; }
+      partes.push(Buffer.from('BT /' + (it.negrito ? 'F2' : 'F1') + ' ' + it.tam + ' Tf ' + (it.cinza || '0.1') + ' g ' + num(it.x) + ' ' + num(it.y) + ' Td (', 'latin1'));
       partes.push(bytesDe(it.txt));
       partes.push(Buffer.from(') Tj ET\n', 'latin1'));
     });
+    (soltos[i] || []).forEach(function (it) { partes.push(Buffer.from(poeFigura(it), 'latin1')); });
+    // RUBRICAS: no pe de cada pagina do contrato, lado a lado, a direita
+    if (i <= ultimaRub && rubricas.length) {
+      let xr = L - MARGEM; const yr = opts.pe ? 72 : MARGEM + 26;
+      rubricas.forEach(function (img) {
+        const esc = Math.min(44 / img.w, 22 / img.h), w = img.w * esc, h = img.h * esc;
+        xr -= w; partes.push(Buffer.from(poeFigura({ img: registra(img), x: xr, y: yr, w: w, h: h }), 'latin1')); xr -= 8;
+      });
+    }
     let recursos = '/Font << /F1 3 0 R /F2 4 0 R >>';
+    if (figuras.length) recursos += ' /XObject << ' + figuras.map(function (_, k) { return '/Im' + k + ' ' + (idFigura(k) + 1) + ' 0 R'; }).join(' ') + ' >>';
     if (opts.pe) {
       // PE COM A MARCA: linha fina, o logo a esquerda e os dizeres ao lado
       const base = 34, lado = 24, xTxt = MARGEM + 104;
@@ -227,7 +289,17 @@ function gera(blocos, opts) {
     poe((idPagina(i) + 1) + ' 0 obj\n<< /Length ' + fluxo.length + ' >>\nstream\n'); poe(fluxo); poe('\nendstream\nendobj\n');
   });
 
-  const n = 5 + total * 2, ondeXref = pos;
+  // cada figura sao dois objetos: a MASCARA (onde ha traco, com a suavidade da caneta) e a TINTA (um ponto da cor da caneta)
+  const tinta = Buffer.from(opts.tinta || [16, 24, 64]);
+  figuras.forEach(function (f, k) {
+    desloc[idFigura(k)] = pos;
+    poe(idFigura(k) + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width ' + f.w + ' /Height ' + f.h + ' /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ' + f.alfa.length + ' >>\nstream\n');
+    poe(f.alfa); poe('\nendstream\nendobj\n');
+    desloc[idFigura(k) + 1] = pos;
+    poe((idFigura(k) + 1) + ' 0 obj\n<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask ' + idFigura(k) + ' 0 R /Length 3 >>\nstream\n');
+    poe(tinta); poe('\nendstream\nendobj\n');
+  });
+  const n = 5 + total * 2 + figuras.length * 2, ondeXref = pos;
   poe('xref\n0 ' + n + '\n0000000000 65535 f \n');
   for (let k = 1; k < n; k++) poe(String(desloc[k]).padStart(10, '0') + ' 00000 n \n');
   poe('trailer\n<< /Size ' + n + ' /Root 1 0 R >>\nstartxref\n' + ondeXref + '\n%%EOF\n');

@@ -278,7 +278,7 @@ const SEM_MODULO = ['login', 'dica_senha', 'usuarios_eu', 'aparencia_salvar', 'l
   // Comercial e mesmo assim precisa autorizar e ver o que assina.
   'ct_abrir', 'ct_codigo', 'ct_validar', 'ct_assinar', 'ct_pdf_publico', 'ct_verificar',
   'ct_tique', 'ct_parar', 'ct_fonte',
-  'ct_eu', 'ct_lista', 'ct_detalhe', 'ct_pdf', 'ct_docx', 'ct_assinar_interno', 'ct_minha_assinatura', 'ct_autorizar', 'ct_revogar',
+  'ct_eu', 'ct_lista', 'ct_detalhe', 'ct_pdf', 'ct_docx', 'ct_assinar_interno', 'ct_minha_assinatura', 'ct_autorizar', 'ct_revogar', 'ct_minha_visual',
   // Rotas que nem passam pela porta do painel: paginas do proprio
   // colaborador (beneficio, roleta) e retornos de servicos externos.
   'meu_space', 'sacar', 'webhook', 'play_roleta', 'play_girar', 'google_callback',
