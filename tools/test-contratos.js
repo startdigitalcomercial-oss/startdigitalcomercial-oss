@@ -605,6 +605,71 @@ const TABELAS = ['ct_envios', 'ct_visuais', 'ct_eventos', 'ct_assinaturas', 'ct_
   check('dias uteis: sabado, domingo e feriado nacional de data fixa nao contam', libR.diaUtil('2027-03-05', cfgP) && !libR.diaUtil('2027-03-06', cfgP) && !libR.diaUtil('2027-03-07', cfgP) && !libR.diaUtil('2027-12-25', cfgP) && !libR.diaUtil('2028-09-07', cfgP) && libR.uteisEntre('2027-03-05', '2027-03-08', cfgP) === 1 && libR.proximoUtil('2027-03-05', cfgP, 1) === '2027-03-08');
   check('o relogio usa o horario de Sao Paulo (23h de la ainda e o mesmo dia, mesmo ja sendo outro dia em UTC)', (function () { process.env.CT_RELOGIO_TESTE = '1'; const r = libR.relogio('2027-03-06T02:00:00Z'); return r.dia === '2027-03-05' && r.hora === 23; })());
 
+  console.log('\n-- assinatura visual: cursiva, rubrica e o desenho dentro do PDF --');
+  const libV = require('../api/_lib/ct-visual.js');
+  // uma figura PNG de teste: um traco ondulado (ou, se "cheio", um borrao que cobre tudo)
+  const rabisco = function (w, h, cheio) {
+    const t = Buffer.alloc(w * h);
+    if (cheio) t.fill(255);
+    else for (let x = 10; x < w - 10; x++) { const y = Math.round(h / 2 + Math.sin(x / 14) * h / 4); for (let k = -2; k <= 2; k++) t[(y + k) * w + x] = 255; }
+    return 'data:image/png;base64,' + libV.fazPng(w, h, t).toString('base64');
+  };
+  const FIG = { tipo: 'cursiva', estilo: 2, assinatura: rabisco(600, 200), rubrica: rabisco(240, 160) };
+  const v1 = libV.limpa(FIG);
+  check('a figura da assinatura e aberta, conferida e refeita do zero (com a mascara que o PDF usa)', !!v1 && v1.tipo === 'cursiva' && v1.estilo === 2 && v1.a.w === 600 && v1.a.h === 200 && !!v1.a.alfa && !!libV.lePng(Buffer.from(v1.a.png, 'base64')) && v1.r.w === 240);
+  check('folha em branco, borrao, figura gigante e arquivo que nao e PNG sao recusados', libV.limpa({ assinatura: 'data:image/png;base64,' + libV.fazPng(600, 200, Buffer.alloc(120000)).toString('base64') }) === null &&
+    libV.limpa({ assinatura: rabisco(600, 200, true) }) === null && libV.limpa({ assinatura: rabisco(1200, 400) }) === null && libV.limpa({ assinatura: 'data:image/jpeg;base64,AAAA' }) === null &&
+    libV.limpa({ assinatura: 'data:image/png;base64,' + Buffer.from('isto nao e uma figura').toString('base64') }) === null && libV.limpa(null) === null);
+  check('sem rubrica a assinatura vale; rubrica ruim e ignorada', libV.limpa({ assinatura: FIG.assinatura, rubrica: 'x' }).r === null);
+  check('a senha mestra nao escolhe assinatura (nao e uma pessoa)', (await cm('ct_minha_visual', FIG, T))._status === 403);
+  check('sem a rubrica o signatario interno nao salva', (await cm('ct_minha_visual', { tipo: 'cursiva', estilo: 1, assinatura: FIG.assinatura }, CLOVIS.token)).ok === false);
+  const svV = await cm('ct_minha_visual', FIG, CLOVIS.token);
+  const minhaV = await cm('ct_minha_assinatura', null, CLOVIS.token);
+  check('o Clóvis escolhe a assinatura e a rubrica uma vez, e o painel mostra de volta', svV.ok === true && /^data:image\/png;base64,/.test(minhaV.visual.assinatura) && /^data:image\/png;base64,/.test(minhaV.visual.rubrica) &&
+    (await cm('ct_minha_assinatura', null, DANIELA.token)).visual === null, svV);
+  for (const p of [CLOVIS, DANIELA, RAISSA]) await cm('ct_autorizar', { senha: SEN, aceite: true }, p.token);
+  await limpaCaixas();
+  const gFig = await cm('ct_gerar', Object.assign({ idem: idem() }, NOVO, { email: 'visual.' + SUF + '@exemplo.test' }), BARBARA.token);
+  const tokFig = (String((await emails())[0].text).match(/\/assinar\/([A-Za-z0-9_-]{40,60})/) || [])[1];
+  const assFig = await banco('ct_assinaturas', 'GET', 'contrato_id=eq.' + gFig.id);
+  const doClovis = assFig.filter((a) => a.user_id === CLOVIS.uid)[0], daDaniela = assFig.filter((a) => a.user_id === DANIELA.uid)[0];
+  check('a assinatura automatica do Clóvis ja leva a figura dele, copiada para o contrato; a da Daniela (que nao escolheu) vai sem', doClovis.status === 'assinado' && !!doClovis.visual && !!doClovis.visual.a.alfa && daDaniela.status === 'assinado' && !daDaniela.visual);
+  await cm('ct_codigo', { t: tokFig, canal: 'email' }, '');
+  await cm('ct_validar', { t: tokFig, codigo: (String((await ultimoEmail()).text).match(/\b(\d{6})\b/) || [])[1] }, '');
+  const asFig = await cm('ct_assinar', { t: tokFig, nome: 'Pessoa Exemplo', li: true, aceite: true, visual: { tipo: 'desenho', assinatura: rabisco(600, 200), rubrica: rabisco(240, 160) } }, '');
+  const dFig = await cm('ct_detalhe', null, T, { id: gFig.id });
+  const cliFig = dFig.assinaturas.filter((a) => a.tipo === 'cliente')[0];
+  check('o cliente assina com a figura desenhada e a rubrica; o painel recebe a figura para mostrar, sem os dados internos do PDF', asFig.ok && asFig.concluido === true && !!cliFig.visual && cliFig.visual.tipo === 'desenho' &&
+    /^data:image\/png/.test(cliFig.visual.assinatura) && JSON.stringify(dFig).indexOf('"alfa"') < 0 && /assinatura desenhada e rubrica/.test(dFig.eventos.map((e) => e.texto).join('|')), asFig);
+  const cFig = (await banco('ct_contratos', 'GET', 'id=eq.' + gFig.id))[0];
+  const pdfFig = (await cm('ct_pdf', null, BARBARA.token, { id: gFig.id })).pdf, txtFig = pdfFig.toString('latin1');
+  check('o PDF final traz o quadro "Assinaturas" com as figuras (2 pessoas com assinatura e rubrica = 4 figuras)', cFig.pdf_layout === 4 && /\(Assinaturas\) Tj/.test(txtFig) && (txtFig.match(/\/SMask \d+ 0 R/g) || []).length === 4 &&
+    /Assinado eletronicamente em/.test(txtFig) && (txtFig.match(/\/Im\d+ Do/g) || []).length >= 4, [cFig.pdf_layout, (txtFig.match(/\/SMask \d+ 0 R/g) || []).length, (txtFig.match(/\/Im\d+ Do/g) || []).length]);
+  check('e continua batendo com o hash guardado na conclusao (gerar de novo da o mesmo arquivo)', crypto.createHash('sha256').update(pdfFig).digest('hex') === cFig.pdf_hash);
+  await cm('ct_minha_visual', { tipo: 'cursiva', estilo: 3, assinatura: rabisco(500, 180), rubrica: rabisco(200, 140) }, CLOVIS.token);
+  check('o Clóvis troca de assinatura e o contrato ja assinado NAO muda (o PDF continua identico)', crypto.createHash('sha256').update((await cm('ct_pdf', null, BARBARA.token, { id: gFig.id })).pdf).digest('hex') === cFig.pdf_hash);
+  await banco('ct_contratos', 'PATCH', 'id=eq.' + gFig.id, { pdf_layout: 3 });
+  const pAntigo = (await cm('ct_pdf', null, BARBARA.token, { id: gFig.id })).pdf.toString('latin1');
+  check('contrato fechado no desenho antigo continua saindo como era (sem figuras)', !/\/SMask/.test(pAntigo) && !/\(Assinaturas\) Tj/.test(pAntigo));
+  await banco('ct_contratos', 'PATCH', 'id=eq.' + gFig.id, { pdf_layout: 4, campos: [{ quem: 'cliente', tipo: 'assinatura', pagina: 0, x: 0.55, y: 0.8, w: 0.3, h: 0.06 },
+    { quem: 'u:' + CLOVIS.uid, tipo: 'rubrica', pagina: 0, x: 0.1, y: 0.9, w: 0.08, h: 0.04 }, { quem: 'cliente', tipo: 'assinatura', pagina: 99, x: 0.1, y: 0.1, w: 0.2, h: 0.05 }, { bobagem: true }] });
+  const pPos = (await cm('ct_pdf', null, BARBARA.token, { id: gFig.id })).pdf.toString('latin1');
+  check('com posicoes escolhidas, cada figura vai no lugar marcado (posicao invalida e ignorada) e o quadro padrao nao aparece', !/\(Assinaturas\) Tj/.test(pPos) && (pPos.match(/\/Im\d+ Do/g) || []).length === 2, (pPos.match(/\/Im\d+ Do/g) || []).length);
+  await banco('ct_contratos', 'PATCH', 'id=eq.' + gFig.id, { campos: null });
+  await limpaCaixas();
+  const gSem = await cm('ct_gerar', Object.assign({ idem: idem() }, NOVO, { email: 'semfigura.' + SUF + '@exemplo.test' }), BARBARA.token);
+  const tokSem = (String((await emails())[0].text).match(/\/assinar\/([A-Za-z0-9_-]{40,60})/) || [])[1];
+  await cm('ct_codigo', { t: tokSem, canal: 'email' }, '');
+  await cm('ct_validar', { t: tokSem, codigo: (String((await ultimoEmail()).text).match(/\b(\d{6})\b/) || [])[1] }, '');
+  const asSem = await cm('ct_assinar', { t: tokSem, nome: 'Pessoa Exemplo', li: true, aceite: true, visual: { assinatura: 'data:image/png;base64,AAAA' } }, '');
+  const pSem = (await cm('ct_pdf', null, BARBARA.token, { id: gSem.id })).pdf.toString('latin1');
+  check('se a figura nao vier (ou vier estragada), a assinatura eletronica vale do mesmo jeito; no quadro fica "Assinado eletronicamente"', asSem.ok === true && asSem.concluido === true && /\(Assinado eletronicamente\) Tj/.test(pSem) && (pSem.match(/\/SMask \d+ 0 R/g) || []).length === 2, asSem);
+  const SITE = process.env.BASE_URL || 'http://localhost:3000';
+  const fN9 = await fetch(SITE + '/api/comercial?action=ct_fonte&n=9'), fN1 = await fetch(SITE + '/api/comercial?action=ct_fonte&n=1');
+  const bN1 = Buffer.from(await fN1.arrayBuffer());
+  check('as letras cursivas saem do proprio sistema, e so se o arquivo for exatamente o esperado (arquivo diferente e recusado)', fN9.status === 404 &&
+    ((fN1.status === 200 && /font\/woff2/.test(fN1.headers.get('content-type') || '') && crypto.createHash('sha256').update(bN1).digest('hex') === 'c59dc73d29daf142ef2431f455d21464172374aa750d793a79d608735db2d856') || fN1.status === 502), [fN9.status, fN1.status]);
+
   console.log('\n-- arquivos --');
   const raiz = path.join(__dirname, '..');
   const sql = fs.readFileSync(path.join(raiz, 'sql', '2026-12-06-contratos.sql'), 'utf8').replace(/--.*$/gm, '');
@@ -619,7 +684,7 @@ const TABELAS = ['ct_envios', 'ct_visuais', 'ct_eventos', 'ct_assinaturas', 'ct_
   const sql3 = fs.readFileSync(path.join(raiz, 'sql', '2026-12-08-contratos-links-e-personalizacao.sql'), 'utf8').replace(/--.*$/gm, '');
   check('a migracao de links e personalizacao so acrescenta 3 colunas em ct_contratos', (sql3.match(/alter table public\.ct_contratos add column if not exists/g) || []).length === 3 && !/drop\s|delete\s+from|create table|alter table public\.(?!ct_contratos)/i.test(sql3));
   const tela = fs.readFileSync(path.join(raiz, 'public', 'assinar.html'), 'utf8');
-  check('a comemoracao da assinatura respeita quem pediu menos animacao e nao carrega nada de fora', /prefers-reduced-motion/.test(tela) && /as-festa/.test(tela) && !/<script[^>]+src=|https?:\/\/(?!www\.w3\.org)/.test(tela));
+  check('a comemoracao da assinatura respeita quem pediu menos animacao e a pagina nao carrega nada de fora (so arquivos do proprio sistema)', /prefers-reduced-motion/.test(tela) && /as-festa/.test(tela) && !/<script[^>]+src=(?!"\/js\/)|https?:\/\/(?!www\.w3\.org)/.test(tela) && !/https?:\/\//.test(fs.readFileSync(path.join(raiz, 'public', 'js', 'assinatura-visual.js'), 'utf8')));
   check('nenhum provedor externo de assinatura no codigo', !/clicksign|zapsign|docusign|autentique|d4sign|adobe/i.test(lib + fonte));
   check('continua sem funcao nova na Vercel (12 arquivos em api/) e sem dependencia', fs.readdirSync(path.join(raiz, 'api')).filter((x) => /\.js$/.test(x)).length === 12 && !JSON.parse(fs.readFileSync(path.join(raiz, 'package.json'), 'utf8')).dependencies);
   const pag = fs.readFileSync(path.join(raiz, 'public', 'assinar.html'), 'utf8');
