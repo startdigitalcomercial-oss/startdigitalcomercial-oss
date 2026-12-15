@@ -38,6 +38,7 @@ const send = require('./send');
 const meta = require('./meta');
 const pdf = require('./pdf');
 const docx = require('./docx');
+const regua = require('./ct-regua');
 
 const CONSENTIMENTO = {
   versao: '2026-12-01',
@@ -54,7 +55,7 @@ const STATUS_NOME = {
   cancelado: 'Cancelado', expirado: 'Expirado', substituido: 'Substituído'
 };
 const CAMPOS = ['cliente_nome', 'razao_social', 'documento', 'cnpj', 'cpf', 'endereco', 'responsavel', 'email', 'whatsapp',
-  'servico', 'valor', 'condicoes', 'bonus', 'data_inicio', 'closer', 'observacoes', 'codigo', 'data_hoje'];
+  'servico', 'valor', 'setup', 'mensalidade', 'vencimento', 'condicoes', 'bonus', 'data_inicio', 'closer', 'observacoes', 'codigo', 'data_hoje'];
 // O desenho atual do PDF. Contrato concluido guarda com qual desenho
 // foi fechado, para continuar saindo igual ao que o cliente recebeu.
 const PDF_LAYOUT = 3;
@@ -123,7 +124,7 @@ async function config() {
   let v = {};
   try { const r = await db.selectOne('settings', { key: 'eq.contratos', select: 'value' }); if (r && r.value && typeof r.value === 'object') v = r.value; } catch (e) { }
   const dias = Number(v.validade_dias);
-  return { auto_personalizado: v.auto_personalizado === true, validade_dias: dias >= 1 && dias <= 90 ? Math.round(dias) : 15 };
+  return { auto_personalizado: v.auto_personalizado === true, validade_dias: dias >= 1 && dias <= 90 ? Math.round(dias) : 15, automacao: regua.normaliza(v.automacao) };
 }
 async function salvaConfig(patch) {
   const novo = Object.assign({}, await config(), patch || {});
@@ -393,23 +394,15 @@ async function manda(c, canal, assunto, texto) {
     return { status: r.status === 'enviado' ? 'enviado' : 'falhou', erro: r.error || null };
   } catch (e) { return { status: 'falhou', erro: e.message }; }
 }
-// Um canal falhar NÃO invalida o contrato: cada um tem o seu resultado.
-async function enviaConvite(c, url, canais, autor) {
-  const nome = u.firstName(c.responsavel || c.cliente_nome);
-  const envio = Object.assign({}, c.envio || {});
-  for (const canal of canais) {
-    const r = canal === 'email'
-      ? await manda(c, 'email', 'Seu contrato com a Start está pronto',
-          'Olá, ' + nome + '.\n\nSeu contrato está disponível para revisão e assinatura.\n\nRevisar e assinar:\n' + url +
-          '\n\nApós a conclusão você receberá uma cópia final.\n\nStart Digital')
-      : await manda(c, 'whatsapp', '',
-          'Olá, ' + nome + '! 👋\n\nSeu contrato com a Start está pronto para assinatura.\n\nRevise e assine pelo link:\n' + url + '\n\nO processo leva poucos minutos.');
-    envio[canal] = { status: r.status, em: agoraIso() };
-    await evento(c.id, 'envio_' + canal, (canal === 'email' ? 'E-mail' : 'WhatsApp') + (r.status === 'enviado' ? ' enviado' : (r.status === 'sem_destino' ? ' não enviado (sem contato)' : ' NÃO enviado (falha no envio)')), autor);
-  }
-  await db.update('ct_contratos', { envio: envio, updated_at: agoraIso() }, { id: 'eq.' + c.id });
-  return envio;
+// O QUE A CLOSER CONFERE antes de enviar (a "conferência final"). O servidor
+// monta o resumo com os dados REAIS do pedido; a tela mostra, a closer marca
+// item por item e devolve o MESMO resumo. Se qualquer dado mudar no caminho,
+// os dois deixam de bater e a conferência anterior não vale mais.
+function resumoConferencia(d) {
+  return { setup: d.setup ? dinheiro(d.setup) : 'Sem setup', mensalidade: d.mensalidade ? dinheiro(d.mensalidade) : 'Sem mensalidade',
+    vencimento: d.vencimento ? 'Dia ' + d.vencimento : 'Sem dia de vencimento', signatario: d.signatario };
 }
+const ITENS_CONFERENCIA = ['setup', 'mensalidade', 'vencimento', 'signatario'];
 
 /* ============================================================
    GERAR E ENVIAR
@@ -482,8 +475,17 @@ async function gerar(body, autor, req, opts) {
   // sem nenhum contato não há como mandar o link nem o código de verificação
   if (!dados.email && !dados.whatsapp) return { erro: 'Informe o e-mail ou o WhatsApp do cliente: é por ali que ele recebe o link e o código.' };
   if (!dados.servico) return { erro: 'Diga qual é o serviço contratado.' };
-  const centavos = meta.centavosDe(body.valor);
-  if (centavos === null || centavos <= 0) return { erro: 'Não entendi o valor. Escreva assim: 3.500,00' };
+  // SETUP, MENSALIDADE e VENCIMENTO: cada um pode não existir (aí o contrato diz isso com todas as letras)
+  const vazio = function (v) { return v == null || String(v).trim() === ''; };
+  const setup = vazio(body.setup) ? null : meta.centavosDe(body.setup), mensalidade = vazio(body.mensalidade) ? null : meta.centavosDe(body.mensalidade);
+  if (!vazio(body.setup) && (setup === null || setup < 0)) return { erro: 'Não entendi o valor do setup. Escreva assim: 1.500,00' };
+  if (!vazio(body.mensalidade) && (mensalidade === null || mensalidade < 0)) return { erro: 'Não entendi o valor da mensalidade. Escreva assim: 1.250,00' };
+  const vencimento = vazio(body.vencimento) ? null : Number(String(body.vencimento).replace(/\D+/g, ''));
+  if (vencimento !== null && !(Number.isInteger(vencimento) && vencimento >= 1 && vencimento <= 31)) return { erro: 'O dia de vencimento vai de 1 a 31.' };
+  // o "valor" do contrato: o que foi escrito; em branco, vale a mensalidade (ou o setup)
+  const centavos = vazio(body.valor) ? (mensalidade || setup || null) : meta.centavosDe(body.valor);
+  if (centavos === null || centavos <= 0) return { erro: vazio(body.valor) ? 'Informe a mensalidade, o setup ou o valor do contrato.' : 'Não entendi o valor. Escreva assim: 3.500,00' };
+  const resumo = resumoConferencia({ setup: setup, mensalidade: mensalidade, vencimento: vencimento, signatario: dados.responsavel });
 
   // de QUEM é o contrato: da closer logada; o gestor pode escolher
   let closerId = autor.membro && autor.membro.funcao === 'closer' ? autor.membro.id : (limpa(body.closer_id, 60) || null);
@@ -520,7 +522,8 @@ async function gerar(body, autor, req, opts) {
     bonus: escolhidos.length ? textoDosBonus(escolhidos) : SEM_BONUS,
     documento: docFormatado(dados.documento), cnpj: docFormatado(dados.documento), cpf: docFormatado(dados.documento),
     razao_social: dados.razao_social || dados.cliente_nome, whatsapp: dados.whatsapp,
-    valor: dinheiro(centavos), data_inicio: dataBr(dados.data_inicio), closer: closerNome, codigo: codigo, data_hoje: dataBr(meta.hojeSP())
+    valor: dinheiro(centavos), setup: setup ? dinheiro(setup) : 'não há', mensalidade: mensalidade ? dinheiro(mensalidade) : 'não há', vencimento: vencimento ? 'dia ' + vencimento : 'não se aplica',
+    data_inicio: dataBr(dados.data_inicio), closer: closerNome, codigo: codigo, data_hoje: dataBr(meta.hojeSP())
   }));
   const obrigatorios = r.faltando.filter(function (c) { return ['condicoes', 'observacoes'].indexOf(c) < 0; });
   if (obrigatorios.length) return { erro: 'O modelo pede um dado que ficou em branco: ' + obrigatorios.join(', ').replace(/_/g, ' ') + '.' };
@@ -531,17 +534,24 @@ async function gerar(body, autor, req, opts) {
   if (previa) {
     const podeAutoP = tipo === 'padrao' || cfg.auto_personalizado;
     return { texto: r.texto, tipo: tipo, personalizado: !!editado, modelo_nome: modelo.nome, versao: versao, codigo: codigo,
+      // o que a closer vai conferir antes de enviar — os dados reais DESTE pedido
+      conferencia: resumo, cliente_nome: dados.cliente_nome, contatos: { whatsapp: dados.whatsapp, email: dados.email },
       valor: dinheiro(centavos), bonus: escolhidos.map(function (b) { return b.nome; }),
       signatarios: (await signatarios(true)).map(function (s) { return { nome: s.nome, papel: s.cargo || 'Start Digital', automatica: !!(podeAutoP && s.autorizado) }; })
         .concat([{ nome: dados.responsavel, papel: 'Contratante', automatica: false, cliente: true }]),
       rodape: ['Assinatura eletrônica, conforme ' + BASE_LEGAL + '.', 'Hash do documento original (SHA-256): calculado no envio', 'Validação: ' + u.appUrl() + '/verificar/' + codigo] };
   }
+  // CONFERÊNCIA FINAL: sem os quatro itens marcados, ou com dados diferentes dos conferidos, nada é enviado
+  const conf = body.conferencia && typeof body.conferencia === 'object' ? body.conferencia : {}, marcados = conf.marcados || {}, vistos = conf.dados || {};
+  if (!ITENS_CONFERENCIA.every(function (k) { return marcados[k] === true; })) return { erro: 'Confira e marque as quatro informações antes de enviar: setup, mensalidade, vencimento e nome do signatário.', status: 409 };
+  if (!ITENS_CONFERENCIA.every(function (k) { return vistos[k] === resumo[k]; })) return { erro: 'Os dados do contrato mudaram depois da conferência. Confira de novo antes de enviar.', status: 409 };
   const q = quem(req);
   const uid = (autor.sessao && autor.sessao.uid) || null;
   const venda = limpa(body.venda_id, 60) || null, lead = limpa(body.lead_id, 60) || null;
   const c = await db.insert('ct_contratos', Object.assign({}, dados, {
     codigo: codigo, versao: versao, substitui_id: anterior ? anterior.id : null, status: 'aguardando', tipo: tipo,
-    modelo_id: modelo.id, modelo_nome: modelo.nome, valor_centavos: centavos,
+    modelo_id: modelo.id, modelo_nome: modelo.nome, valor_centavos: centavos, setup_centavos: setup || null, mensalidade_centavos: mensalidade || null, vencimento_dia: vencimento,
+    conferencia: { por: autor.nome || 'senha mestra', em: agoraIso(), versao: versao, dados: Object.assign({}, resumo, { whatsapp: dados.whatsapp, email: dados.email }) },
     corpo: r.texto, hash: sha256(r.texto), bonus: escolhidos, closer_id: closerId, closer_nome: closerNome,
     // de qual "versão" do modelo nasceu; e, se a closer alterou cláusulas, o
     // original e o alterado ficam guardados (para um dia comparar lado a lado)
@@ -552,7 +562,9 @@ async function gerar(body, autor, req, opts) {
   await evento(c.id, 'criado', 'Contrato ' + codigo + ' (versão ' + versao + ') gerado por ' + (autor.nome || 'senha mestra') + ' — modelo "' + modelo.nome + '"' +
     (escolhidos.length ? ' — bônus: ' + escolhidos.map(function (b) { return b.nome; }).join(', ') : '') +
     (editado ? ' — com cláusulas alteradas só neste contrato (personalizado)' : ''), autor.nome, q.ip);
+  await evento(c.id, 'conferido', 'Conferência final feita por ' + (autor.nome || 'senha mestra') + ' — setup: ' + resumo.setup + '; mensalidade: ' + resumo.mensalidade + '; vencimento: ' + resumo.vencimento.toLowerCase() + '; signatário: ' + resumo.signatario, autor.nome, q.ip);
   if (anterior && anterior.status !== 'cancelado') {
+    await regua.encerra(anterior.id, 'substituido', autor.nome);
     await db.update('ct_contratos', { status: 'substituido', updated_at: agoraIso() }, { id: 'eq.' + anterior.id });
     await evento(anterior.id, 'substituido', 'Substituído pela versão ' + versao + ' (' + codigo + ')', autor.nome, q.ip);
   }
@@ -578,8 +590,9 @@ async function gerar(body, autor, req, opts) {
   }
   await db.insert('ct_assinaturas', { contrato_id: c.id, tipo: 'cliente', nome: dados.responsavel, papel: 'Contratante', ordem: 100, status: 'pendente' });
 
+  // ENVIO AUTOMÁTICO pelos dois canais + início do acompanhamento (a closer não clica em mais nada)
   const link = await novoLink(c.id, cfg.validade_dias);
-  const envio = await enviaConvite(c, link.url, ['email', 'whatsapp'], autor.nome);
+  const envio = await regua.envioInicial(c, link.url, autor.nome);
   await meta.avisa('ct');
   return { id: c.id, codigo: codigo, envio: envio };
 }
@@ -589,12 +602,14 @@ function podeVer(c, autor) { return autor.gestor || (autor.membro && autor.membr
 
 async function lista(params, autor) {
   params = params || {};
-  const q = { select: 'id,codigo,versao,status,tipo,cliente_nome,servico,valor_centavos,closer_id,closer_nome,expira_em,envio,created_at,updated_at,concluido_em,personalizacao', order: 'created_at.desc' };
+  // rede de segurança do agendador: quem está com a tela aberta também faz a régua andar (com freio)
+  try { await regua.agendador(); await regua.tique(); } catch (e) { console.error('[contratos/tique]', e.message); }
+  const q = { select: 'id,codigo,versao,status,tipo,cliente_nome,servico,valor_centavos,closer_id,closer_nome,expira_em,envio,created_at,updated_at,concluido_em,personalizacao,regua', order: 'created_at.desc' };
   if (!autor.gestor && !autor.signatario) q.closer_id = 'eq.' + ((autor.membro && autor.membro.id) || '00000000-0000-0000-0000-000000000000');
   const contratos = await db.select('ct_contratos', q);
   const ids = contratos.map(function (c) { return c.id; });
   const ass = ids.length ? await db.select('ct_assinaturas', { contrato_id: 'in.(' + ids.join(',') + ')', select: 'contrato_id,tipo,nome,status,ordem', order: 'ordem.asc' }) : [];
-  const selo = sha256(JSON.stringify([contratos.map(function (c) { return [c.id, c.status, c.updated_at]; }), ass.map(function (a) { return [a.contrato_id, a.nome, a.status]; })])).slice(0, 16);
+  const selo = sha256(JSON.stringify([contratos.map(function (c) { return [c.id, c.status, c.updated_at, c.regua && c.regua.manual]; }), ass.map(function (a) { return [a.contrato_id, a.nome, a.status]; })])).slice(0, 16);
   if (params.selo && params.selo === selo) return { igual: true, selo: selo };
   const linhas = contratos.map(function (c) {
     const meus = ass.filter(function (a) { return a.contrato_id === c.id; });
@@ -602,6 +617,8 @@ async function lista(params, autor) {
     return { id: c.id, codigo: c.codigo, versao: c.versao, status: st, status_nome: STATUS_NOME[st], tipo: c.tipo, alterado: !!c.personalizacao,
       cliente_nome: c.cliente_nome, servico: c.servico, valor_centavos: Number(c.valor_centavos) || 0, closer_id: c.closer_id, closer_nome: c.closer_nome || '',
       created_at: c.created_at, envio: c.envio || {},
+      // 7 lembretes sem assinatura: a closer precisa acompanhar na mão
+      manual: !!(c.regua && c.regua.manual && (st === 'aguardando' || st === 'parcial' || st === 'expirado')),
       assinadas: meus.filter(function (a) { return a.status === 'assinado'; }).length, total: meus.length,
       partes: meus.map(function (a) { return { nome: a.nome, tipo: a.tipo, ok: a.status === 'assinado' }; }) };
   });
@@ -614,12 +631,17 @@ async function detalhe(id, autor) {
   const c = await db.selectOne('ct_contratos', { id: 'eq.' + limpa(id, 60), select: '*' });
   if (!c) return { erro: 'Contrato não encontrado.', status: 404 };
   if (!podeVer(c, autor)) return { erro: 'Você não tem acesso a esse contrato.', status: 403 };
-  const [ass, evs] = await Promise.all([
+  const [ass, evs, envios, cfg] = await Promise.all([
     db.select('ct_assinaturas', { contrato_id: 'eq.' + c.id, select: '*', order: 'ordem.asc' }),
-    db.select('ct_eventos', { contrato_id: 'eq.' + c.id, select: 'tipo,texto,autor,created_at', order: 'created_at.asc' })
+    db.select('ct_eventos', { contrato_id: 'eq.' + c.id, select: 'tipo,texto,autor,created_at', order: 'created_at.asc' }),
+    db.select('ct_envios', { contrato_id: 'eq.' + c.id, select: '*' }).catch(function () { return []; }),
+    config()
   ]);
   const st = statusDe(c, ass);
   return {
+    // o acompanhamento automático da assinatura (régua de lembretes)
+    acompanhamento: regua.acompanhamento(c, ass, envios, cfg.automacao),
+    mexe: !!(autor.gestor || (autor.membro && autor.membro.id === c.closer_id)),
     contrato: { id: c.id, codigo: c.codigo, versao: c.versao, status: st, status_nome: STATUS_NOME[st], tipo: c.tipo, modelo_nome: c.modelo_nome,
       cliente_nome: c.cliente_nome, razao_social: c.razao_social || '', documento: docFormatado(c.documento), responsavel: c.responsavel,
       endereco: c.endereco || '', bonus: Array.isArray(c.bonus) ? c.bonus : [],
@@ -628,6 +650,8 @@ async function detalhe(id, autor) {
       texto_editado: c.personalizacao && (autor.gestor || (autor.membro && autor.membro.id === c.closer_id)) ? c.personalizacao.editado : null,
       link_vencido: !!(c.expira_em && new Date(c.expira_em).getTime() < Date.now()),
       email: c.email || '', whatsapp: c.whatsapp || '', servico: c.servico, valor_centavos: Number(c.valor_centavos) || 0, condicoes: c.condicoes || '',
+      setup_centavos: c.setup_centavos == null ? null : Number(c.setup_centavos), mensalidade_centavos: c.mensalidade_centavos == null ? null : Number(c.mensalidade_centavos), vencimento_dia: c.vencimento_dia || null,
+      conferido_por: c.conferencia ? c.conferencia.por : '', conferido_em: c.conferencia ? c.conferencia.em : null,
       data_inicio: c.data_inicio, observacoes: c.observacoes || '', closer_id: c.closer_id, closer_nome: c.closer_nome || '', criado_por_nome: c.criado_por_nome || '',
       created_at: c.created_at, concluido_em: c.concluido_em, expira_em: c.expira_em, envio: c.envio || {}, corpo: c.corpo,
       // o hash completo é coisa de auditoria: na tela vai só o começo
@@ -652,8 +676,7 @@ async function reenviar(id, canais, autor) {
   if (!canais.length) canais = ['email', 'whatsapp'];
   // O link antigo morre e nasce um novo (com validade nova).
   const link = await novoLink(c.id, (await config()).validade_dias);
-  await evento(c.id, 'reenvio', 'Solicitação reenviada por ' + (autor.nome || 'senha mestra') + ' (link anterior invalidado)', autor.nome);
-  const envio = await enviaConvite(c, link.url, canais, autor.nome);
+  const envio = await regua.reenvio(c, link.url, canais, autor.nome);
   await meta.avisa('ct');
   return { envio: envio };
 }
@@ -714,6 +737,7 @@ async function cancelar(id, autor) {
   if (!autor.gestor && !(autor.membro && autor.membro.id === c.closer_id)) return { erro: 'Esse contrato não é seu.', status: 403 };
   if (c.status === 'concluido') return { erro: 'Contrato concluído não é cancelado: ele já foi assinado por todos. Se precisar trocar, gere uma nova versão.' };
   if (c.status === 'cancelado' || c.status === 'substituido') return { ok: true };
+  await regua.encerra(c.id, 'cancelado', autor.nome);
   await db.update('ct_contratos', { status: 'cancelado', token_hash: null, updated_at: agoraIso() }, { id: 'eq.' + c.id });
   await evento(c.id, 'cancelado', 'Contrato cancelado por ' + (autor.nome || 'senha mestra') + ' (link de assinatura invalidado)', autor.nome);
   await meta.avisa('ct');
@@ -847,6 +871,8 @@ async function assinarCliente(token, body, req) {
   await evento(c.id, 'aceite', 'Cliente aceitou os termos (consentimento versão ' + CONSENTIMENTO.versao + ')', nome, q.ip);
   await evento(c.id, 'assinado_cliente', nome + ' assinou o contrato', nome, q.ip);
   const fim = await fechaSeCompleto(c.id);
+  // ainda falta alguém da Start: o cliente recebe a confirmação de que a assinatura dele chegou
+  if (!fim.concluido) { try { await regua.assinaturaRecebida(c, a); } catch (e) { console.error('[contratos/recebida]', e.message); } }
   await meta.avisa('ct');
   return { ok: true, concluido: fim.concluido, link: fim.url || null };
 }
@@ -936,10 +962,8 @@ async function fechaSeCompleto(contratoId) {
   await evento(c.id, 'concluido', 'Contrato concluído: todas as assinaturas registradas. PDF final gerado.', 'sistema');
   // a cópia final vai por um link NOVO (o link de assinatura deixa de valer)
   const link = await novoLink(c.id, 30);
-  const nome = u.firstName(c.responsavel || c.cliente_nome);
-  const r1 = await manda(c, 'email', 'Seu contrato com a Start foi concluído', 'Olá, ' + nome + '.\n\nSeu contrato com a Start foi concluído, com a assinatura de todas as partes.\n\nAcesse a sua cópia final (PDF):\n' + link.url + '\n\nStart Digital');
-  const r2 = await manda(c, 'whatsapp', '', 'Seu contrato com a Start foi concluído ✅\n\nVocê pode acessar sua cópia aqui:\n' + link.url);
-  await evento(c.id, 'copia_final', 'Cópia final enviada ao cliente — e-mail: ' + (r1.status === 'enviado' ? 'enviado' : 'não enviado') + '; WhatsApp: ' + (r2.status === 'enviado' ? 'enviado' : 'não enviado'), 'sistema');
+  // e-mail com o PDF em anexo + WhatsApp com o link seguro; a régua de lembretes é encerrada aqui
+  await regua.entregaFinal(c, link.url, arquivo);
   return { concluido: true, url: link.url };
 }
 
@@ -987,5 +1011,6 @@ module.exports = {
   bonus, salvaBonus, textoDosBonus, consultaCnpj,
   config, salvaConfig, modelos, salvaModelo, signatarios, salvaSignatario, minhaAssinatura, autorizar, revogar,
   gerar, lista, detalhe, reenviar, cancelar, assinarInterno, abrir, pedirCodigo, validarCodigo, assinarCliente,
-  pdfInterno, pdfPublico, docxInterno, verificar, montaPdf, montaDocx, blocosDoTexto, linkDoSignatario, textoDoModelo, linkAtual
+  pdfInterno, pdfPublico, docxInterno, verificar, montaPdf, montaDocx, blocosDoTexto, linkDoSignatario, textoDoModelo, linkAtual,
+  evento, novoLink, porToken, resumoConferencia
 };
