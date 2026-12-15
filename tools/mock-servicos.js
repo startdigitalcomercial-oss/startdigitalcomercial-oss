@@ -9,7 +9,7 @@ function ler(req) {
   return new Promise(function (res) {
     let b = '';
     req.on('data', function (c) { b += c; });
-    req.on('end', function () { try { res(JSON.parse(b || '{}')); } catch (e) { res({}); } });
+    req.on('end', function () { req._cru = b; try { res(JSON.parse(b || '{}')); } catch (e) { res({}); } });
   });
 }
 
@@ -39,7 +39,7 @@ const server = http.createServer(async function (req, res) {
 
   if (url.pathname === '/v1/messages') {
     const sys = String(body.system || '');
-    global.__prompt = { system: sys, ferramenta: (body.tools || [])[0] ? body.tools[0].name : null };
+    global.__prompt = { system: sys, ferramenta: (body.tools || [])[0] ? body.tools[0].name : null, mensagens: body.messages || [] };
     const tool = (body.tools || [])[0];
 
     if (tool && tool.name === 'responder_candidato') {
@@ -125,10 +125,11 @@ const server = http.createServer(async function (req, res) {
       const pendentes = roteiro.filter(function (q) { return q.pendente; });
       const ultima = ultimaDoUsuario(), baixo = ultima.toLowerCase();
       const falasDaIA = (body.messages || []).filter(function (m) { return m.role === 'assistant'; }).length;
-      let respostas = [], mensagem = '', mensagens = null, concluir = false, motivo = null, impeditivo = null;
+      let respostas = [], mensagem = '', mensagens = null, concluir = false, motivo = null, impeditivo = null, interesse = 'sim', perguntaNumero = null, esclarecer = null;
+      const semMarcas = function (t) { return t.replace(/\(áudio transcrito\)\s*/gi, '').replace(/\[(responde tudo|fragmenta|bloco|picado|inventa|sem interesse claro)\]/gi, '').trim(); };
       // ele contou se esta trabalhando: vai para "situacao_atual" (contexto, sem nota)
       const sit = ultima.match(/(?:hoje |atualmente )?(?:trabalho (?:n[ao]|numa?|em|como)[^.,\n]*|estou desempregad[oa][^.,\n]*)/i);
-      if (/n[aã]o tenho (mais )?interesse/.test(baixo)) { concluir = true; motivo = 'sem_interesse'; mensagem = 'Tudo bem, obrigada pelo seu tempo!'; }
+      if (/n[aã]o tenho (mais )?interesse/.test(baixo)) { concluir = true; motivo = 'sem_interesse'; interesse = 'nao'; mensagem = 'Tudo bem, obrigada pelo seu tempo!'; }
       // requisito essencial nao atendido: a IA para de perguntar
       else if (/n[aã]o consigo trabalhar presencial/.test(baixo)) { concluir = true; motivo = 'fora_do_criterio'; impeditivo = 'A vaga é presencial e ele disse que não consegue comparecer.'; }
       // o espelho "escorrega" de proposito: elogio + emoji + travessao, para o teste ver a rede de seguranca do tom
@@ -136,18 +137,21 @@ const server = http.createServer(async function (req, res) {
       else if (/quero parar|desisto/.test(baixo)) { concluir = true; motivo = 'desistencia'; mensagem = 'Sem problema, obrigada!'; }
       else if (falasDaIA <= 1 && !/\[responde tudo\]/.test(baixo)) {
         // ele so respondeu ao "podemos conversar?": comeca pela primeira pergunta
-        mensagem = 'Que bom! ' + (pendentes[0] ? pendentes[0].pergunta : '');
+        mensagem = 'Que bom! ' + (pendentes[0] ? pendentes[0].pergunta : ''); perguntaNumero = pendentes[0] ? pendentes[0].n : null;
       } else if (/vaga [eé] presencial\?/.test(baixo)) {
         // o candidato fez uma pergunta: responde primeiro (curto) e so depois segue o roteiro. Nada e registrado como resposta.
         mensagens = ['Sim, é presencial em Praia Grande.', pendentes[0] ? pendentes[0].pergunta : 'Você teria disponibilidade?'];
       } else if (/tenho bastante experi[eê]ncia\s*$/.test(baixo.trim())) {
         // resposta vaga: UMA pergunta complementar, sem registrar nada ainda
-        mensagem = 'Legal! Pode me dar um exemplo concreto disso? [complemento]';
+        mensagem = 'Legal! Pode me dar um exemplo concreto disso? [complemento]'; esclarecer = pendentes[0] ? pendentes[0].n : null;
       } else {
         const cobre = /\[responde tudo\]/.test(baixo) ? pendentes : pendentes.slice(0, 1);
-        respostas = cobre.map(function (q) { return { numero: q.n, resposta: ultima.replace(/\[(responde tudo|fragmenta|bloco|picado)\]/gi, '').trim().slice(0, 300) }; });
+        // a evidencia e o trecho que ele disse; com [inventa] o espelho cita uma frase que NAO esta na conversa (o sistema tem que recusar)
+        respostas = cobre.map(function (q) { return { numero: q.n, resposta: semMarcas(ultima).slice(0, 300), evidencia: /\[inventa\]/.test(baixo) ? 'trabalhei dezessete anos pilotando helicopteros militares' : semMarcas(ultima).slice(0, 160) }; });
         const sobra = pendentes.filter(function (q) { return cobre.indexOf(q) < 0; });
         if (!sobra.length) concluir = true;
+        // o espelho tenta ENCERRAR antes da hora: o sistema nao pode deixar com obrigatoria pendente
+        else if (/\[encerra ja\]/.test(baixo)) { concluir = true; mensagens = []; }
         // a IA decide em quantas mensagens responde (1 a 3). Os marcadores abaixo forcam cada caso no teste:
         else if (/\[fragmenta\]/.test(baixo)) mensagens = ['Entendi.', 'Anotei o que você contou sobre isso.', sobra[0].pergunta];
         // ...um "blocao" numa mensagem so (o sistema tem que quebrar nas frases)
@@ -155,8 +159,10 @@ const server = http.createServer(async function (req, res) {
         // ...e picado demais (o sistema tem que juntar e nunca passar de 3)
         else if (/\[picado\]/.test(baixo)) mensagens = ['Certo.', 'Entendi.', 'Uma dúvida', 'rápida:', sobra[0].pergunta];
         else mensagem = 'Entendi! ' + sobra[0].pergunta;
+        if (sobra.length && !concluir) perguntaNumero = sobra[0].n;
       }
-      return json({ content: [{ type: 'tool_use', name: tool.name, input: { mensagens: mensagens || (mensagem ? [mensagem] : []), respostas: respostas, concluir: concluir, motivo: motivo, impeditivo: impeditivo, situacao_atual: sit ? sit[0].trim() : null } }] });
+      if (/\[sem interesse claro\]/.test(baixo) && interesse === 'sim') interesse = 'indefinido';
+      return json({ content: [{ type: 'tool_use', name: tool.name, input: { mensagens: mensagens || (mensagem ? [mensagem] : []), respostas: respostas, concluir: concluir, motivo: motivo, impeditivo: impeditivo, situacao_atual: sit ? sit[0].trim() : null, interesse: interesse, pergunta_numero: perguntaNumero, esclarecer: esclarecer } }] });
     }
 
     if (tool && tool.name === 'avaliar_prequalificacao') {
@@ -245,6 +251,26 @@ const server = http.createServer(async function (req, res) {
     return json({ webhook: { url: g.url, enabled: true, events: ['MESSAGES_UPSERT'] } });
   }
 
+  // AUDIO: a Evolution devolve o arquivo e o servico de transcricao devolve o texto.
+  // O "audio" de mentira carrega o proprio texto: base64("AUDIO:" + o que a pessoa falou).
+  if (url.pathname.indexOf('/chat/getBase64FromMediaMessage/') === 0) {
+    const id = String((body.message && body.message.key && body.message.key.id) || '');
+    const fala = (global.__audios || {})[id];
+    if (global.__audioFalha === 'baixar' || fala === undefined) return json({ error: 'media not found' }, 404);
+    return json({ base64: Buffer.from('AUDIO:' + fala, 'utf8').toString('base64'), mimetype: 'audio/ogg; codecs=opus' });
+  }
+  if (url.pathname === '/__audio') {             // o teste registra o que "foi dito" num audio:  POST {id, fala}
+    global.__audios = global.__audios || {}; global.__audios[body.id] = body.fala; return json({ ok: true });
+  }
+  if (url.pathname === '/__audio-modo') { global.__audioFalha = url.searchParams.get('falha') || ''; global.__audioDemora = Number(url.searchParams.get('demora')) || 0; return json({ falha: global.__audioFalha, demora: global.__audioDemora }); }
+  if (url.pathname === '/__transcricoes') return json(global.__transcricoes || []);
+  if (url.pathname === '/transcricao') {
+    (global.__transcricoes = global.__transcricoes || []).push({ em: Date.now(), auth: req.headers.authorization || '', tipo: req.headers['content-type'] || '' });
+    if (global.__audioDemora) await new Promise(function (ok) { setTimeout(ok, global.__audioDemora); });
+    if (global.__audioFalha === 'transcrever') return json({ error: { message: 'servico de transcricao fora do ar (teste)' } }, 503);
+    const m = String(req._cru || '').match(/AUDIO:([^\r\n]*)/);
+    return json({ text: m ? m[1] : '' });
+  }
   // presenca ("digitando...")
   if (url.pathname.indexOf('/chat/sendPresence/') === 0 || url.pathname.indexOf('/chat/updatePresence/') === 0) {
     global.__waPresenca = (global.__waPresenca || []).concat([{ number: body.number, presence: body.presence, delay: body.delay, em: Date.now() }]);
