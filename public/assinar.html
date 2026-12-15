@@ -33,6 +33,7 @@
   .as-ok { text-align: center; padding: 36px 20px; }
   .as-ok .bola { width: 64px; height: 64px; border-radius: 50%; margin: 0 auto 14px; display: grid; place-items: center; background: var(--green-tint); color: var(--green); font-size: 30px; }
   .as-pe { margin-top: 26px; text-align: center; font-size: 12.5px; color: var(--label-3); line-height: 1.6; }
+  .as-parar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
   .as-hash { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; word-break: break-all; color: var(--label-3); }
   @media (max-width: 560px) { .as-doc { padding: 20px 18px; font-size: 14px; } .as h1 { font-size: 23px; } }
 
@@ -71,6 +72,7 @@
   <div id="tela"><div class="loading-page">Abrindo o contrato…</div></div>
   <div class="as-pe">Assinatura eletrônica realizada no sistema da Start Digital.<br>Este link é pessoal: não o encaminhe a outras pessoas.</div>
 </div>
+<script src="/js/assinatura-visual.js"></script>
 <script>
 /* A PÁGINA DO CLIENTE. Tudo que vale é decidido no servidor: esta
    tela só mostra e pergunta. O link (token) nunca vai para outro
@@ -78,7 +80,8 @@
 (function () {
   var token = (location.pathname.split('/assinar/')[1] || '').replace(/\/+$/, '');
   var tela = document.getElementById('tela');
-  var D = null;
+  var D = null, AV = null;
+  var PARAR = /[?&]parar=1(&|$)/.test(location.search), parou = false;
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
   function $(id) { return document.getElementById(id); }
   function pede(action, body) {
@@ -152,6 +155,10 @@
     if (D.canais.whatsapp) canais.push(['whatsapp', 'WhatsApp ' + D.canais.whatsapp]);
     if (D.canais.email) canais.push(['email', 'E-mail ' + D.canais.email]);
     tela.innerHTML =
+      // veio pelo atalho "não quero mais lembretes" do e-mail: só para depois de um clique de verdade
+      (PARAR ? '<div class="card as-parar" id="as-parar">' + (parou
+        ? '<span>Pronto: você não recebe mais lembretes deste contrato. Ele continua disponível para assinatura neste link.</span>'
+        : '<span>Não quer mais receber lembretes deste contrato?</span><button type="button" class="btn btn-ghost btn-sm" id="as-parar-ok">Parar os lembretes</button>') + '</div>' : '') +
       '<h1>Contrato com a Start</h1>' +
       '<p class="as-sub">' + esc(D.codigo) + ' · ' + esc(D.servico) + ' · ' + esc(D.valor) + '. Leia o documento inteiro antes de assinar.</p>' +
       '<div class="as-doc" id="as-doc" tabindex="0">' + texto(D.corpo) + '</div>' +
@@ -167,11 +174,22 @@
           '<button type="button" class="btn" id="as-validar">Confirmar código</button></div></div>') + '</div>' +
       '<div class="card as-passo"><h2>3. Assinar contrato</h2>' +
         '<div class="field" style="margin-top:12px"><label for="as-nome">Seu nome completo</label><input type="text" id="as-nome" autocomplete="name" value="' + esc(D.responsavel) + '"></div>' +
+        '<div class="field" style="margin-top:14px"><label>Sua assinatura</label><div id="as-visual"></div></div>' +
         '<label class="as-check"><input type="checkbox" id="as-aceite"> <span>' + esc(D.consentimento.texto) + '</span></label>' +
         '<div class="row" style="margin-top:16px"><button type="button" class="btn btn-lg" id="as-assinar"' + (D.verificado ? '' : ' disabled') + '>Assinar contrato</button></div>' +
         '<div id="as-erro"></div>' +
         '<p class="as-hash" style="margin-top:14px">Código de integridade do documento (SHA-256): ' + esc(D.hash) + '</p></div>';
 
+    // a assinatura cursiva já vem sugerida com o nome; dá para trocar a letra, desenhar e escolher a rubrica
+    AV = window.AssinaturaVisual ? window.AssinaturaVisual.monta($('as-visual'), { nome: $('as-nome').value }) : null;
+    if (AV) $('as-nome').addEventListener('input', function () { AV.nome($('as-nome').value); });
+    if ($('as-parar-ok')) $('as-parar-ok').addEventListener('click', function () {
+      var bp = $('as-parar-ok'); bp.disabled = true;
+      pede('ct_parar', {}).then(function (r) {
+        if (!r.ok) { bp.disabled = false; return erro(r.error); }
+        parou = true; $('as-parar').innerHTML = '<span>Pronto: você não recebe mais lembretes deste contrato. Ele continua disponível para assinatura neste link.</span>';
+      }).catch(function () { bp.disabled = false; });
+    });
     tela.querySelectorAll('[data-canal]').forEach(function (b) {
       b.addEventListener('click', function () {
         b.disabled = true; erro('');
@@ -188,7 +206,7 @@
       erro('');
       pede('ct_validar', { codigo: $('as-cod').value }).then(function (r) {
         if (!r.ok) return erro(r.error);
-        D.verificado = true; var li = $('as-li').checked, nome = $('as-nome').value; desenha(); $('as-li').checked = li; $('as-nome').value = nome;
+        D.verificado = true; var li = $('as-li').checked, nome = $('as-nome').value; desenha(); $('as-li').checked = li; $('as-nome').value = nome; if (AV) AV.nome(nome);
       }).catch(function () { erro('Sem conexão. Tente de novo.'); });
     });
     $('as-assinar').addEventListener('click', function () {
@@ -196,13 +214,18 @@
       if (!$('as-li').checked) return erro('Marque, no passo 1, que você leu e concorda com o contrato.');
       if (!$('as-aceite').checked) return erro('Marque que está de acordo para assinar.');
       b.disabled = true;                      // um clique só
-      pede('ct_assinar', { nome: $('as-nome').value, li: true, aceite: true, hash: D.hash }).then(function (r) {
-        if (!r.ok) { b.disabled = false; return erro(r.error); }
-        festa(function () {
-          if (r.link) { location.replace(r.link); return; }
-          D.assinou = true; fim();
-        });
-      }).catch(function () { b.disabled = false; erro('Sem conexão. Tente de novo.'); });
+      var envia = function (visual) {
+        pede('ct_assinar', { nome: $('as-nome').value, li: true, aceite: true, hash: D.hash, visual: visual || null }).then(function (r) {
+          if (!r.ok) { b.disabled = false; return erro(r.error); }
+          festa(function () {
+            if (r.link) { location.replace(r.link); return; }
+            D.assinou = true; fim();
+          });
+        }).catch(function () { b.disabled = false; erro('Sem conexão. Tente de novo.'); });
+      };
+      // a figura da assinatura e da rubrica vai junto; se o aparelho não conseguir desenhar, assina do mesmo jeito
+      if (!AV) return envia(null);
+      AV.valor().then(envia, function (e) { b.disabled = false; erro(e && e.message ? e.message : 'Não deu para preparar a assinatura. Tente de novo.'); });
     });
   }
 
