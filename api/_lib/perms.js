@@ -122,7 +122,7 @@ const ACOES = {
   ag_google_desligar: 'ajustes', ag_google_sync: 'mexer',
   op_gestor_salvar: 'mexer', op_cliente_salvar: 'mexer',
   op_cliente_excluir: 'mexer', op_movimentar: 'mexer',
-  op_equipe_salvar: 'ajustes', op_config_salvar: 'ajustes', op_importar: 'mexer', op_upsell: 'mexer',
+  op_equipe_salvar: 'ajustes', op_equipe_excluir: 'ajustes', op_config_salvar: 'ajustes', op_importar: 'mexer', op_upsell: 'mexer',
   op_renovacao_salvar: 'mexer', op_cancelamento_salvar: 'mexer', op_risco_salvar: 'mexer',
   op_plano_salvar: 'mexer', op_fechamento_salvar: 'mexer',
 
