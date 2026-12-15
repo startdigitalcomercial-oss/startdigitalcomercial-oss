@@ -49,12 +49,43 @@ const PADRAO = {
   followup_horas: 24,          // sem resposta por tanto tempo → 1 lembrete
   followups: 1,
   sem_resposta_horas: 24,      // depois do lembrete, mais tanto tempo → "Sem resposta"
-  falar_de: 8, falar_ate: 20   // lembrete só sai dentro deste horário (Brasília)
+  falar_de: 8, falar_ate: 20,  // lembrete só sai dentro deste horário (Brasília)
+  // ---- AGENDAMENTO: a IA nunca marca para o mesmo dia, nem sábado, domingo ou data bloqueada ----
+  antecedencia_dias_uteis: 1,  // o primeiro dia possível é daqui a tantos dias ÚTEIS (1 a 5)
+  intervalo_min: 0,            // respiro entre uma entrevista e a seguinte, em minutos
+  datas_bloqueadas: [],        // [{ data: 'AAAA-MM-DD', motivo }] — feriados, recessos, reuniões internas
+  agendamento_automatico: true,
+  exigir_obrigatorias: true,   // sem todas as etapas obrigatórias respondidas, ninguém é agendado sozinho
+  // ---- COMPORTAMENTO DA IA (tempos em segundos) ----
+  espera_texto: 8,             // depois que o candidato escreve: quanto esperar antes de aparecer "digitando…"
+  digitacao_texto: 7,          // por quanto tempo fica "digitando…" antes de a mensagem sair (8 + 7 = 15 s)
+  espera_audio: 15,            // a mesma coisa depois de um áudio (dá tempo de transcrever)
+  digitacao_audio: 7,
+  fragmento_de: 4, fragmento_ate: 8,   // pausa entre as mensagens de uma mesma resposta
+  fragmentar: true, max_fragmentos: 3,
+  audio: true,                 // ouvir (transcrever) os áudios do candidato
+  anti_duplicadas: true        // nunca enviar duas vezes a mesma mensagem por falha de processamento
 };
+const DIAS_UTEIS = [1, 2, 3, 4, 5];
+const entre = function (v, min, max, padrao) { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : padrao; };
 async function config() {
   const l = await db.selectOne('settings', { key: 'eq.vagas_prequal', select: 'value' });
   const c = Object.assign({}, PADRAO, (l && l.value) || {});
   c.duracao = [15, 20, 30, 45, 60, 90].indexOf(Number(c.duracao)) >= 0 ? Number(c.duracao) : 30;
+  // sábado e domingo ficam SEMPRE fechados para a IA, mesmo que um ajuste antigo diga outra coisa
+  const disp = {};
+  DIAS_UTEIS.forEach(function (d) { if (Array.isArray((c.disponibilidade || {})[d]) && c.disponibilidade[d].length) disp[d] = c.disponibilidade[d]; });
+  c.disponibilidade = disp;
+  c.antecedencia_dias_uteis = Math.round(entre(c.antecedencia_dias_uteis, 1, 5, 1));
+  c.intervalo_min = Math.round(entre(c.intervalo_min, 0, 120, 0));
+  c.datas_bloqueadas = (Array.isArray(c.datas_bloqueadas) ? c.datas_bloqueadas : []).filter(function (b) { return b && /^\d{4}-\d{2}-\d{2}$/.test(String(b.data)); });
+  // (ajuste antigo, ainda aceito: ritmo_resposta / ritmo_fragmento como [de, até] em segundos)
+  if (Array.isArray(c.ritmo_resposta) && c.ritmo_resposta.length === 2 && !Number(c.ritmo_resposta[1])) c.espera_texto = c.digitacao_texto = c.espera_audio = c.digitacao_audio = 0;
+  if (Array.isArray(c.ritmo_fragmento) && c.ritmo_fragmento.length === 2) { c.fragmento_de = c.ritmo_fragmento[0]; c.fragmento_ate = c.ritmo_fragmento[1]; }
+  ['espera_texto', 'digitacao_texto', 'espera_audio', 'digitacao_audio', 'fragmento_de', 'fragmento_ate'].forEach(function (k) { c[k] = entre(c[k], 0, 60, PADRAO[k]); });
+  if (c.fragmento_ate < c.fragmento_de) c.fragmento_ate = c.fragmento_de;
+  c.max_fragmentos = Math.round(entre(c.max_fragmentos, 1, 3, 3));
+  ['fragmentar', 'audio', 'anti_duplicadas', 'agendamento_automatico', 'exigir_obrigatorias'].forEach(function (k) { c[k] = c[k] !== false; });
   return c;
 }
 function horaValida(h) { return /^([01]\d|2[0-3]):[0-5]\d$/.test(String(h || '')); }
@@ -63,7 +94,7 @@ async function salvaConfig(body) {
   const atual = await config(), novo = {};
   if (body.disponibilidade !== undefined) {
     const d = {};
-    for (let dia = 0; dia <= 6; dia++) {
+    for (const dia of DIAS_UTEIS) {                        // sábado e domingo não entram: a IA não agenda no fim de semana
       const faixas = (body.disponibilidade || {})[dia] || [];
       const boas = [];
       for (const f of (Array.isArray(faixas) ? faixas : [])) {
@@ -86,7 +117,26 @@ async function salvaConfig(body) {
     inteiro('falar_de', 0, 23) || inteiro('falar_ate', 1, 24);
   if (e) return { erro: e };
   if (body.local !== undefined) novo.local = limpa(body.local, 300);
-  await db.upsert('settings', { key: 'vagas_prequal', value: Object.assign({}, atual, novo) }, 'key');
+  const e2 = inteiro('antecedencia_dias_uteis', 1, 5) || inteiro('intervalo_min', 0, 120) || inteiro('max_fragmentos', 1, 3) ||
+    inteiro('espera_texto', 0, 60) || inteiro('digitacao_texto', 0, 30) || inteiro('espera_audio', 0, 60) || inteiro('digitacao_audio', 0, 30) || inteiro('fragmento_de', 0, 30) || inteiro('fragmento_ate', 0, 30);
+  if (e2) return { erro: e2 };
+  if ((novo.fragmento_de === undefined ? atual.fragmento_de : novo.fragmento_de) > (novo.fragmento_ate === undefined ? atual.fragmento_ate : novo.fragmento_ate)) return { erro: 'Na pausa entre mensagens, o "até" precisa ser maior ou igual ao "de".' };
+  for (const k of ['fragmentar', 'audio', 'anti_duplicadas', 'agendamento_automatico', 'exigir_obrigatorias']) if (body[k] !== undefined) novo[k] = body[k] === true || body[k] === 'true';
+  if (body.datas_bloqueadas !== undefined) {
+    const vistas = {}, lista = [];
+    for (const b of (Array.isArray(body.datas_bloqueadas) ? body.datas_bloqueadas : [])) {
+      const data = String((b && b.data) || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || isNaN(new Date(data + 'T12:00:00Z').getTime())) return { erro: 'Data bloqueada inválida.' };
+      if (vistas[data]) continue;
+      vistas[data] = true; lista.push({ data: data, motivo: limpa(b.motivo, 80) });
+    }
+    if (lista.length > 200) return { erro: 'São datas bloqueadas demais (máximo 200).' };
+    novo.datas_bloqueadas = lista.sort(function (a, b) { return a.data < b.data ? -1 : 1; });
+  }
+  // os ajustes antigos de ritmo deixam de valer quando alguém salva os novos
+  const guardado = Object.assign({}, atual, novo);
+  if (['espera_texto', 'digitacao_texto', 'espera_audio', 'digitacao_audio', 'fragmento_de', 'fragmento_ate'].some(function (k) { return novo[k] !== undefined; })) { delete guardado.ritmo_resposta; delete guardado.ritmo_fragmento; }
+  await db.upsert('settings', { key: 'vagas_prequal', value: guardado }, 'key');
   return { config: await config() };
 }
 
@@ -179,27 +229,69 @@ async function entrevistasEntre(de, ate) {
   return db.select('vg_entrevistas', { inicio: 'gte.' + new Date(de).toISOString(), select: '*', order: 'inicio.asc', limit: 1000 })
     .then(function (l) { return l.filter(function (e) { return new Date(e.inicio).getTime() <= new Date(ate).getTime(); }); });
 }
-// Todos os horários LIVRES daqui para a frente (dentro da disponibilidade,
-// sem bater em entrevista já marcada).
+/* ---- AS REGRAS DA AGENDA DA IA (valem no servidor, não só no texto da IA) ----
+   · nunca no mesmo dia da conversa;
+   · só de segunda a sexta, dentro do expediente configurado;
+   · nunca em data bloqueada (feriado, recesso, reunião interna);
+   · só a partir de N dias ÚTEIS (1 a 5) contados de amanhã;
+   · sem bater em entrevista já marcada, respeitando o intervalo entre elas. */
+function maisDia(ymd, n) { const d = new Date(ymd + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+function diaDaSemana(ymd) { return new Date(ymd + 'T12:00:00Z').getUTCDay(); }
+function bloqueada(cfg, ymd) { return (cfg.datas_bloqueadas || []).some(function (b) { return b && b.data === ymd; }); }
+function diaUtil(cfg, ymd) { const d = diaDaSemana(ymd); return d >= 1 && d <= 5 && !bloqueada(cfg, ymd); }
+// O primeiro dia em que a IA pode marcar. Sexta + 1 dia útil = segunda; sexta + 2 = terça.
+function primeiroDia(cfg, agoraMs) {
+  const n = Math.round(entre(cfg.antecedencia_dias_uteis, 1, 5, 1));
+  let ymd = partesSP(agoraMs || Date.now()).ymd, uteis = 0;
+  for (let i = 0; i < 90 && uteis < n; i++) { ymd = maisDia(ymd, 1); if (diaUtil(cfg, ymd)) uteis++; }
+  return ymd;
+}
+// Todos os horários LIVRES que a IA pode oferecer. opts.agora (teste) = "que horas são";
+// opts.todos = olhar 60 dias (para conferir um horário já oferecido).
 async function horariosLivres(cfg, opts) {
   opts = opts || {};
-  const passo = cfg.duracao * 60000, inicio = Date.now() + cfg.antecedencia_horas * 3600000, fim = Date.now() + cfg.dias_a_frente * 86400000;
-  const ocupadas = (await entrevistasEntre(Date.now() - 86400000, fim + 86400000)).filter(function (e) { return e.status === 'agendada' && e.id !== opts.ignorar; })
-    .map(function (e) { const a = new Date(e.inicio).getTime(); return [a, a + (Number(e.duracao_min) || cfg.duracao) * 60000]; });
-  const livres = [];
-  for (let d = 0; d <= cfg.dias_a_frente; d++) {
-    const dia = partesSP(Date.now() + d * 86400000);
-    ((cfg.disponibilidade || {})[dia.dia] || []).forEach(function (f) {
-      let t = new Date(dia.ymd + 'T' + f[0] + ':00-03:00').getTime();
-      const limite = new Date(dia.ymd + 'T' + f[1] + ':00-03:00').getTime();
-      for (; t + passo <= limite; t += passo) {
-        if (t < inicio || t > fim) continue;
-        if (ocupadas.some(function (o) { return t < o[1] && o[0] < t + passo; })) continue;
-        livres.push(new Date(t).toISOString());
-      }
-    });
-  }
-  return livres;
+  const agoraMs = opts.agora || Date.now(), dur = cfg.duracao * 60000, folga = (Number(cfg.intervalo_min) || 0) * 60000;
+  const primeiro = primeiroDia(cfg, agoraMs);
+  const ocupadas = (await entrevistasEntre(agoraMs - 86400000, agoraMs + 90 * 86400000)).filter(function (e) { return e.status === 'agendada' && e.id !== opts.ignorar; })
+    .map(function (e) { const a = new Date(e.inicio).getTime(); return [a - folga, a + (Number(e.duracao_min) || cfg.duracao) * 60000 + folga]; });
+  const procura = function (dias) {
+    const livres = [];
+    for (let d = 0; d < dias; d++) {
+      const ymd = maisDia(primeiro, d);
+      if (!diaUtil(cfg, ymd)) continue;
+      ((cfg.disponibilidade || {})[diaDaSemana(ymd)] || []).forEach(function (f) {
+        let t = new Date(ymd + 'T' + f[0] + ':00-03:00').getTime();
+        const limite = new Date(ymd + 'T' + f[1] + ':00-03:00').getTime();
+        for (; t + dur <= limite; t += dur + folga) {
+          if (ocupadas.some(function (o) { return t < o[1] && o[0] < t + dur; })) continue;
+          livres.push(new Date(t).toISOString());
+        }
+      });
+    }
+    return livres;
+  };
+  if (opts.todos) return procura(60);
+  const perto = procura(Math.max(1, Number(cfg.dias_a_frente) || 10));
+  return perto.length ? perto : procura(45);              // nada por perto: procura mais adiante, pelas mesmas regras
+}
+/* ---------------- diário técnico (para achar gargalo sem abrir conversa por conversa) ---------------- */
+const LOG_NOME = { duplicada_bloqueada: 'Mensagem duplicada barrada', resposta_cancelada: 'Resposta cancelada (o candidato escreveu de novo)', audio_recebido: 'Áudio recebido', transcricao_ok: 'Transcrição concluída',
+  transcricao_erro: 'Erro de transcrição', etapas_pendentes: 'Encerrada com etapa obrigatória pendente', agendamento_bloqueado: 'Agendamento automático não liberado', agendamento_tentativa: 'Tentativa de agendamento',
+  agendamento_conflito: 'Conflito de horário', entrevista_confirmada: 'Entrevista confirmada', envio_falhou: 'Falha de envio pelo WhatsApp', resposta_sem_evidencia: 'Resposta não aceita (sem evidência na conversa)' };
+async function registraLog(tipo, sessao, detalhe) {
+  try { await db.insert('pq_log', { tipo: tipo, session_id: (sessao && sessao.id) || null, candidate_id: (sessao && sessao.candidate_id) || null, detalhe: detalhe || null }); }
+  catch (e) { /* o diário nunca derruba a conversa (nem se a tabela ainda não existir) */ }
+}
+async function monitor() {
+  let linhas;
+  try { linhas = await db.select('pq_log', { em: 'gte.' + new Date(Date.now() - 7 * 86400000).toISOString(), select: '*', order: 'em.desc', limit: 1000 }); }
+  catch (e) { return { indisponivel: true, contagem: [], recentes: [] }; }
+  const conta = {};
+  linhas.forEach(function (l) { conta[l.tipo] = (conta[l.tipo] || 0) + 1; });
+  const ids = Array.from(new Set(linhas.slice(0, 80).map(function (l) { return l.candidate_id; }).filter(Boolean)));
+  const cands = ids.length ? await db.select('candidates', { id: 'in.(' + ids.join(',') + ')', select: 'id,name' }) : [];
+  return { dias: 7, contagem: Object.keys(LOG_NOME).map(function (k) { return { tipo: k, nome: LOG_NOME[k], quantidade: conta[k] || 0 }; }),
+    recentes: linhas.slice(0, 80).map(function (l) { return { em: l.em, tipo: l.tipo, nome: LOG_NOME[l.tipo] || l.tipo, candidato: (cands.filter(function (c) { return c.id === l.candidate_id; })[0] || {}).name || '', detalhe: l.detalhe || null }; }) };
 }
 // Poucas opções e espalhadas: no máximo duas por dia (manhã e tarde).
 function escolheOpcoes(livres, quantas, jaOferecidos) {
@@ -221,7 +313,7 @@ function textoDasOpcoes(opcoes) {
 }
 // O que a pessoa respondeu bate com UMA das opções? (sem precisar de IA)
 function escolhaSimples(texto, opcoes) {
-  const t = ' ' + String(texto || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '') + ' ';
+  const t = ' ' + String(texto || '').toLowerCase().normalize('NFD').replace(new RegExp('[' + String.fromCharCode(768) + '-' + String.fromCharCode(879) + ']', 'g'), '') + ' ';
   let m = t.match(/^\s*(?:opcao|op|numero|n)?\s*([1-5])\s*[.)!]?\s*$/) || t.match(/\bopcao\s*([1-5])\b/) || t.match(/\b(?:a|o)\s+([1-5])\b\s*$/);
   if (m && opcoes[Number(m[1]) - 1]) return Number(m[1]) - 1;
   // "a primeira", "o segundo"… Cuidado com "segunda": se algum horário cai
@@ -258,7 +350,7 @@ async function agenda(params) {
     const c = cands.filter(function (x) { return x.id === e.candidate_id; })[0] || {};
     return { id: e.id, candidate_id: e.candidate_id, candidato: c.name || '(candidato removido)', telefone: c.phone || '', email: c.email || '', vaga: c.role_applied || '', inicio: e.inicio,
       rotulo: rotuloDoHorario(e.inicio, true), duracao: e.duracao_min, status: e.status, nota: e.nota == null ? null : Number(e.nota), responsavel: e.responsavel_nome || '', observacoes: e.observacoes || '', origem: e.origem };
-  }), livres: await horariosLivres(Object.assign({}, cfg, { antecedencia_horas: 0 })), duracao: cfg.duracao, local: cfg.local };
+  }), livres: await horariosLivres(cfg), duracao: cfg.duracao, local: cfg.local, primeiro_dia: primeiroDia(cfg), bloqueadas: cfg.datas_bloqueadas };
 }
 const STATUS_EV = ['agendada', 'realizada', 'nao_compareceu', 'cancelada', 'remarcada'];
 async function salvaEntrevista(body, autor) {
@@ -332,6 +424,6 @@ async function salvaWhatsRecrutamento(nome) {
 module.exports = {
   DIAS, NUMEROS, PROTEGIDAS, ABERTAS, agora, limpa, um, pesoDe, ehDuplicado, anota,
   PADRAO, config, salvaConfig, roteiroDaVaga, fotoDoRoteiro, listaVagas, vagaConfig, salvaVaga,
-  partesSP, rotuloDoHorario, entrevistasEntre, horariosLivres, escolheOpcoes, textoDasOpcoes, escolhaSimples,
+  partesSP, rotuloDoHorario, entrevistasEntre, horariosLivres, primeiroDia, diaUtil, maisDia, registraLog, monitor, LOG_NOME, escolheOpcoes, textoDasOpcoes, escolhaSimples,
   agenda, salvaEntrevista, whatsRecrutamento, salvaWhatsRecrutamento
 };
