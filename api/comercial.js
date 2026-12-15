@@ -299,6 +299,15 @@ module.exports = async function handler(req, res) {
       const r = await ctRegua.tiquePorChave(params.k, params.agora);
       return r.erro ? u.fail(res, r.status || 400, r.erro) : u.ok(res, r);
     }
+    // as letras cursivas da assinatura (arquivo público e sempre igual: não passa pelo freio)
+    if (action === 'ct_fonte') {
+      const r = await require('./_lib/ct-visual').fonte(params.n);
+      if (r.erro) return u.fail(res, r.status || 400, r.erro);
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'font/woff2');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.end(r.arquivo);
+    }
     if (['ct_abrir', 'ct_codigo', 'ct_validar', 'ct_assinar', 'ct_pdf_publico', 'ct_verificar', 'ct_parar'].indexOf(action) >= 0) {
       // freio simples contra robô: no máximo 40 pedidos por minuto por endereço
       const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || '?').split(',')[0].trim();
@@ -363,6 +372,11 @@ module.exports = async function handler(req, res) {
       if (action === 'ct_minha_assinatura') return u.ok(res, await ct.minhaAssinatura(aberta.usuario));
       if (action === 'ct_autorizar') return dizer(await ct.autorizar(aberta.usuario, await u.readBody(req), req));
       if (action === 'ct_revogar') return dizer(await ct.revogar(aberta.usuario));
+      // a figura da minha assinatura (cursiva ou desenhada) e a rubrica: cada um escolhe a SUA, uma vez
+      if (action === 'ct_minha_visual') {
+        if (req.method !== 'POST') return u.fail(res, 405, 'Metodo nao permitido');
+        return dizer(await require('./_lib/ct-visual').salvaDoUsuario(aberta.usuario, await u.readBody(req)));
+      }
       if (!entra) return u.fail(res, 403, FORA_CT);
 
       if (action === 'ct_lista') return dizer(await ct.lista(params, autor));
