@@ -31,6 +31,7 @@ const perms = require('./_lib/perms');
 const meta = require('./_lib/meta');
 const gm = require('./_lib/gamificacao');
 const ct = require('./_lib/contratos');
+const ctRegua = require('./_lib/ct-regua');
 
 const FUNCOES = ['sdr', 'closer'];
 const FUNCOES_NOME = { sdr: 'SDR', closer: 'Closer' };
@@ -291,7 +292,14 @@ module.exports = async function handler(req, res) {
     // (256 bits sorteados; no banco fica só o hash) e, para assinar,
     // ainda precisa do código enviado ao WhatsApp ou e-mail dele.
     // A página de verificação só diz se o documento existe e confere.
-    if (['ct_abrir', 'ct_codigo', 'ct_validar', 'ct_assinar', 'ct_pdf_publico', 'ct_verificar'].indexOf(action) >= 0) {
+    // O AGENDADOR: quem chama é o relógio do banco, de tempos em tempos, com uma
+    // chave que só existe no banco. É ele que faz a régua de lembretes andar
+    // sem ninguém com o painel aberto. Repetir a chamada não repete mensagem.
+    if (action === 'ct_tique') {
+      const r = await ctRegua.tiquePorChave(params.k, params.agora);
+      return r.erro ? u.fail(res, r.status || 400, r.erro) : u.ok(res, r);
+    }
+    if (['ct_abrir', 'ct_codigo', 'ct_validar', 'ct_assinar', 'ct_pdf_publico', 'ct_verificar', 'ct_parar'].indexOf(action) >= 0) {
       // freio simples contra robô: no máximo 40 pedidos por minuto por endereço
       const ip = String(req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || '?').split(',')[0].trim();
       const agora = Date.now();
@@ -309,6 +317,7 @@ module.exports = async function handler(req, res) {
       }
       if (req.method !== 'POST') return u.fail(res, 405, 'Metodo nao permitido');
       const b = await u.readBody(req);
+      if (action === 'ct_parar') return dizer(await ctRegua.parar(b.t));
       if (action === 'ct_codigo') return dizer(await ct.pedirCodigo(b.t, b.canal));
       if (action === 'ct_validar') return dizer(await ct.validarCodigo(b.t, b.codigo, req));
       return dizer(await ct.assinarCliente(b.t, b, req));
@@ -413,6 +422,8 @@ module.exports = async function handler(req, res) {
       }
       if (action === 'ct_reenviar') { const b = await u.readBody(req); return dizer(await ct.reenviar(b.id, b.canais, autor)); }
       if (action === 'ct_cancelar') { const b = await u.readBody(req); return dizer(await ct.cancelar(b.id, autor)); }
+      // pausar ou retomar o acompanhamento automático de UM contrato (a dona do contrato ou o gestor)
+      if (action === 'ct_regua') { const b = await u.readBody(req); return dizer(await ctRegua.comando(b.id, b.acao, autor)); }
 
       // ---- só o gestor ----
       if (!gestor) return u.fail(res, 403, 'Só o gestor cuida de modelos, signatários e ajustes dos contratos.');
@@ -434,6 +445,12 @@ module.exports = async function handler(req, res) {
           const n = Number(b.validade_dias);
           if (!(n >= 1 && n <= 90)) return u.fail(res, 400, 'A validade do link vai de 1 a 90 dias.');
           patch.validade_dias = Math.round(n);
+        }
+        // AUTOMAÇÃO DE ASSINATURAS: régua de lembretes, horário, canais, textos e feriados
+        if (b.automacao !== undefined) {
+          const c = ctRegua.confere((await ct.config()).automacao, b.automacao);
+          if (c.erro) return u.fail(res, 400, c.erro);
+          patch.automacao = c.valor;
         }
         return u.ok(res, { config: await ct.salvaConfig(patch) });
       }
