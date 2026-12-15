@@ -296,6 +296,7 @@ const DB = {
   // GAMIFICACAO COMERCIAL — a equipe, os leads de verdade e a agenda
   // CONTRATOS — modelos, signatarios, autorizacoes, contratos, assinaturas e trilha
   ct_modelos: [], ct_signatarios: [], ct_autorizacoes: [], ct_contratos: [], ct_assinaturas: [], ct_eventos: [], ct_bonus: [],
+  ct_envios: [], ct_visuais: [],
   gm_time: [],
   cm_leads: [],
   cm_reunioes: [],
@@ -369,6 +370,8 @@ const DEFAULTS = {
   ct_assinaturas: function () { return { id: uuid(), user_id: null, papel: null, ordem: 0, status: 'pendente', metodo: null, autorizacao_id: null, assinado_em: null, ip: null, user_agent: null, hash_documento: null, nome_digitado: null, consentimento_versao: null, consentimento_texto: null, sessao: null, otp_hash: null, otp_expira: null, otp_tentativas: 0, otp_envios: 0, otp_ultimo: null, otp_canal: null, otp_validado_em: null, created_at: agora() }; },
   ct_eventos: function () { return { id: uuid(), autor: null, ip: null, created_at: agora() }; },
   ct_bonus: function () { return { id: uuid(), descricao: '', ativo: true, created_at: agora(), updated_at: agora() }; },
+  ct_envios: function () { return { id: uuid(), status: 'enviando', tentativas: 1, erro: null, criado_em: agora(), atualizado_em: agora() }; },
+  ct_visuais: function () { return { updated_at: agora() }; },
   gm_time: function () { return { id: uuid(), ativo: true, meta_centavos: null, meta_qtd: null, foto: null, foto_v: 0, created_at: agora(), updated_at: agora() }; },
   cm_leads: function () { return { id: uuid(), instagram: null, cnpj: null, observacao: null, sdr_id: null, criado_por: null, excluido_em: null, created_at: agora(), updated_at: agora() }; },
   cm_reunioes: function () { return { id: uuid(), sdr_id: null, duracao_min: 60, status: 'agendada', status_em: null, reagendada: 0, criado_por: null, created_at: agora(), updated_at: agora() }; },
@@ -751,6 +754,9 @@ const server = http.createServer(function (req, res) {
         // CONTRATOS: a etiqueta do pedido nao se repete (duplo clique), nem o signatario
         ct_contratos: function (r) { return 'ctidem|' + String(r.idem || ''); },
         ct_signatarios: function (r) { return 'ctsig|' + String(r.user_id || ''); },
+        // uma ficha de envio por contrato + signatario + canal + etapa (e o que impede mensagem repetida)
+        ct_envios: function (r) { return 'ctenvio|' + [r.contrato_id, r.assinatura_id, r.canal, r.etapa].join('|'); },
+        ct_visuais: function (r) { return 'ctvisual|' + String(r.user_id || ''); },
         // COMERCIAL: um usuario do painel vira UM participante ativo so.
         // Indice parcial igual ao do banco: desativado libera a vaga.
         sim_participantes: function (r) {
