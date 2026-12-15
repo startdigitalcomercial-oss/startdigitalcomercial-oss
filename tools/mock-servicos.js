@@ -203,6 +203,8 @@ const server = http.createServer(async function (req, res) {
     if (url.searchParams.has('ia_demora')) global.__iaDemora = Number(url.searchParams.get('ia_demora')) || 0;
     return json({ zap_falha: !!global.__zapFalha, ia_falha: !!global.__iaFalha, ia_demora: global.__iaDemora || 0 });
   }
+  // as letras cursivas: aqui vem um arquivo que NAO e o verdadeiro — o sistema precisa recusar
+  if (url.pathname.indexOf('/fontes/') === 0) { res.writeHead(200, { 'Content-Type': 'font/woff2' }); return res.end('isto nao e a letra verdadeira'); }
   if (url.pathname === '/__zaps') {
     if (url.searchParams.get('limpar')) global.__zaps = [];
     return json(global.__zaps || []);
