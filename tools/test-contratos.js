@@ -654,7 +654,7 @@ const TABELAS = ['ct_envios', 'ct_visuais', 'ct_eventos', 'ct_assinaturas', 'ct_
   await banco('ct_contratos', 'PATCH', 'id=eq.' + gFig.id, { pdf_layout: 4, campos: [{ quem: 'cliente', tipo: 'assinatura', pagina: 0, x: 0.55, y: 0.8, w: 0.3, h: 0.06 },
     { quem: 'u:' + CLOVIS.uid, tipo: 'rubrica', pagina: 0, x: 0.1, y: 0.9, w: 0.08, h: 0.04 }, { quem: 'cliente', tipo: 'assinatura', pagina: 99, x: 0.1, y: 0.1, w: 0.2, h: 0.05 }, { bobagem: true }] });
   const pPos = (await cm('ct_pdf', null, BARBARA.token, { id: gFig.id })).pdf.toString('latin1');
-  check('com posicoes escolhidas, cada figura vai no lugar marcado (posicao invalida e ignorada) e o quadro padrao nao aparece', !/\(Assinaturas\) Tj/.test(pPos) && (pPos.match(/\/Im\d+ Do/g) || []).length === 2, (pPos.match(/\/Im\d+ Do/g) || []).length);
+  check('com posicoes escolhidas, cada figura vai no lugar marcado (posicao invalida e ignorada); quem ficou sem lugar para a assinatura vai no quadro ao final', /\(Assinaturas\) Tj/.test(pPos) && (pPos.match(/\/Im\d+ Do/g) || []).length === 3, (pPos.match(/\/Im\d+ Do/g) || []).length);
   await banco('ct_contratos', 'PATCH', 'id=eq.' + gFig.id, { campos: null });
   await limpaCaixas();
   const gSem = await cm('ct_gerar', Object.assign({ idem: idem() }, NOVO, { email: 'semfigura.' + SUF + '@exemplo.test' }), BARBARA.token);
@@ -669,6 +669,44 @@ const TABELAS = ['ct_envios', 'ct_visuais', 'ct_eventos', 'ct_assinaturas', 'ct_
   const bN1 = Buffer.from(await fN1.arrayBuffer());
   check('as letras cursivas saem do proprio sistema, e so se o arquivo for exatamente o esperado (arquivo diferente e recusado)', fN9.status === 404 &&
     ((fN1.status === 200 && /font\/woff2/.test(fN1.headers.get('content-type') || '') && crypto.createHash('sha256').update(bN1).digest('hex') === 'c59dc73d29daf142ef2431f455d21464172374aa750d793a79d608735db2d856') || fN1.status === 502), [fN9.status, fN1.status]);
+
+  console.log('\n-- posicionar assinaturas: desenho das paginas, campos do contrato e padrao do modelo --');
+  const pvP = await cmCru('ct_previa', NOVO, BARBARA.token);
+  check('a previa traz o desenho das paginas (o mesmo do PDF) e quem assina, cada um com a sua chave', pvP.ok && pvP.desenho.paginas.length >= 1 && pvP.desenho.largura > 500 && pvP.desenho.paginas[0].some((l) => /Contrato CTR-/.test(l.txt || '')) &&
+    pvP.signatarios.filter((x) => x.quem === 'cliente').length === 1 && pvP.signatarios.some((x) => x.quem === 'u:' + CLOVIS.uid) && pvP.campos_padrao.length === 0 && pvP.pode_padrao === false, pvP.signatarios);
+  const POS = [{ quem: 'cliente', tipo: 'assinatura', pagina: 0, x: 0.55, y: 0.8, w: 0.3, h: 0.06 }, { quem: 'cliente', tipo: 'rubrica', pagina: 0, x: 0.85, y: 0.9, w: 0.1, h: 0.038 },
+    { quem: 'u:' + CLOVIS.uid, tipo: 'assinatura', pagina: 0, x: 0.1, y: 0.8, w: 0.3, h: 0.06 }, { quem: 'u:' + FORA.uid, tipo: 'assinatura', pagina: 0, x: 0.1, y: 0.5, w: 0.3, h: 0.06 }];
+  const conferida = { dados: pvP.conferencia, marcados: TUDO_MARCADO };
+  check('campo em pagina que nao existe trava o envio (o documento mudou de tamanho)', (await cmCru('ct_gerar', Object.assign({ idem: idem() }, NOVO, { conferencia: Object.assign({}, conferida, { campos: [{ quem: 'cliente', tipo: 'assinatura', pagina: 50, x: 0.1, y: 0.1, w: 0.3, h: 0.06 }] }) }), BARBARA.token))._status === 409);
+  await limpaCaixas();
+  const gPos = await cmCru('ct_gerar', Object.assign({ idem: idem() }, NOVO, { email: 'pos.' + SUF + '@exemplo.test', conferencia: Object.assign({}, conferida, { campos: POS }) }), BARBARA.token);
+  const tokPos = (String((await emails())[0].text).match(/\/assinar\/([A-Za-z0-9_-]{40,60})/) || [])[1];
+  const cPos = (await banco('ct_contratos', 'GET', 'id=eq.' + gPos.id))[0];
+  check('as posicoes ficam guardadas no contrato — so as de quem realmente assina (quem nao e signatario fica de fora)', gPos.ok && (cPos.campos || []).length === 3 && cPos.campos.every((c) => c.quem === 'cliente' || c.quem === 'u:' + CLOVIS.uid) &&
+    /Assinaturas posicionadas no documento: 3 campos definidos por/.test((await cm('ct_detalhe', null, T, { id: gPos.id })).eventos.map((e) => e.texto).join('|')), gPos);
+  const abrPos = await cm('ct_abrir', null, '', { t: tokPos });
+  check('a pagina do cliente fica sabendo onde a assinatura e a rubrica dele vao aparecer', JSON.stringify(abrPos.locais) === JSON.stringify([{ tipo: 'assinatura', pagina: 1 }, { tipo: 'rubrica', pagina: 1 }]), abrPos.locais);
+  await cm('ct_codigo', { t: tokPos, canal: 'email' }, '');
+  await cm('ct_validar', { t: tokPos, codigo: (String((await ultimoEmail()).text).match(/\b(\d{6})\b/) || [])[1] }, '');
+  const asPos = await cm('ct_assinar', { t: tokPos, nome: 'Pessoa Exemplo', li: true, aceite: true, visual: FIG }, '');
+  const pdfPos = (await cm('ct_pdf', null, BARBARA.token, { id: gPos.id })).pdf, txtPos = pdfPos.toString('latin1');
+  check('no PDF, cada figura vai no lugar marcado (3 campos = 3 figuras) e quem ficou sem lugar aparece no quadro ao final', asPos.ok && asPos.concluido === true && (txtPos.match(/\/Im\d+ Do/g) || []).length === 3 && /\(Assinaturas\) Tj/.test(txtPos) &&
+    /\(Assinado eletronicamente\) Tj/.test(txtPos) && crypto.createHash('sha256').update(pdfPos).digest('hex') === (await banco('ct_contratos', 'GET', 'id=eq.' + gPos.id))[0].pdf_hash, (txtPos.match(/\/Im\d+ Do/g) || []).length);
+  check('a closer nao salva posicao padrao no modelo (isso e de quem cuida dos modelos)', (await cm('ct_desenho', { modelo_id: mNovo.id, paginas: pvP.desenho.paginas.length, campos: POS }, BARBARA.token))._status === 403);
+  const antesMod = (await banco('ct_modelos', 'GET', 'id=eq.' + mNovo.id))[0].updated_at;
+  const sdP = await cm('ct_desenho', { modelo_id: mNovo.id, paginas: pvP.desenho.paginas.length, campos: POS }, T);
+  const pvP2 = await cmCru('ct_previa', NOVO, BARBARA.token);
+  check('o gestor salva as posicoes no modelo (sem mexer na versao do texto) e a proxima previa ja vem com elas', sdP.ok && sdP.campos === 4 && pvP2.campos_padrao.length === 3 && (await banco('ct_modelos', 'GET', 'id=eq.' + mNovo.id))[0].updated_at === antesMod, sdP);
+  const gPad = await cm('ct_gerar', Object.assign({ idem: idem() }, NOVO, { email: 'padrao.' + SUF + '@exemplo.test' }), BARBARA.token);
+  check('contrato novo, sem a closer mexer, nasce com as posicoes do modelo', ((await banco('ct_contratos', 'GET', 'id=eq.' + gPad.id))[0].campos || []).length === 3 &&
+    /\(posições padrão do modelo\)/.test((await cm('ct_detalhe', null, T, { id: gPad.id })).eventos.map((e) => e.texto).join('|')));
+  const gQuadro = await cmCru('ct_gerar', Object.assign({ idem: idem() }, NOVO, { email: 'quadro.' + SUF + '@exemplo.test', conferencia: Object.assign({}, conferida, { campos: [] }) }), BARBARA.token);
+  check('se a closer limpar tudo, este contrato fica no quadro padrao (o modelo nao e imposto)', gQuadro.ok && (await banco('ct_contratos', 'GET', 'id=eq.' + gQuadro.id))[0].campos === null);
+  await banco('ct_modelos', 'PATCH', 'id=eq.' + mNovo.id, { campos: { paginas: 9, itens: POS } });
+  const pvP3 = await cmCru('ct_previa', NOVO, BARBARA.token);
+  check('se o documento ficou com outro numero de paginas, as posicoes do modelo NAO sao aplicadas as cegas (a tela avisa)', pvP3.campos_padrao.length === 0 && pvP3.campos_padrao_fora === true);
+  const sdZ = await cm('ct_desenho', { modelo_id: mNovo.id, paginas: 1, campos: [] }, T);
+  check('da para apagar as posicoes padrao do modelo', sdZ.ok && (await banco('ct_modelos', 'GET', 'id=eq.' + mNovo.id))[0].campos === null);
 
   console.log('\n-- arquivos --');
   const raiz = path.join(__dirname, '..');
