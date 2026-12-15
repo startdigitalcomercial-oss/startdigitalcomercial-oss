@@ -13,6 +13,15 @@
    ============================================================ */
 const CT = { eu: null, vista: 'lista', lista: null, selo: '', filtro: { q: '', status: '', closer: '' }, aberto: { historico: false, documento: false }, atalho: null, id: null, marca: '', relogio: null };
 
+// A parte 2 deste módulo (conferência final, acompanhamento de assinatura e automação)
+// mora em outro arquivo. Ele é carregado aqui; se chegar depois de um contrato já
+// estar aberto, a tela é redesenhada com as peças novas.
+(function ctCarregaMais() {
+  if (document.getElementById('ct-mais-js')) return;
+  const s = document.createElement('script'); s.id = 'ct-mais-js'; s.src = '/js/admin-contratos-mais.js'; s.async = false;
+  s.onload = function () { if (CT.vista === 'detalhe' && CT.id) { CT.marca = ''; ctDetalhe(CT.id, false); } };
+  document.head.appendChild(s);
+})();
 function ctDinheiro(c) { return (Number(c || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }); }
 function ctData(iso, hora) {
   if (!iso) return '—';
@@ -183,14 +192,15 @@ function ctDesenhaLista() {
         closers.map(function (n) { return '<option' + (f.closer === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' : '') +
       '<span style="flex:1"></span>' +
       (CT.eu.signatario ? '<button class="btn btn-ghost" id="ct-minha-btn" hidden>Minha assinatura</button>' : '') +
-      (CT.eu.gestor ? '<button class="btn btn-ghost" id="ct-bonus">Bônus</button><button class="btn btn-ghost" id="ct-ajustes">Modelos e signatários</button>' : '') +
+      (CT.eu.gestor ? '<button class="btn btn-ghost" id="ct-bonus">Bônus</button><button class="btn btn-ghost" id="ct-ajustes">Configurações</button>' : '') +
       (CT.eu.gestor || CT.eu.closer ? '<button class="btn" id="ct-novo">+ Novo contrato</button>' : '') + '</div>' +
     '<h2 class="ct-titulo">Documentos da Start</h2>' +
     (linhas.length ? '<div class="ct-grade">' + linhas.map(function (c) {
       const aberto = c.status === 'aguardando' || c.status === 'parcial';
       const faixa = c.status === 'concluido' ? 'Assinado' : (aberto ? 'Aguardando (' + c.assinadas + ' de ' + c.total + ')' : c.status_nome);
       return '<div class="ct-card" role="button" tabindex="0" data-ct-abre="' + c.id + '" title="' + esc(c.codigo + (c.closer_nome ? ' · ' + c.closer_nome : '')) + '">' +
-        '<span class="ct-card-nome">' + esc(c.cliente_nome) + (c.versao > 1 ? ' (v' + c.versao + ')' : '') + (c.tipo === 'personalizado' ? '<i class="ct-card-selo" style="font-style:normal">Personalizado</i>' : '') + '</span>' +
+        '<span class="ct-card-nome">' + esc(c.cliente_nome) + (c.versao > 1 ? ' (v' + c.versao + ')' : '') + (c.tipo === 'personalizado' ? '<i class="ct-card-selo" style="font-style:normal">Personalizado</i>' : '') +
+          (c.manual ? '<i class="ct-card-selo" style="font-style:normal;background:var(--orange-tint);color:var(--orange-soft)" title="Os lembretes automáticos terminaram sem assinatura">Acompanhar</i>' : '') + '</span>' +
         '<span class="ct-card-data">' + ctDataCurta(c.created_at) + '</span>' +
         '<span class="ct-faixa ct-faixa-' + c.status + '">' + esc(faixa) + '</span>' +
         '<span class="ct-partes">' + c.partes.map(function (p) { return '<span class="ct-parte' + (p.ok ? ' ok' : '') + '">' + (p.ok ? CT_OK : CT_ESPERA) + '<span>' + esc(p.nome) + '</span></span>'; }).join('') + '</span>' +
@@ -259,6 +269,7 @@ async function ctNovo(base) {
   // a etiqueta deste formulário: se o clique sair duas vezes, o servidor cria um contrato só
   const idem = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : 'f' + Date.now() + '-' + Math.random().toString(36).slice(2) + '-0000';
   const campo = function (id, rot, valor, extra) { return '<div class="field"><label for="' + id + '">' + rot + '</label><input type="text" id="' + id + '" value="' + esc(valor || '') + '" ' + (extra || '') + '></div>'; };
+  const reais = function (centavos) { return centavos ? (centavos / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : ''; };
   if (!f.modelos.length) {
     ctPainel().innerHTML = '<div class="card" style="margin-top:14px"><div class="alert alert-aviso" style="margin:0"><strong>Ainda não há modelo de contrato.</strong> ' +
       (CT.eu.gestor ? 'Cadastre o texto aprovado em Modelos e signatários.' : 'Peça ao gestor para cadastrar o modelo aprovado.') + '</div>' +
@@ -281,8 +292,11 @@ async function ctNovo(base) {
     campo('cn-end', 'Endereço', base.endereco, 'maxlength="300" placeholder="Rua, número, bairro, cidade/UF, CEP"') +
     '<div class="grid grid-2">' + campo('cn-email', 'E-mail', base.email, 'inputmode="email"') + campo('cn-zap', 'WhatsApp', base.whatsapp, 'inputmode="tel" placeholder="(13) 99999-0000"') + '</div>' +
     '<div class="grid grid-3">' + campo('cn-servico', 'Serviço contratado <span class="req">*</span>', base.servico, 'maxlength="200"') +
-      campo('cn-valor', 'Valor <span class="req">*</span>', base.valor_centavos ? (base.valor_centavos / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '', 'inputmode="decimal" placeholder="3.500,00"') +
+      campo('cn-valor', 'Valor do contrato', base.valor_centavos ? (base.valor_centavos / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '', 'inputmode="decimal" placeholder="Em branco, vale a mensalidade"') +
       '<div class="field"><label for="cn-inicio">Data de início</label><input type="date" id="cn-inicio" value="' + esc(base.data_inicio || '') + '"></div></div>' +
+    '<div class="grid grid-3">' + campo('cn-setup', 'Setup', reais(base.setup_centavos), 'inputmode="decimal" placeholder="1.500,00 (em branco = sem setup)"') +
+      campo('cn-mensal', 'Mensalidade', reais(base.mensalidade_centavos), 'inputmode="decimal" placeholder="1.250,00 (em branco = sem mensalidade)"') +
+      '<div class="field"><label for="cn-venc">Dia do vencimento</label><input type="number" id="cn-venc" min="1" max="31" inputmode="numeric" placeholder="10" value="' + esc(base.vencimento_dia || '') + '"></div></div>' +
     '<div class="field"><label for="cn-cond">Condições comerciais</label><textarea id="cn-cond" maxlength="2000" style="min-height:70px">' + esc(base.condicoes || '') + '</textarea></div>' +
     '<div class="field"><label for="cn-obs">Observações</label><input type="text" id="cn-obs" maxlength="1000" value="' + esc(base.observacoes || '') + '"></div>' +
     ((f.bonus || []).length ? '<div class="field"><label>Bônus deste contrato</label><div class="ct-bonus">' +
@@ -294,7 +308,7 @@ async function ctNovo(base) {
     '<div id="cn-editor" hidden></div>' +
     '<div id="cn-previa"></div>' +
     '<div class="row row-wrap"><button type="button" class="btn btn-ghost" id="cn-alterar">Alterar contrato</button><button type="button" class="btn btn-ghost" id="cn-ver-previa">Visualizar prévia</button>' +
-      '<button class="btn btn-lg" id="cn-gerar">Gerar e enviar contrato</button><span class="small muted">O cliente recebe o link por WhatsApp e e-mail.</span></div>' +
+      '<button class="btn btn-lg" id="cn-gerar">Gerar e enviar contrato</button><span class="small muted">Antes de enviar, você confere os dados. Depois o cliente recebe o link por WhatsApp e e-mail, e o sistema cobra a assinatura sozinho.</span></div>' +
     '<div id="cn-saida"></div></form></div>';
   const $ = function (id) { return document.getElementById(id); };
   let venda = null;
@@ -348,6 +362,7 @@ async function ctNovo(base) {
       endereco: $('cn-end').value,
       bonus_ids: Array.prototype.map.call(ctPainel().querySelectorAll('[data-cn-bonus]:checked'), function (x) { return x.dataset.cnBonus; }),
       email: $('cn-email').value, whatsapp: $('cn-zap').value, servico: $('cn-servico').value, valor: $('cn-valor').value,
+      setup: $('cn-setup').value, mensalidade: $('cn-mensal').value, vencimento: $('cn-venc').value,
       data_inicio: $('cn-inicio').value, condicoes: $('cn-cond').value, observacoes: $('cn-obs').value,
       venda_id: venda ? venda.id : (base.venda_id || undefined), lead_id: venda ? venda.lead_id : (base.lead_id || undefined), substitui_id: base.substitui_id || undefined };
     if (ed.pronto && edAlterados() > 0) p.corpo_personalizado = edTexto();
@@ -492,14 +507,23 @@ async function ctNovo(base) {
 
   $('ct-form').addEventListener('submit', async function (ev) {
     ev.preventDefault();
-    const b = $('cn-gerar'); b.disabled = true; b.innerHTML = '<span class="spinner"></span> Gerando…';
+    const b = $('cn-gerar'), volta = function () { b.disabled = false; b.textContent = 'Gerar e enviar contrato'; };
+    if (b.disabled) return;                                      // clique duplo: o primeiro pedido já está andando
+    b.disabled = true; b.innerHTML = '<span class="spinner"></span> Conferindo…'; $('cn-saida').innerHTML = '';
     try {
-      const r = await apiCm('ct_gerar', { body: pedido() });
-      toast('Contrato ' + r.codigo + ' gerado.');
+      // CONFERÊNCIA FINAL: o servidor devolve os dados reais deste contrato; a closer marca um por um.
+      // Nada é enviado sem isso — e se algo mudar depois, o servidor recusa e pede nova conferência.
+      const corpo = pedido(), previa = await apiCm('ct_previa', { body: corpo });
+      if (typeof ctConferencia !== 'function') throw new Error('A tela ainda está carregando. Tente de novo em um instante.');
+      const conferido = await ctConferencia(previa);
+      if (!conferido) { volta(); return; }                       // "Voltar e corrigir"
+      b.innerHTML = '<span class="spinner"></span> Enviando…';
+      const r = await apiCm('ct_gerar', { body: Object.assign({}, corpo, { conferencia: conferido }) });
+      toast('Contrato ' + r.codigo + ' enviado.');
       ctDetalhe(r.id, true);
     } catch (e) {
       $('cn-saida').innerHTML = '<div class="alert alert-erro" style="margin:0">' + esc(e.message) + '</div>';
-      b.disabled = false; b.textContent = 'Gerar e enviar contrato';
+      volta();
     }
   });
 }
@@ -552,10 +576,10 @@ async function ctCopia(texto, onde) {
 }
 
 async function ctDetalhe(id, forca) {
-  if (forca) { CT.vista = 'detalhe'; CT.id = id; CT.marca = ''; CT.aberto = { historico: false, documento: false }; ctPainel().innerHTML = '<div class="loading-page">Carregando…</div>'; }
+  if (forca) { CT.vista = 'detalhe'; CT.id = id; CT.marca = ''; CT.aberto = { historico: false, documento: false, envios: false, dados: false }; ctPainel().innerHTML = '<div class="loading-page">Carregando…</div>'; }
   let d; try { d = await apiCm('ct_detalhe', { params: { id: id } }); } catch (e) { if (forca) { toast(e.message, true); carregaContratos(); } return; }
   if (CT.vista !== 'detalhe' || CT.id !== id) return;
-  const marca = JSON.stringify([d.contrato.status, d.contrato.envio, d.assinaturas, d.eventos.length]);
+  const marca = JSON.stringify([d.contrato.status, d.contrato.envio, d.assinaturas.map(function (a) { return [a.id, a.status, a.assinado_em]; }), d.eventos.length, d.acompanhamento, typeof ctSignatariosHtml]);
   if (marca === CT.marca) return;                       // nada mudou: não redesenha (nem perde o que a pessoa digitava)
   CT.marca = marca;
   const c = d.contrato, aberto = c.status === 'aguardando' || c.status === 'parcial' || c.status === 'expirado';
@@ -566,35 +590,23 @@ async function ctDetalhe(id, forca) {
       '<strong style="font-size:18px">Contrato — ' + esc(c.cliente_nome) + '</strong>' + ctTag(c.status, c.status_nome) +
       (c.tipo === 'personalizado' ? '<span class="tag tag-roxo" title="' + (c.alterado ? 'Cláusulas alteradas só neste contrato' : 'Modelo fora do padrão') + '">Personalizado</span>' : '') +
       '<span class="small muted">' + esc(c.codigo) + ' · versão ' + c.versao + '</span></div>' +
-    '<div class="grid grid-2" style="align-items:start">' +
-    '<div class="card"><div class="row" style="align-items:baseline"><h2 style="flex:1">Signatários</h2><span class="small muted">' + feitas + ' de ' + d.assinaturas.length + ' assinaturas concluídas</span></div><div style="margin-top:8px">' +
-      d.assinaturas.map(function (a) {
-        const ok = a.status === 'assinado';
-        return '<div class="ct-sig' + (ok ? ' ok' : '') + '"><span class="ct-sig-ico">' + (ok ? CT_OK : CT_ESPERA) + '</span><div style="flex:1;min-width:0">' +
-          '<div class="row row-wrap" style="gap:8px"><span style="flex:1 1 150px;min-width:0"><span class="ct-sig-nome">' + esc(a.nome) + '</span> <span class="ct-sig-papel">' + esc(a.papel) + '</span><br>' +
-            '<span class="ct-sig-st">' + (ok ? 'Assinado em ' + ctData(a.assinado_em, true) : (a.tipo === 'cliente' ? 'Aguardando assinatura do cliente' : 'Aguardando assinatura manual')) + '</span></span>' +
-            (!ok && meu && aberto ? '<button type="button" class="ct-acao" data-ct-link="' + a.id + '" data-novo="' + (a.tipo === 'cliente' && c.status === 'expirado' ? '1' : '') + '" title="Copia o link de assinatura desta pessoa">' +
-              (a.tipo === 'cliente' && c.status === 'expirado' ? 'Gerar novo link' : 'Copiar link') + '</button>' : '') + '</div>' +
-          (ok ? '<details class="ct-ver"><summary>Ver assinatura</summary><div class="small muted" style="margin-top:6px;line-height:1.6">' +
-              'Método: ' + esc(a.automatica ? 'Assinatura aplicada mediante autorização registrada' : a.metodo) + '<br>Data: ' + ctData(a.assinado_em, true) +
-              (a.nome_digitado ? '<br>Nome informado no ato: ' + esc(a.nome_digitado) : '') + (a.ip ? '<br>IP: ' + esc(a.ip) : '') +
-              '<br>Documento assinado: SHA-256 ' + esc(c.hash_curto) + '</div></details>' : '') +
-          '<div data-ct-link-saida="' + a.id + '"></div>' +
-          (!ok && a.minha && (c.status === 'aguardando' || c.status === 'parcial') ? '<div class="row row-wrap" style="margin-top:8px"><input type="password" placeholder="Sua senha do painel" autocomplete="current-password" style="max-width:200px;height:32px;font-size:13px" data-ct-senha="' + a.id + '"><button class="btn btn-sm" data-ct-assina="' + a.id + '">Assinar este contrato</button></div>' : '') +
-          '</div></div>';
-      }).join('') + '</div>' +
-      '<div style="border-top:1px solid var(--hairline);padding-top:12px">' + ctEnvio(c.envio) +
-      (meu && aberto ? '<div class="row row-wrap" style="margin-top:10px;gap:6px"><span class="ct-sig-st" style="margin-right:2px">Reenviar por</span>' +
-        '<button class="ct-acao" data-ct-re="whatsapp" title="Cria um link novo e envia; o anterior deixa de valer">WhatsApp</button>' +
-        '<button class="ct-acao" data-ct-re="email" title="Cria um link novo e envia; o anterior deixa de valer">E-mail</button>' +
-        '<button class="ct-acao" data-ct-re="email,whatsapp" title="Cria um link novo e envia; o anterior deixa de valer">Os dois</button></div>' : '') + '</div>' +
-      (c.integro ? '' : '<div class="alert alert-erro" style="margin:12px 0 0"><strong>Atenção:</strong> o texto guardado não confere com o código de integridade registrado.</div>') + '</div>' +
-    '<div class="card"><h2>Dados</h2><dl class="kv" style="margin:12px 0 0">' +
-      [['Serviço', c.servico], ['Valor', ctDinheiro(c.valor_centavos)], ['Closer', c.closer_nome || '—'], ['Quem assina', c.responsavel], ['Razão social', c.razao_social || '—'], ['CPF/CNPJ', c.documento || '—'], ['Endereço', c.endereco || '—'],
+    // RESUMO COMPACTO: o essencial numa faixa só; o resto fica recolhido em "Mais dados"
+    '<div class="card" id="ct-resumo"><div class="ct-topo">' +
+      [['Cliente', c.cliente_nome], ['Modelo', c.modelo_nome], ['Setup', c.setup_centavos ? ctDinheiro(c.setup_centavos) : 'Sem setup'], ['Mensalidade', c.mensalidade_centavos ? ctDinheiro(c.mensalidade_centavos) : 'Sem mensalidade'],
+        ['Vencimento', c.vencimento_dia ? 'Dia ' + c.vencimento_dia : '—'], ['Closer', c.closer_nome || '—'], ['Criado em', ctData(c.created_at, true)], ['Status', c.status_nome]]
+        .map(function (k) { return '<div><span>' + k[0] + '</span><b>' + esc(k[1]) + '</b></div>'; }).join('') + '</div>' +
+      '<details class="ct-mais" id="ct-mais-dados"' + (CT.aberto.dados ? ' open' : '') + '><summary>Mais dados</summary><div class="ct-topo">' +
+      [['Serviço', c.servico], ['Valor', ctDinheiro(c.valor_centavos)], ['Quem assina', c.responsavel], ['Razão social', c.razao_social || '—'], ['CPF/CNPJ', c.documento || '—'], ['Endereço', c.endereco || '—'],
         ['Bônus', (c.bonus || []).length ? c.bonus.map(function (b) { return b.nome; }).join(', ') : '—'],
         ['E-mail', c.email || '—'], ['WhatsApp', c.whatsapp || '—'], ['Início', c.data_inicio ? c.data_inicio.slice(8, 10) + '/' + c.data_inicio.slice(5, 7) + '/' + c.data_inicio.slice(0, 4) : '—'],
-        ['Modelo', c.modelo_nome + (c.alterado ? ' (com cláusulas alteradas só neste contrato)' : '')], ['Criado', ctData(c.created_at, true) + ' por ' + (c.criado_por_nome || '—')], ['Integridade', 'SHA-256 ' + c.hash_curto + (c.integro ? ' · confere' : ' · NÃO confere')]]
-        .map(function (k) { return '<dt>' + k[0] + '</dt><dd>' + esc(k[1]) + '</dd>'; }).join('') + '</dl></div></div>' +
+        ['Alterações', c.alterado ? 'Cláusulas alteradas só neste contrato' : 'Igual ao modelo'], ['Criado por', c.criado_por_nome || '—'],
+        ['Conferido por', c.conferido_por ? c.conferido_por + ' · ' + ctData(c.conferido_em, true) : '—'], ['Integridade', 'SHA-256 ' + c.hash_curto + (c.integro ? ' · confere' : ' · NÃO confere')]]
+        .map(function (k) { return '<div><span>' + k[0] + '</span><b>' + esc(k[1]) + '</b></div>'; }).join('') + '</div></details>' +
+      (c.integro ? '' : '<div class="alert alert-erro" style="margin:12px 0 0"><strong>Atenção:</strong> o texto guardado não confere com o código de integridade registrado.</div>') + '</div>' +
+    // SIGNATÁRIOS LADO A LADO
+    '<div class="card"><div class="row" style="align-items:baseline"><h2 style="flex:1">Signatários</h2><span class="small muted">' + feitas + ' de ' + d.assinaturas.length + ' assinaturas concluídas</span></div>' +
+      (typeof ctSignatariosHtml === 'function' ? ctSignatariosHtml(d, meu, aberto) : '<div class="loading-page">Carregando…</div>') + '</div>' +
+    (typeof ctAcompanhamentoHtml === 'function' ? ctAcompanhamentoHtml(d, meu, aberto) : '') +
     '<div class="card"><h2>Documento</h2><p class="sub">' + (c.status === 'concluido' ? 'O <b>PDF</b> é a versão oficial e final, com as assinaturas. ' : 'O <b>PDF</b> mostra o contrato como está agora; a versão final sai quando todos assinarem. ') +
       'O <b>DOCX</b> é uma cópia editável para uso interno — mexer nele não muda o contrato guardado aqui.</p>' +
       '<div class="row row-wrap"><button class="btn btn-sm btn-ghost" id="ct-ver-doc" aria-expanded="' + (CT.aberto.documento ? 'true' : 'false') + '">' + (CT.aberto.documento ? 'Ocultar documento' : 'Visualizar') + '</button>' +
@@ -619,6 +631,8 @@ async function ctDetalhe(id, forca) {
   });
   // a sanfona lembra se estava aberta (a tela se atualiza sozinha de tempos em tempos)
   $('ct-historico').addEventListener('toggle', function () { CT.aberto.historico = $('ct-historico').open; });
+  $('ct-mais-dados').addEventListener('toggle', function () { CT.aberto.dados = $('ct-mais-dados').open; });
+  if (typeof ctAcompanhamentoLiga === 'function') ctAcompanhamentoLiga(id);
   ctPainel().querySelectorAll('[data-ct-link]').forEach(function (b) {
     b.addEventListener('click', async function () {
       const saida = ctPainel().querySelector('[data-ct-link-saida="' + b.dataset.ctLink + '"]');
@@ -641,7 +655,7 @@ async function ctDetalhe(id, forca) {
   ctPainel().querySelectorAll('[data-ct-re]').forEach(function (b) {
     b.addEventListener('click', async function () {
       b.disabled = true;
-      try { await apiCm('ct_reenviar', { body: { id: id, canais: b.dataset.ctRe.split(',') } }); toast('Solicitação reenviada.'); ctDetalhe(id, false); }
+      try { await apiCm('ct_reenviar', { body: { id: id, canais: b.dataset.ctRe.split(',') } }); toast('Link reenviado.'); ctDetalhe(id, false); }
       catch (e) { toast(e.message, true); }
       b.disabled = false;
     });
@@ -668,7 +682,7 @@ async function ctAjustes(foco) {
   ctPainel().innerHTML = '<div class="loading-page">Carregando…</div>';
   let d; try { d = await apiCm('ct_admin'); } catch (e) { toast(e.message, true); return carregaContratos(); }
   const salva = async function (acao, corpo, recado, volta) { try { await apiCm(acao, { body: corpo }); toast(recado); ctAjustes(volta); } catch (e) { toast(e.message, true); } };
-  ctPainel().innerHTML = '<div class="row" style="margin:14px 0"><button class="btn btn-sm btn-ghost" id="ct-voltar">← Contratos</button><strong style="font-size:18px">Modelos, bônus e signatários</strong></div>' +
+  ctPainel().innerHTML = '<div class="row" style="margin:14px 0"><button class="btn btn-sm btn-ghost" id="ct-voltar">← Contratos</button><strong style="font-size:18px">Configurações dos contratos</strong></div>' +
     '<div class="card"><h2>Modelos de contrato</h2><p class="sub">Cole aqui o texto <b>aprovado</b>. O sistema só troca os campos entre chaves — não altera cláusula nenhuma. Campos: ' +
       d.campos.map(function (c) { return '<code>{{' + c + '}}</code>'; }).join(' ') + '</p>' +
       d.modelos.map(function (m) {
@@ -693,7 +707,8 @@ async function ctAjustes(foco) {
         '<input type="text" id="cs-cargo" placeholder="Cargo (ex.: Diretor)" style="flex:1 1 160px;width:auto" maxlength="80"><button class="btn">Incluir signatário</button></form>' : '') + '</div>' +
     '<div class="card"><h2>Regras</h2>' +
       '<label class="row" style="align-items:flex-start;gap:9px;cursor:pointer;margin-top:12px"><input type="checkbox" id="cc-auto"' + (d.config.auto_personalizado ? ' checked' : '') + '><span>Aplicar a assinatura interna automática também em contratos <b>personalizados</b><br><span class="small muted">Desligado (recomendado): contrato fora do padrão espera a assinatura manual de cada signatário.</span></span></label>' +
-      '<div class="field" style="margin-top:14px;max-width:260px"><label for="cc-dias">Validade do link do cliente (dias)</label><input type="number" id="cc-dias" min="1" max="90" value="' + d.config.validade_dias + '"></div></div>';
+      '<div class="field" style="margin-top:14px;max-width:260px"><label for="cc-dias">Validade do link do cliente (dias)</label><input type="number" id="cc-dias" min="1" max="90" value="' + d.config.validade_dias + '"></div></div>' +
+    (typeof ctAutomacaoHtml === 'function' ? ctAutomacaoHtml(d.config.automacao) : '');
   const $ = function (x) { return document.getElementById(x); };
   $('ct-voltar').addEventListener('click', carregaContratos);
   ctPainel().querySelectorAll('form[data-ct-modelo]').forEach(function (fm) {
@@ -711,6 +726,8 @@ async function ctAjustes(foco) {
     });
   });
   if (foco === 'bonus' && $('ct-cartao-bonus')) $('ct-cartao-bonus').scrollIntoView({ block: 'start' });
+  if (foco === 'automacao' && $('ct-automacao')) $('ct-automacao').scrollIntoView({ block: 'start' });
+  if (typeof ctAutomacaoLiga === 'function') ctAutomacaoLiga(salva);
   ctPainel().querySelectorAll('[data-ct-sig]').forEach(function (b) { b.addEventListener('click', function () { salva('ct_signatario_salvar', { id: b.dataset.ctSig, ativo: b.dataset.para === '1' }, 'Salvo.'); }); });
   if ($('ct-form-sig')) $('ct-form-sig').addEventListener('submit', function (ev) { ev.preventDefault(); salva('ct_signatario_salvar', { user_id: $('cs-user').value, cargo: $('cs-cargo').value, ordem: d.signatarios.length + 1 }, 'Signatário incluído. Agora a pessoa precisa autorizar no login dela.'); });
   $('cc-auto').addEventListener('change', function () { salva('ct_config', { auto_personalizado: $('cc-auto').checked }, 'Regra salva.'); });
