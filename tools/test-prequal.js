@@ -73,11 +73,12 @@ async function candidato(nome, vagaId, vagaTitulo, fone) {
 const sessaoDe = async function (candId) { return (await banco('prequal_sessions', 'GET', 'candidate_id=eq.' + candId + '&origem=eq.triagem&order=started_at.desc'))[0] || null; };
 const mexeSessao = function (id, patch) { return banco('prequal_sessions', 'PATCH', 'id=eq.' + id, patch); };
 const painel = async function (extra) { return adm('pq_painel', null, T, extra || ''); };
-// as pausas da conversa (em segundos): [de, até] da primeira resposta e dos fragmentos seguintes
-async function ritmo(resposta, fragmento) {
+// os tempos da conversa (em segundos): [espera em silêncio, "digitando…"] da primeira resposta e [de, até] entre os fragmentos
+async function ritmo(resposta, fragmento, audio) {
   const atual = ((await banco('settings', 'GET', 'select=value&key=eq.vagas_prequal'))[0] || {}).value || {};
+  delete atual.ritmo_resposta; delete atual.ritmo_fragmento;
   await banco('settings', 'DELETE', 'key=eq.vagas_prequal');
-  await banco('settings', 'POST', '', { key: 'vagas_prequal', value: Object.assign({}, atual, { ritmo_resposta: resposta, ritmo_fragmento: fragmento }) });
+  await banco('settings', 'POST', '', { key: 'vagas_prequal', value: Object.assign({}, atual, { espera_texto: resposta[0], digitacao_texto: resposta[1], espera_audio: (audio || resposta)[0], digitacao_audio: (audio || resposta)[1], fragmento_de: fragmento[0], fragmento_ate: fragmento[1] }) });
 }
 const dorme = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 async function ate(fn, ms) { const fim = Date.now() + (ms || 8000); while (Date.now() < fim) { if (await fn()) return true; await dorme(80); } return false; }
@@ -170,7 +171,7 @@ async function respondeTudo(c, notas) {
   check('horário inválido na disponibilidade é recusado', (await adm('pq_config_salvar', { disponibilidade: { 1: [['18:00', '09:00']] } }, T)).ok === false);
   check('RH não muda a agenda/duração', (await adm('pq_config_salvar', { duracao: 60 }, RH))._status === 403);
   const cf = await adm('pq_config_salvar', { disponibilidade: todoDia, duracao: 30, antecedencia_horas: 0, dias_a_frente: 10, opcoes: 3, local: 'Presencial, na Start Digital', followup_horas: 24, followups: 1, sem_resposta_horas: 24, falar_de: 0, falar_ate: 24 }, T);
-  check('o Dono salva disponibilidade, duração e regras de lembrete', cf.ok && cf.config.duracao === 30 && cf.config.disponibilidade[0].length === 2, cf);
+  check('o Dono salva disponibilidade, duração e regras de lembrete', cf.ok && cf.config.duracao === 30 && cf.config.disponibilidade[1].length === 2 && cf.config.disponibilidade[0] === undefined && cf.config.disponibilidade[6] === undefined, cf);
   const cfg = await adm('pq_config', null, RH);
   check('RH enxerga a configuração (sem poder mexer) e o WhatsApp em uso', cfg.ok && cfg.pode_configurar === false && cfg.whatsapp && cfg.whatsapp.propria === false && cfg.ia === true, cfg);
 
@@ -201,13 +202,13 @@ async function respondeTudo(c, notas) {
   check('o comando da IA leva vaga, dados do candidato e as instruções do recrutador', prompt.system.indexOf(tituloA) >= 0 && /3 anos em agência/.test(prompt.system) && /Valorize experiência em agência/.test(prompt.system), prompt.system.slice(0, 300));
   check('o comando proíbe perguntar/comentar características pessoais e prometer contratação', /NUNCA pergunte nem comente sobre raça/.test(prompt.system) && /religião/.test(prompt.system) && /Não prometa contratação/.test(prompt.system));
   check('a pergunta desligada não entra no roteiro', prompt.system.indexOf('Pergunta desligada') < 0);
-  check('novo perfil: profissional de RH e Recrutamento, mensagens de UMA ou DUAS frases, UMA pergunta principal por vez', /profissional experiente de RH e Recrutamento/.test(prompt.system) && /UMA ou DUAS frases curtas/.test(prompt.system) && /UMA pergunta principal por vez/.test(prompt.system));
+  check('perfil: profissional de RH, com a MISSÃO de levar até a entrevista; mensagens de UMA ou DUAS frases, UMA pergunta principal por vez', /Profissional de RH: cordial, natural, contextual e extremamente objetiva/.test(prompt.system) && /conduzir o candidato desde o primeiro contato até o agendamento de uma entrevista/.test(prompt.system) && /Seu objetivo NÃO é manter uma conversa longa/.test(prompt.system) && /UMA ou DUAS frases curtas/.test(prompt.system) && /UMA pergunta principal por vez/.test(prompt.system));
   check('o comando manda responder em 1 a 3 mensagens curtas, quebrando só em pontos naturais (a IA decide)', /de 1 a 3 mensagens curtas/.test(prompt.system) && /VOCÊ decide quando quebrar/.test(prompt.system) && /Nunca mais de 3/.test(prompt.system) && /reconhecimento .* contexto .* pergunta/.test(prompt.system) && /Não pique uma frase simples/.test(prompt.system));
   check('o comando dá a ordem de prioridade: mensagem mais recente → pergunta dele → informação nova → contexto → roteiro', /1\. A mensagem MAIS RECENTE do candidato\. 2\. Uma pergunta que ele tenha feito\. 3\. Informação nova/.test(prompt.system) && /5\. Só então a próxima pergunta/.test(prompt.system));
   check('o comando manda responder a pergunta do candidato antes de seguir, sem inventar, e não repetir o que já foi dito', /responda primeiro, de forma curta e direta/.test(prompt.system) && /Nunca invente/.test(prompt.system) && /NÃO pergunte de novo/.test(prompt.system) && /não é esquecer as anteriores/.test(prompt.system));
-  check('o comando pede 3 a 5 perguntas, usar o currículo e parar assim que der para decidir', /de 3 a 5 perguntas principais/.test(prompt.system) && /Use o currículo para não perguntar o que você já sabe/.test(prompt.system) && /PARE DE INVESTIGAR/.test(prompt.system));
+  check('o comando proíbe concluir com obrigatória pendente, manda usar o currículo e parar quando as obrigatórias acabam', /Você NÃO pode concluir enquanto houver pergunta OBRIGATÓRIA pendente/.test(prompt.system) && /\(OBRIGATÓRIA\)/.test(prompt.system) && /Use o currículo para não perguntar o que você já sabe/.test(prompt.system) && /PARE DE INVESTIGAR/.test(prompt.system));
   check('o comando proíbe elogio a cada resposta, emoji e falar da nota', /Não comente nem elogie cada resposta/.test(prompt.system) && /Sem emoji/.test(prompt.system) && /Nunca fale de nota/.test(prompt.system));
-  check('o comando manda perguntar (uma vez) se está trabalhando atualmente', /Você está trabalhando atualmente\?/.test(prompt.system) && /SITUAÇÃO PROFISSIONAL ATUAL ===\n\(ainda não perguntado\)/.test(prompt.system));
+  check('o comando manda perguntar (uma vez) se está trabalhando atualmente', /Você está trabalhando atualmente\?/.test(prompt.system) && /Situação profissional atual: \(ainda não perguntado\)/.test(prompt.system) && /Interesse na vaga: /.test(prompt.system));
   check('a personalidade descontraída do funil antigo NÃO entra nesta conversa', prompt.system.indexOf('PERSONALIDADE-DO-FUNIL-ANTIGO') < 0);
   await chega(c1.fone, 'Trabalho com tráfego há 4 anos, nota 9');
   check('guarda a resposta na pergunta certa e segue para a próxima', (await sessaoDe(c1.id)).contexto.respostas['1'].resposta.indexOf('4 anos') >= 0 && (await ultimoZap(c1.fone)).indexOf(PERGUNTAS[1].pergunta) >= 0);
@@ -297,8 +298,8 @@ async function respondeTudo(c, notas) {
   // áudio no meio da conversa
   const antesAudio = (await paraFone(c4.fone)).length;
   await chega(c4.fone, { audioMessage: { mimetype: 'audio/ogg' } }); await chega(c4.fone, { audioMessage: { mimetype: 'audio/ogg' } });
-  check('mandou áudio: a IA pede para escrever (uma vez só) e o áudio fica marcado na conversa', (await paraFone(c4.fone)).length === antesAudio + 1 && /só consigo ler mensagens de texto/.test(await ultimoZap(c4.fone)) &&
-    (await adm('pq_sessao', null, T, 'id=' + s4.id)).mensagens.filter(function (m) { return m.texto === '[áudio]'; }).length === 2);
+  check('áudio que NÃO deu para transcrever (falha real): a IA não inventa — pede por texto uma vez só, e os dois áudios ficam marcados na conversa', (await paraFone(c4.fone)).length === antesAudio + 1 && /Não consegui ouvir seu áudio/.test(await ultimoZap(c4.fone)) &&
+    (await adm('pq_sessao', null, T, 'id=' + s4.id)).mensagens.filter(function (m) { return m.tipo === 'audio' && m.audio && m.audio.estado === 'falhou' && !!m.audio.erro; }).length === 2, (await adm('pq_sessao', null, T, 'id=' + s4.id)).mensagens.slice(-4));
   // limite da conversa: não vira interrogatório
   for (let i = 0; i < 12; i++) await chega(c4.fone, 'Tenho bastante experiência');
   s4 = await sessaoDe(c4.id);
@@ -444,7 +445,7 @@ async function respondeTudo(c, notas) {
   await chega(cS.fone, 'Sim. Hoje trabalho numa imobiliária');
   check('"está trabalhando atualmente?": a resposta fica guardada como contexto (não é pergunta do roteiro)', /trabalho numa imobiliária/i.test((await sessaoDe(cS.id)).contexto.situacao || '') && Object.keys((await sessaoDe(cS.id)).contexto.respostas).length === 0, (await sessaoDe(cS.id)).contexto.situacao);
   await chega(cS.fone, 'Trabalho há 3 anos, nota 9');
-  check('e passa a constar no comando da IA (ela não pergunta de novo)', /SITUAÇÃO PROFISSIONAL ATUAL ===\n.*imobiliária/i.test((await espelho('/__ultimo-prompt')).system));
+  check('e passa a constar no comando da IA (ela não pergunta de novo)', /Situação profissional atual: .*imobiliária/i.test((await espelho('/__ultimo-prompt')).system));
   // a rede de segurança do tom
   await chega(cS.fone, 'Meta e Google, nota 8 [ia tagarela]');
   const limpaMsg = await ultimoZap(cS.fone);
@@ -520,15 +521,17 @@ async function respondeTudo(c, notas) {
   let t0 = Date.now();
   await chega(f3.fone, 'Sim');
   const primeira = (await paraFone(f3.fone)).slice(-1)[0];
-  check('depois que o candidato fala, a primeira resposta espera a pausa de resposta (aqui 1,2 a 1,6 s)', primeira.em - t0 >= 1100 && primeira.em - t0 <= 2600, primeira.em - t0);
+  check('depois que o candidato fala, a resposta só sai depois da espera + digitação (aqui 1,2 s + 1,6 s)', primeira.em - t0 >= 2700 && primeira.em - t0 <= 4400, primeira.em - t0);
+  const presPrimeira = (await espelho('/__presencas')).filter(function (p) { return String(p.number).slice(-8) === f3.fone.slice(-8) && p.em >= t0; })[0] || {};
+  check('"digitando…" NÃO começa na hora: só depois da espera em silêncio (1,2 s) e dura até o envio (1,6 s)', presPrimeira.em - t0 >= 1100 && presPrimeira.em - t0 <= 2400 && presPrimeira.delay >= 1100 && presPrimeira.delay <= 1700 && presPrimeira.em < primeira.em, [presPrimeira.em - t0, presPrimeira.delay]);
   const pres0 = (await espelho('/__presencas')).length;
   t0 = Date.now();
   await chega(f3.fone, 'Trabalho há 3 anos, nota 9 [fragmenta]');
   const z3 = (await paraFone(f3.fone)).slice(-3), pres = (await espelho('/__presencas')).slice(pres0).filter(function (p) { return String(p.number).slice(-8) === f3.fone.slice(-8); });
   const vaos = [z3[0].em - t0, z3[1].em - z3[0].em, z3[2].em - z3[1].em];
-  check('fragmentos: pausa menor entre eles (0,6 a 0,9 s), sem esperar a pausa cheia de novo', vaos[0] >= 1100 && vaos[1] >= 550 && vaos[1] <= 1500 && vaos[2] >= 550 && vaos[2] <= 1500, vaos);
+  check('fragmentos: pausa menor entre eles (0,6 a 0,9 s), sem esperar a pausa cheia de novo', vaos[0] >= 2700 && vaos[1] >= 550 && vaos[1] <= 1500 && vaos[2] >= 550 && vaos[2] <= 1500, vaos);
   check('"digitando…" aparece antes de CADA mensagem', pres.length === 3 && pres.every(function (p) { return p.presence === 'composing'; }) && pres[0].em <= z3[0].em && pres[1].em >= z3[0].em && pres[1].em <= z3[1].em && pres[2].em >= z3[1].em && pres[2].em <= z3[2].em, pres);
-  check('os tempos são sorteados dentro das faixas (nada de intervalo fixo)', pres[0].delay >= 300 && pres[0].delay <= 1600 && [pres[1].delay, pres[2].delay].every(function (d) { return d >= 600 && d <= 900; }) && new Set(pres.map(function (p) { return p.delay; })).size >= 2, pres.map(function (p) { return p.delay; }));
+  check('a pausa entre fragmentos é sorteada dentro da faixa (nada de intervalo fixo)', pres[0].delay >= 1100 && pres[0].delay <= 1700 && [pres[1].delay, pres[2].delay].every(function (d) { return d >= 600 && d <= 900; }) && new Set(pres.map(function (p) { return p.delay; })).size >= 2, pres.map(function (p) { return p.delay; }));
   await ritmo([0, 0], [0, 0]);
   await adm('pq_encerrar', { id: (await sessaoDe(f3.id)).id }, RH);
 
@@ -588,7 +591,7 @@ async function respondeTudo(c, notas) {
   await painel('conferir=1');
   check('e nada é respondido duas vezes', (await paraFone(f6.fone)).length === n0 + 2);
   await adm('pq_encerrar', { id: s6f.id }, RH);
-  check('salvar as configurações pela tela não apaga as faixas do ritmo', (await adm('pq_config_salvar', { duracao: 30 }, T)).ok && JSON.stringify(((await banco('settings', 'GET', 'select=value&key=eq.vagas_prequal'))[0].value || {}).ritmo_resposta) === '[0,0]');
+  check('salvar outra configuração pela tela não mexe nos tempos da IA', (await adm('pq_config_salvar', { duracao: 30 }, T)).ok && ((await banco('settings', 'GET', 'select=value&key=eq.vagas_prequal'))[0].value || {}).espera_texto === 0);
 
   /* ------------------------------------------------------------ */
   console.log('\n-- agenda de vagas --');
@@ -667,10 +670,217 @@ async function respondeTudo(c, notas) {
   check('mensagem sem ponto final (jeito de WhatsApp) continua sendo uma mensagem inteira', pq.emPartes({ mensagens: ['Entendi, Daniel', 'Vi que você ficou dois anos na empresa', 'Sua atuação era diretamente com vendas?'] }).length === 3);
   check('"Certo. Você está trabalhando atualmente?" não é quebrado à força', pq.emPartes({ mensagem: 'Certo. Você está trabalhando atualmente?' }).length === 1 && pq.emPartes({ mensagens: [] }).length === 0);
   check('elogio vazio e emoji saem; "Excelente, Daniel!" sozinho nem vira mensagem', P({ mensagens: ['Excelente, Daniel!', 'Você já trabalhou com prospecção ativa? 😊'] }) === '["Você já trabalhou com prospecção ativa?"]', P({ mensagens: ['Excelente, Daniel!', 'Você já trabalhou com prospecção ativa? 😊'] }));
-  const sorteios = []; for (let i = 0; i < 40; i++) { const rt = pq.novoRitmo({}, false); sorteios.push([pq.pausaDaVez(rt), pq.pausaDaVez(rt), pq.pausaDaVez(rt)]); }
-  check('de fábrica: 1ª resposta entre 8 e 12 s, fragmentos entre 3 e 6 s, sempre variando', sorteios.every(function (x) { return x[0] >= 7900 && x[0] <= 12000 && x[1] >= 3000 && x[1] <= 6000 && x[2] >= 3000 && x[2] <= 6000; }) && new Set(sorteios.map(function (x) { return x[0]; })).size > 20 && new Set(sorteios.map(function (x) { return x[1]; })).size > 20, sorteios.slice(0, 3));
-  const apertado = pq.novoRitmo({}, false, Date.now() + 14000);
-  check('com o tempo do servidor no fim, a pausa encolhe em vez de estourar', pq.pausaDaVez(apertado) <= 2000 && pq.pausaDaVez(pq.novoRitmo({ ritmo_resposta: [0, 0], ritmo_fragmento: [0, 0] }, false)) === 0);
+  const F = pq.PADRAO, sorteios = [];
+  for (let i = 0; i < 40; i++) { const rt = pq.novoRitmo(F, false); sorteios.push([pq.pausaDaVez(rt), pq.pausaDaVez(rt), pq.pausaDaVez(rt)]); }
+  check('de fábrica (texto): 8 s em silêncio, depois 7 s "digitando…" — a resposta sai no segundo 15', sorteios.every(function (x) { return x[0].espera >= 7900 && x[0].espera <= 8000 && x[0].digita >= 6990 && x[0].digita <= 7100; }), sorteios[0]);
+  check('de fábrica: entre os fragmentos, de 4 a 8 s "digitando…", sorteado a cada vez', sorteios.every(function (x) { return x[1].espera === 0 && x[1].digita >= 4000 && x[1].digita <= 8000 && x[2].digita >= 4000 && x[2].digita <= 8000; }) && new Set(sorteios.map(function (x) { return x[1].digita; })).size > 20, sorteios[0]);
+  const rAudio = pq.pausaDaVez(pq.novoRitmo(F, false, null, { audio: true }));
+  check('de fábrica (áudio): 15 s antes de digitar e 7 s digitando — a resposta sai perto do segundo 22', rAudio.espera >= 14900 && rAudio.espera <= 15000 && rAudio.digita >= 6990 && rAudio.digita <= 7100, rAudio);
+  const atrasada = pq.pausaDaVez(pq.novoRitmo(F, false, null, { inicio: Date.now() - 10000 })), muitoAtrasada = pq.pausaDaVez(pq.novoRitmo(F, false, null, { inicio: Date.now() - 20000 }));
+  check('o relógio conta da mensagem DELE: se a IA levou 10 s pensando, digita só os 5 s que faltam', atrasada.espera === 0 && atrasada.digita >= 4900 && atrasada.digita <= 5100, atrasada);
+  check('se a IA passou dos 15 s, a resposta sai assim que fica pronta (só um "digitando…" rápido)', muitoAtrasada.espera === 0 && muitoAtrasada.digita >= 1000 && muitoAtrasada.digita <= 1300, muitoAtrasada);
+  const apertado = pq.pausaDaVez(pq.novoRitmo(F, false, Date.now() + 14000)), zerado = pq.pausaDaVez(pq.novoRitmo(Object.assign({}, F, { espera_texto: 0, digitacao_texto: 0 }), false));
+  check('com o tempo do servidor no fim, a pausa encolhe em vez de estourar', apertado.espera + apertado.digita <= 2000 && zerado.espera === 0 && zerado.digita === 0, [apertado, zerado]);
+
+  /* ============================================================
+     ATUALIZAÇÃO — IA DE RECRUTAMENTO
+     duplicidade · etapas · trava do agendamento · agenda só em dia útil · áudio
+     ============================================================ */
+  process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'http://127.0.0.1:54321'; process.env.SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY || 'x';
+  const baseL = require('../api/_lib/prequal-base');
+  const chegaId = async function (fone, texto, id) {
+    return (await fetch(BASE + '/api/webhook?k=' + CHAVE, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'messages.upsert', instance: 'start-rh', data: { key: { remoteJid: fone + '@s.whatsapp.net', fromMe: false, id: id }, message: typeof texto === 'string' ? { conversation: texto } : texto } }) })).json();
+  };
+  const audioDe = async function (fone, fala, segundos) {
+    const id = 'aud' + SUF + (++SEQ);
+    await fetch(ESPELHO + '/__audio', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id, fala: fala }) });
+    return chegaId(fone, { audioMessage: { mimetype: 'audio/ogg; codecs=opus', seconds: segundos || 12 } }, id);
+  };
+  const detalhe = async function (c) { return (await adm('pq_sessao', null, T, 'candidate_id=' + c.id)).sessao; };
+  const etapa = function (d, chave) { return d.etapas.filter(function (e) { return e.id === chave || e.numero === chave; })[0] || {}; };
+  const logs = async function (tipo) { return ((await adm('pq_monitor', null, T)).contagem.filter(function (x) { return x.tipo === tipo; })[0] || {}).quantidade || 0; };
+  await ritmo([0, 0], [0, 0]);
+
+  console.log('\n-- mensagens duplicadas: o WhatsApp entrega duas vezes, a IA responde uma --');
+  const d1 = await candidato('Duplo Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: d1.id }, RH);
+  n0 = (await paraFone(d1.fone)).length;
+  const dupAntes = await logs('duplicada_bloqueada');
+  const idDup = 'dup' + SUF;
+  const pri = await chegaId(d1.fone, 'Sim, pode', idDup), seg = await chegaId(d1.fone, 'Sim, pode', idDup);
+  check('o mesmo webhook entregue de novo é descartado como repetido', pri.resultado && pri.resultado.ok === true && seg.ignorado === 'repetida', [pri, seg]);
+  check('a mensagem do candidato entra UMA vez na conversa e a IA responde UMA vez', (await detalhe(d1)).id && (await adm('pq_sessao', null, T, 'candidate_id=' + d1.id)).mensagens.filter(function (m) { return m.quem === 'candidato'; }).length === 1 && (await paraFone(d1.fone)).length === n0 + 1, (await textos(d1)).slice(n0));
+  check('o bloqueio é do BANCO (não da memória do servidor): a mensagem ficou registrada como recebida', (await banco('wa_recebidas', 'GET', 'id=eq.' + idDup)).length === 1);
+  check('e fica no diário técnico como duplicada barrada', (await logs('duplicada_bloqueada')) === dupAntes + 1);
+  n0 = (await paraFone(d1.fone)).length;
+  const juntas = await Promise.all([chegaId(d1.fone, 'Trabalho com isso há 4 anos, nota 9', 'dup2' + SUF), chegaId(d1.fone, 'Trabalho com isso há 4 anos, nota 9', 'dup2' + SUF)]);
+  check('duas entregas NO MESMO INSTANTE: só uma é processada', juntas.filter(function (j) { return j.ignorado === 'repetida'; }).length === 1 && (await paraFone(d1.fone)).length === n0 + 1, juntas);
+  const sD = await sessaoDe(d1.id), ultimaDaIA = (await textos(d1)).slice(-1)[0];
+  check('antes de enviar, o sistema confere o que já mandou: a mesma frase na mesma vez de falar é duplicata', (await pq.jaDisse(sD, ultimaDaIA)) === 'turno' && (await pq.jaDisse(sD, 'Uma frase que nunca foi dita.')) === '');
+  await banco('prequal_messages', 'PATCH', 'session_id=eq.' + sD.id + '&role=eq.aurea', { created_at: new Date(Date.now() - 11 * 60000).toISOString() });
+  check('passados 10 minutos, repetir a pergunta já é conversa (lembrete), não duplicata', (await pq.jaDisse(sD, ultimaDaIA)) === '');
+  await adm('pq_encerrar', { id: sD.id }, RH);
+
+  console.log('\n-- etapas: o sistema sabe o que falta (não depende da memória da IA) --');
+  const e1 = await candidato('Etapas Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: e1.id }, RH);
+  let de = await detalhe(e1);
+  check('conversa nova começa do zero: 7 etapas, nenhuma concluída, interesse aguardando resposta', de.progresso.total === 7 && de.progresso.feitas === 0 && etapa(de, 'interesse').status === 'aguardando' && etapa(de, 1).status === 'pendente' && etapa(de, 'avaliacao').status === 'pendente', de.progresso);
+  check('cada etapa tem identificador, critério, obrigatória ou não e status', de.etapas.every(function (x) { return !!x.id && !!x.titulo && typeof x.obrigatoria === 'boolean' && ['pendente', 'aguardando', 'respondida', 'esclarecer', 'concluida'].indexOf(x.status) >= 0; }) && etapa(de, 1).criterio === PERGUNTAS[0].criterio && etapa(de, 'situacao').obrigatoria === false);
+  await chega(e1.fone, 'Sim, pode');
+  de = await detalhe(e1);
+  check('confirmou interesse: etapa concluída e a 1ª pergunta fica "aguardando resposta"', etapa(de, 'interesse').status === 'concluida' && etapa(de, 1).status === 'aguardando' && de.progresso.feitas === 1, de.etapas.map(function (x) { return x.status; }));
+  await chega(e1.fone, 'Tenho bastante experiência');
+  de = await detalhe(e1);
+  check('resposta vaga: a etapa fica "necessita esclarecimento" (não é dada como respondida)', etapa(de, 1).status === 'esclarecer' && de.progresso.feitas === 1, etapa(de, 1));
+  await chega(e1.fone, 'Trabalho com tráfego há 3 anos, nota 9 [inventa]');
+  de = await detalhe(e1);
+  check('resposta com evidência que NÃO existe na conversa não fecha a etapa', etapa(de, 1).status !== 'respondida' && etapa(de, 1).status !== 'concluida' && (await logs('resposta_sem_evidencia')) >= 1, etapa(de, 1));
+  await chega(e1.fone, 'Trabalho com tráfego há 3 anos, nota 9');
+  de = await detalhe(e1);
+  check('resposta de verdade: etapa respondida, com a resposta, a evidência e a data', etapa(de, 1).status === 'respondida' && /3 anos/.test(etapa(de, 1).resposta) && /3 anos/.test(etapa(de, 1).evidencia) && !!etapa(de, 1).concluida_em && de.progresso.feitas === 2 && de.progresso.obrigatorias_pendentes === 2, etapa(de, 1));
+  n0 = (await paraFone(e1.fone)).length;
+  const cedo = await chega(e1.fone, 'Uso Meta Ads e Google Ads, nota 9 [encerra ja]');
+  de = await detalhe(e1);
+  check('a IA tenta ENCERRAR com etapa obrigatória pendente: o servidor não deixa e faz a próxima pergunta do roteiro', de.situacao === 'andamento' && de.nota === null && (await ultimoZap(e1.fone)) === PERGUNTAS[2].pergunta && etapa(de, 3).status === 'aguardando' && !(cedo.resultado || {}).ofereceu, { st: de.situacao, ult: await ultimoZap(e1.fone) });
+  const fimE = await chega(e1.fone, 'Tenho disponibilidade, nota 9');
+  de = await detalhe(e1);
+  check('com TODAS as obrigatórias respondidas, o servidor avalia e parte direto para a agenda (sem "entraremos em contato")', de.nota === 9 && etapa(de, 'avaliacao').status === 'concluida' && etapa(de, 1).status === 'concluida' && etapa(de, 1).nota === 9 && etapa(de, 'agendamento').status === 'aguardando' && (fimE.resultado.ofereceu || []).length >= 2 && !/entraremos em contato/i.test((await textos(e1)).join(' ')), de.progresso);
+  check('progresso na ficha: 5 de 6 (só falta escolher o horário; a etapa opcional que não foi precisa fica dispensada)', de.progresso.feitas === 5 && de.progresso.total === 6 && de.progresso.obrigatorias_pendentes === 0 && etapa(de, 'situacao').dispensada === true, de.progresso);
+
+  console.log('\n-- agenda da IA: nunca no mesmo dia, só dia útil, consulta real --');
+  const hojeYmd = pq.partesSP(Date.now()).ymd, ofer = fimE.resultado.ofereceu;
+  check('os horários oferecidos NUNCA são para hoje e nunca caem em sábado ou domingo', ofer.every(function (h) { const q = pq.partesSP(h); return q.ymd > hojeYmd && q.dia >= 1 && q.dia <= 5; }), ofer);
+  check('e saem da agenda real (todos estão entre os horários livres da tela Agenda)', (function (liv) { return ofer.every(function (h) { return liv.indexOf(h) >= 0; }); })((await adm('pq_agenda', null, T)).livres));
+  // ele tenta um horário de HOJE (como se a IA tivesse oferecido): o servidor recusa na hora de gravar
+  const sE = await sessaoDe(e1.id), hojeAs = new Date(hojeYmd + 'T23:30:00-03:00').toISOString();
+  await mexeSessao(sE.id, { contexto: Object.assign({}, sE.contexto, { opcoes: [hojeAs].concat(sE.contexto.opcoes.slice(1)) }) });
+  const conf0 = await logs('agendamento_conflito');
+  const tentaHoje = await chega(e1.fone, '1');
+  check('mesmo que um horário de hoje chegue a ser escolhido, o servidor NÃO grava e oferece outros', !tentaHoje.resultado.agendou && (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + e1.id)).length === 0 && (await logs('agendamento_conflito')) === conf0 + 1, tentaHoje.resultado);
+  const conf1 = await logs('entrevista_confirmada');
+  const marcouE = await chega(e1.fone, '1');
+  const evE = (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + e1.id))[0] || {};
+  check('escolheu um horário válido: a entrevista é GRAVADA e só então confirmada ao candidato', !!marcouE.resultado.agendou && evE.status === 'agendada' && pq.partesSP(evE.inicio).ymd > hojeYmd && /ficou agendada/.test((await textos(e1)).slice(-2)[0]) && (await logs('entrevista_confirmada')) === conf1 + 1, marcouE.resultado);
+  check('aparece na Agenda e a ficha fecha todas as etapas', (await adm('pq_agenda', null, T)).eventos.some(function (x) { return x.id === evE.id; }) && (function (g) { return g.feitas === g.total && g.total === 6; })((await detalhe(e1)).progresso));
+
+  // as regras, com o relógio parado numa SEXTA-FEIRA (05/03/2027, 10h)
+  const SEXTA = new Date('2027-03-05T10:00:00-03:00').getTime(), cfgT = Object.assign({}, pq.PADRAO, { duracao: 30 });
+  const diasDe = function (l) { return Array.from(new Set(l.map(function (h) { return pq.partesSP(h).ymd; }))); };
+  let liv = await baseL.horariosLivres(cfgT, { agora: SEXTA });
+  check('sexta-feira + 1 dia útil = segunda (nada na própria sexta, no sábado nem no domingo)', baseL.primeiroDia(cfgT, SEXTA) === '2027-03-08' && diasDe(liv)[0] === '2027-03-08' && liv.every(function (h) { const q = pq.partesSP(h); return q.dia >= 1 && q.dia <= 5; }), diasDe(liv).slice(0, 3));
+  check('sexta-feira + 2 dias úteis = terça', baseL.primeiroDia(Object.assign({}, cfgT, { antecedencia_dias_uteis: 2 }), SEXTA) === '2027-03-09' && diasDe(await baseL.horariosLivres(Object.assign({}, cfgT, { antecedencia_dias_uteis: 2 }), { agora: SEXTA }))[0] === '2027-03-09');
+  check('5 dias úteis a partir da sexta = a sexta seguinte', baseL.primeiroDia(Object.assign({}, cfgT, { antecedencia_dias_uteis: 5 }), SEXTA) === '2027-03-12');
+  const comFeriado = Object.assign({}, cfgT, { datas_bloqueadas: [{ data: '2027-03-08', motivo: 'Feriado' }, { data: '2027-03-10', motivo: 'Reunião interna' }] });
+  liv = await baseL.horariosLivres(comFeriado, { agora: SEXTA });
+  check('feriado na segunda: ela não conta como dia útil (o primeiro dia vira terça) e nenhuma data bloqueada é oferecida', baseL.primeiroDia(comFeriado, SEXTA) === '2027-03-09' && diasDe(liv).indexOf('2027-03-08') < 0 && diasDe(liv).indexOf('2027-03-10') < 0 && diasDe(liv)[0] === '2027-03-09', diasDe(liv).slice(0, 4));
+  check('segunda de manhã, com horário sobrando no próprio dia: mesmo assim só a partir de terça', diasDe(await baseL.horariosLivres(cfgT, { agora: new Date('2027-03-08T08:00:00-03:00').getTime() }))[0] === '2027-03-09');
+  check('só dentro do expediente configurado (9h–12h e 14h–17h)', liv.every(function (h) { const hm = pq.partesSP(h).hm; return (hm >= '09:00' && hm < '12:00') || (hm >= '14:00' && hm < '17:00'); }));
+  const comFolga = await baseL.horariosLivres(Object.assign({}, cfgT, { intervalo_min: 15 }), { agora: SEXTA });
+  check('intervalo de 15 min entre entrevistas de 30: 9h, 9h45, 10h30, 11h15', comFolga.filter(function (h) { const q = pq.partesSP(h); return q.ymd === '2027-03-08' && q.hm < '12:00'; }).map(function (h) { return pq.partesSP(h).hm; }).join() === '09:00,09:45,10:30,11:15');
+  const ocupa = (await banco('vg_entrevistas', 'POST', '', { candidate_id: e1.id, job_id: VAGA_A, inicio: new Date('2027-03-08T09:45:00-03:00').toISOString(), duracao_min: 30, status: 'agendada', origem: 'manual' }))[0];
+  const comOcupada = (await baseL.horariosLivres(Object.assign({}, cfgT, { intervalo_min: 15 }), { agora: SEXTA })).filter(function (h) { return pq.partesSP(h).ymd === '2027-03-08' && pq.partesSP(h).hm < '12:00'; }).map(function (h) { return pq.partesSP(h).hm; }).join();
+  check('horário já ocupado (e o respiro em volta dele) some das opções', comOcupada === '09:00,10:30,11:15', comOcupada);
+  await banco('vg_entrevistas', 'DELETE', 'id=eq.' + ocupa.id);
+  check('sem expediente configurado no sábado, mesmo que um ajuste antigo diga: a IA não agenda no fim de semana', (await baseL.horariosLivres(Object.assign({}, cfgT, { disponibilidade: Object.assign({ 6: [['09:00', '12:00']], 0: [['09:00', '12:00']] }, cfgT.disponibilidade) }), { agora: SEXTA })).every(function (h) { const q = pq.partesSP(h); return q.dia !== 6 && q.dia !== 0; }));
+
+  console.log('\n-- configurações de agendamento e de comportamento da IA --');
+  check('antecedência fora de 1 a 5 dias úteis é recusada (não existe "mesmo dia")', (await adm('pq_config_salvar', { antecedencia_dias_uteis: 0 }, T)).ok === false && (await adm('pq_config_salvar', { antecedencia_dias_uteis: 6 }, T)).ok === false);
+  const salvaAg = await adm('pq_config_salvar', { antecedencia_dias_uteis: 2, intervalo_min: 15, datas_bloqueadas: [{ data: '2027-12-25', motivo: 'Natal' }, { data: '2027-01-01', motivo: 'Confraternização' }, { data: '2027-12-25', motivo: 'repetida' }],
+    disponibilidade: { 1: [['09:00', '12:00']], 6: [['09:00', '12:00']], 0: [['09:00', '12:00']] } }, T);
+  check('o Dono salva antecedência, intervalo e datas bloqueadas (em ordem, sem repetir)', salvaAg.ok && salvaAg.config.antecedencia_dias_uteis === 2 && salvaAg.config.intervalo_min === 15 && salvaAg.config.datas_bloqueadas.map(function (b) { return b.data; }).join() === '2027-01-01,2027-12-25', salvaAg.config && salvaAg.config.datas_bloqueadas);
+  check('sábado e domingo não entram na disponibilidade, nem se alguém mandar', salvaAg.config.disponibilidade[1].length === 1 && salvaAg.config.disponibilidade[6] === undefined && salvaAg.config.disponibilidade[0] === undefined);
+  check('data bloqueada inválida é recusada', (await adm('pq_config_salvar', { datas_bloqueadas: [{ data: '25/12/2027' }] }, T)).ok === false);
+  check('RH não muda as regras de agendamento nem o comportamento da IA', (await adm('pq_config_salvar', { antecedencia_dias_uteis: 1 }, RH))._status === 403 && (await adm('pq_config_salvar', { espera_texto: 1 }, RH))._status === 403);
+  const salvaComp = await adm('pq_config_salvar', { espera_texto: 8, digitacao_texto: 7, espera_audio: 15, digitacao_audio: 7, fragmento_de: 4, fragmento_ate: 8, max_fragmentos: 2, fragmentar: true, audio: true, anti_duplicadas: true, agendamento_automatico: true, exigir_obrigatorias: true }, T);
+  check('os tempos e chaves do comportamento ficam numa configuração central', salvaComp.ok && salvaComp.config.espera_texto === 8 && salvaComp.config.digitacao_texto === 7 && salvaComp.config.espera_audio === 15 && salvaComp.config.max_fragmentos === 2 && salvaComp.config.audio === true, salvaComp.config);
+  check('pausa entre mensagens com "de" maior que "até" é recusada', (await adm('pq_config_salvar', { fragmento_de: 9, fragmento_ate: 3 }, T)).ok === false);
+  check('a tela de configuração informa se a transcrição de áudio está pronta', (await adm('pq_config', null, T)).transcricao.pronta === true);
+  check('limite de fragmentos: com máximo 2 a resposta de 3 partes vira 2; com a fragmentação desligada, 1', pq.emPartes({ mensagens: ['Certo.', 'Vi que você tem dois anos de experiência.', 'Já trabalhou com prospecção ativa?'] }, { max_fragmentos: 2 }).length === 2 &&
+    pq.emPartes({ mensagens: ['Certo.', 'Vi que você tem dois anos de experiência.', 'Já trabalhou com prospecção ativa?'] }, { fragmentar: false }).length === 1 && pq.emPartes({ mensagens: ['Certo.', 'Vi que você tem dois anos de experiência.', 'Já trabalhou com prospecção ativa?'] }, {}).length === 3);
+  await adm('pq_config_salvar', { disponibilidade: todoDia, antecedencia_dias_uteis: 1, intervalo_min: 0, datas_bloqueadas: [], max_fragmentos: 3 }, T);
+  await ritmo([0, 0], [0, 0]);
+
+  console.log('\n-- a trava do agendamento é do servidor --');
+  const t1 = await candidato('Indeciso Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: t1.id }, RH);
+  await chega(t1.fone, 'oi [sem interesse claro]');
+  await chega(t1.fone, 'Trabalho há 5 anos, nota 9 [sem interesse claro]'); await chega(t1.fone, 'Meta Ads e Google Ads, nota 9 [sem interesse claro]');
+  const quaseFim = await chega(t1.fone, 'Tenho disponibilidade, nota 9 [sem interesse claro]');
+  check('roteiro completo mas sem interesse confirmado: o sistema pergunta UMA vez antes de avaliar', /a oportunidade ainda faz sentido/.test(await ultimoZap(t1.fone)) && (await detalhe(t1)).nota === null && !(quaseFim.resultado || {}).ofereceu, await ultimoZap(t1.fone));
+  const semInt = await chega(t1.fone, 'talvez, não sei [sem interesse claro]');
+  de = await detalhe(t1);
+  check('continuou sem confirmar: nota 9, mas NÃO agenda — vai para a revisão de uma pessoa, com o motivo', de.situacao === 'revisao' && de.nota === 9 && !semInt.resultado.ofereceu && (de.avaliacao.bloqueios || []).some(function (b) { return /não confirmou interesse/.test(b); }) && (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + t1.id)).length === 0, de.avaliacao && de.avaliacao.bloqueios);
+  check('e ninguém é reprovado sozinho (mensagem neutra, sem falar de nota)', /análise do nosso time de recrutamento/.test(await ultimoZap(t1.fone)) && !/nota|reprov/i.test(await ultimoZap(t1.fone)));
+  await adm('pq_config_salvar', { agendamento_automatico: false }, T);
+  const t2 = await candidato('Manual Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: t2.id }, RH);
+  const fimT2 = await respondeTudo(t2, [9, 9, 9]);
+  de = await detalhe(t2);
+  check('agendamento automático desligado: o candidato apto fica para o recrutador combinar (nenhum horário é oferecido)', de.situacao === 'revisao' && de.resultado === 'recomendado' && !fimT2.resultado.ofereceu && /Nosso time vai combinar o melhor horário/.test(await ultimoZap(t2.fone)) && (de.avaliacao.bloqueios || []).some(function (b) { return /agendamento automático está desligado/.test(b); }), de.avaliacao && de.avaliacao.bloqueios);
+  await adm('pq_config_salvar', { agendamento_automatico: true }, T);
+  check('conversa antiga (de antes do controle de interesse) continua de onde parou: não é barrada nem recomeça', (function (x) { return x.etapas[0].status === 'concluida' && x.feitas === 2 && x.obrigatorias_pendentes === 1; })(pq.etapasDe({ status: 'em_andamento', fase: 'perguntas', contexto: { turnos: 2, perguntas: [{ pergunta: 'A', obrigatoria: true }, { pergunta: 'B', obrigatoria: true }], respostas: { 1: { resposta: 'x', em: 'y' } } } })));
+  check('a evidência é conferida palavra por palavra (resposta curta passa; frase inventada não)', pq.temEvidencia('Sim', ' qualquer coisa ') === true && pq.temEvidencia('trabalhei três anos como SDR', ' eu trabalhei durante tres anos como sdr na empresa ') === true && pq.temEvidencia('pilotei helicópteros militares', ' trabalhei com vendas ') === false);
+
+  console.log('\n-- áudio: a IA ouve, entende e responde no tempo certo --');
+  const a1 = await candidato('Audio Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: a1.id }, RH);
+  await chega(a1.fone, 'Sim, pode');
+  const tr0 = (await espelho('/__transcricoes')).length, ok0 = await logs('transcricao_ok');
+  n0 = (await paraFone(a1.fone)).length;
+  const rA = await audioDe(a1.fone, 'Trabalhei durante três anos com tráfego pago, nota 9', 23);
+  de = await detalhe(a1);
+  const msgsA = (await adm('pq_sessao', null, T, 'candidate_id=' + a1.id)).mensagens, doAudio = msgsA.filter(function (m) { return m.tipo === 'audio'; })[0] || {};
+  check('o áudio é baixado, enviado ao serviço de transcrição e vira texto na conversa', rA.resultado.transcricao === true && (await espelho('/__transcricoes')).length === tr0 + 1 && doAudio.quem === 'candidato' && /três anos com tráfego pago/.test(doAudio.texto) && doAudio.audio.estado === 'ok' && doAudio.audio.segundos === 23, doAudio);
+  check('a chamada ao serviço leva a chave configurada e o arquivo (multipart)', (function (t) { return /^Bearer teste-local$/.test(t.auth) && /multipart\/form-data/.test(t.tipo); })((await espelho('/__transcricoes')).slice(-1)[0]));
+  check('o conteúdo do áudio fecha a etapa (o candidato não precisa repetir por texto)', etapa(de, 1).status === 'respondida' && /três anos/.test(etapa(de, 1).resposta) && /três anos/.test(etapa(de, 1).evidencia), etapa(de, 1));
+  check('a IA responde ao que foi dito e segue para a próxima pergunta (nada de "não consigo ouvir")', (await paraFone(a1.fone)).length === n0 + 1 && (await ultimoZap(a1.fone)).indexOf(PERGUNTAS[1].pergunta) >= 0 && !/não consigo|só consigo ler/i.test((await textos(a1)).slice(n0).join(' ')));
+  check('a IA recebe o áudio marcado como transcrição', /\(áudio transcrito\) Trabalhei durante três anos/.test(JSON.stringify((await espelho('/__ultimo-prompt')).mensagens || '')) && /Mensagens marcadas com "\(áudio transcrito\)"/.test((await espelho('/__ultimo-prompt')).system));
+  check('diário técnico: áudio recebido e transcrição concluída', (await logs('transcricao_ok')) === ok0 + 1 && (await logs('audio_recebido')) >= 1);
+  await ritmo([0, 0], [0, 0], [1.2, 0.9]);
+  const presA0 = (await espelho('/__presencas')).length;
+  t0 = Date.now();
+  await audioDe(a1.fone, 'Uso Meta Ads e Google Ads todos os dias, nota 9');
+  const respA = (await paraFone(a1.fone)).slice(-1)[0], presA = (await espelho('/__presencas')).slice(presA0).filter(function (x) { return String(x.number).slice(-8) === a1.fone.slice(-8) && x.presence === 'composing'; })[0] || {};
+  check('depois do áudio o relógio é outro: espera (1,2 s) antes de "digitando…" e só então responde (+0,9 s)', presA.em - t0 >= 1100 && respA.em - t0 >= 2000 && respA.em - t0 <= 4500 && presA.em < respA.em, [presA.em - t0, respA.em - t0]);
+  await ritmo([0, 0], [0, 0]);
+  await fetch(ESPELHO + '/__audio-modo?falha=transcrever');
+  const erro0 = await logs('transcricao_erro');
+  n0 = (await paraFone(a1.fone)).length;
+  const rFalha = await audioDe(a1.fone, 'isto não vai ser transcrito');
+  check('serviço de transcrição fora do ar: tenta de novo (2 tentativas), registra o erro e pede por texto — sem inventar resposta', rFalha.resultado.transcricao === false && (await paraFone(a1.fone)).length === n0 + 1 && /Não consegui ouvir seu áudio/.test(await ultimoZap(a1.fone)) && (await logs('transcricao_erro')) === erro0 + 1 && (await espelho('/__transcricoes')).slice(-2).length === 2 && !(await sessaoDe(a1.id)).contexto.respostas['3'], rFalha.resultado);
+  check('o recrutador vê o aviso na conversa', /Áudio não transcrito/.test((await detalhe(a1)).erro || ''));
+  await fetch(ESPELHO + '/__audio-modo?falha=');
+  n0 = (await paraFone(a1.fone)).length;
+  const marcaA = await audioDe(a1.fone, 'Tenho disponibilidade para o presencial, nota 9');
+  check('áudio seguinte volta a funcionar e conclui a pré-qualificação: horários oferecidos', (marcaA.resultado.ofereceu || []).length >= 2 && (await detalhe(a1)).erro === null, marcaA.resultado);
+  const escolheA = await audioDe(a1.fone, 'pode ser o do meio');
+  check('até a escolha do horário pode vir por áudio', !!escolheA.resultado.agendou, escolheA.resultado);
+  await adm('pq_config_salvar', { audio: false }, T);
+  const a2 = await candidato('Surdo Exemplo', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: a2.id }, RH); await chega(a2.fone, 'Sim, pode');
+  await audioDe(a2.fone, 'qualquer coisa');
+  check('com a interpretação de áudio DESLIGADA nas configurações, a IA avisa que só lê texto', /só consigo ler mensagens de texto/.test(await ultimoZap(a2.fone)));
+  await adm('pq_config_salvar', { audio: true }, T);
+
+  console.log('\n-- atendimento humano: a IA para na hora e volta sem recomeçar --');
+  const presH0 = (await espelho('/__presencas')).length;
+  const sA2 = await sessaoDe(a2.id);
+  await adm('pq_assumir', { id: sA2.id }, RH);
+  check('ao assumir, o "digitando…" da IA é interrompido', (await espelho('/__presencas')).slice(presH0).some(function (x) { return x.presence === 'paused' && String(x.number).slice(-8) === a2.fone.slice(-8); }));
+  n0 = (await paraFone(a2.fone)).length;
+  await audioDe(a2.fone, 'Trabalho com tráfego há 6 anos, nota 9');
+  check('em atendimento humano o áudio é transcrito para o RH ler, mas a IA fica calada', (await paraFone(a2.fone)).length === n0 && (await adm('pq_sessao', null, T, 'id=' + sA2.id)).mensagens.some(function (m) { return m.tipo === 'audio' && /6 anos/.test(m.texto); }));
+  await adm('pq_assumir', { id: sA2.id, devolver: true }, RH);
+  de = await detalhe(a2);
+  check('IA reativada: lê o que aconteceu enquanto estava pausada e continua (não recomeça a conversa)', de.modo === 'ia' && etapa(de, 1).status === 'respondida' && etapa(de, 'interesse').status === 'concluida' && (await paraFone(a2.fone)).length === n0 + 1 && (await ultimoZap(a2.fone)).indexOf(PERGUNTAS[1].pergunta) >= 0 && !/Aqui é a Áurea/.test(await ultimoZap(a2.fone)), { ult: await ultimoZap(a2.fone), e1: etapa(de, 1) });
+  await adm('pq_encerrar', { id: sA2.id }, RH);
+
+  console.log('\n-- monitoramento --');
+  const mon = await adm('pq_monitor', null, RH);
+  check('o diário técnico conta cada tipo de ocorrência dos últimos 7 dias', mon.ok && ['duplicada_bloqueada', 'audio_recebido', 'transcricao_ok', 'transcricao_erro', 'agendamento_tentativa', 'agendamento_conflito', 'entrevista_confirmada', 'agendamento_bloqueado', 'resposta_sem_evidencia'].every(function (k) { return mon.contagem.some(function (x) { return x.tipo === k && x.quantidade >= 1; }); }), mon.contagem);
+  check('e lista as ocorrências recentes com o candidato', mon.recentes.length >= 10 && mon.recentes.some(function (x) { return x.candidato === 'Audio Exemplo'; }) && !JSON.stringify(mon.recentes).match(/5513\d{9}/));
 
   // arruma a casa
   await banco('settings', 'DELETE', 'key=eq.whatsapp');
