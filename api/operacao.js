@@ -101,7 +101,7 @@ async function carteiraViva() {
 //   2. a HIERARQUIA: gestor só a própria carteira, líder só a equipe;
 //   3. o dinheiro: valores só saem para quem enxerga o Financeiro.
 // ============================================================
-const SO_CONFIG = ['op_gestor_salvar', 'op_equipe_salvar', 'op_config_salvar', 'op_cliente_excluir'];
+const SO_CONFIG = ['op_gestor_salvar', 'op_equipe_salvar', 'op_equipe_excluir', 'op_config_salvar', 'op_cliente_excluir'];
 const ESCREVE = ['op_cliente_salvar', 'op_importar', 'op_movimentar', 'op_upsell', 'op_renovacao_salvar', 'op_cancelamento_salvar', 'op_risco_salvar', 'op_plano_salvar', 'op_fechamento_salvar'].concat(SO_CONFIG);
 async function rotaOp(action, c) {
   const res = c.res, params = c.params;
@@ -150,6 +150,7 @@ async function rotaOp(action, c) {
   if (!eu.mexer) return u.fail(res, 403, 'O seu acesso é só de consulta.');
   if (action === 'op_gestor_salvar') return diz(await B.salvaGestor(body, eu, ctx));
   if (action === 'op_equipe_salvar') return diz(await B.salvaEquipe(body, eu, ctx));
+  if (action === 'op_equipe_excluir') return diz(await B.excluiEquipe(body, eu, ctx));
   if (action === 'op_config_salvar') return diz(await B.salvaConfig(body));
   if (action === 'op_cliente_excluir') return diz(await B.excluiCliente(body, eu, ctx));
   if (action === 'op_cliente_salvar') {
