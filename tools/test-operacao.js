@@ -100,6 +100,14 @@ async function mesaLimpa() {
   check('dois gestores com o mesmo nome não', (await op('op_gestor_salvar', { nome: 'gestor um' }))._status === 409);
   const base0 = await op('op_base');
   check('a base da tela traz hierarquia, produtos e motivos', base0.gestores.length === 3 && base0.lideres.length === 2 && base0.heads.length === 1 && base0.produtos.length >= 4 && base0.motivos_churn.length >= 10);
+  // quem foi cadastrado na função errada é CORRIGIDO (não precisa apagar e refazer)
+  const errado = (await op('op_equipe_salvar', { papel: 'head', nome: 'Entrou Errado' })).pessoa;
+  const certo = (await op('op_equipe_salvar', { id: errado.id, papel: 'lider', nome: 'Entrou Errado' })).pessoa;
+  check('dá para trocar a função de Head para Líder', certo.papel === 'lider' && (await op('op_base')).lideres.some(function (l) { return l.id === errado.id; }) && (await op('op_base')).heads.length === 1);
+  check('líder com gestores não vira Head sem antes passar a equipe', (await op('op_equipe_salvar', { id: L1.id, papel: 'head', nome: 'Líder Um' }))._status === 409);
+  check('líder com gestores não é removido', (await op('op_equipe_excluir', { id: L1.id }))._status === 409);
+  check('cadastro feito por engano (sem equipe nem histórico) pode ser removido', (await op('op_equipe_excluir', { id: errado.id })).ok === true && (await op('op_base')).lideres.length === 2);
+  check('remover alguém que não existe = não encontrado', (await op('op_equipe_excluir', { id: errado.id }))._status === 404);
   check('ação de gravar não aceita GET', (await op('op_gestor_salvar'))._status === 405);
   check('as ações antigas saíram do ar (não ficam meio funcionando)', (await op('op_dashboard')).ok === false);
 
@@ -143,6 +151,9 @@ async function mesaLimpa() {
   check('quem não tem cobrança fica FORA da soma e é avisado (não vira zero)', /1 cliente sem cobrança/.test(cartao(p, 'mrr').nota || ''), cartao(p, 'mrr').nota);
   check('taxa de renovação sem contrato elegível = indisponível (não 0%)', cartao(p, 'taxa_renovacao').valor === null && !!cartao(p, 'taxa_renovacao').indisponivel);
   check('capacidade: 5 clientes ativos de 42 vagas (sobram 37)', cartao(p, 'ocupacao').valor === 11.9 && cartao(p, 'vagas').valor === 37, [cartao(p, 'ocupacao').valor, cartao(p, 'vagas').valor]);
+  check('o painel manda a carteira de cada gestor para o gráfico de barras', p.por_gestor.length === 3 && p.por_gestor[0].ativos === 3 && p.por_gestor[0].capacidade === 20 && p.por_gestor.reduce(function (t, g) { return t + g.ativos; }, 0) === 5, p.por_gestor);
+  check('e a saúde da carteira (5 ativos + 1 em onboarding, todos saudáveis)', p.saude.saudavel === 6 && p.saude.critico === 0, p.saude);
+  check('as taxas dizem de quantos em quantos', JSON.stringify(cartao(p, 'taxa_churn').partes) === '[0,5]' && JSON.stringify(cartao(p, 'taxa_renovacao').partes) === '[0,0]');
   check('todo indicador explica a própria conta', p.cards.every(function (c) { return (c.dica || '').length > 20; }));
   check('o onboarding do cliente novo já está no Kanban', (await op('ob_lista')).onboardings.some(function (o) { return o.cliente_id === N1.id && o.situacao === 'a_iniciar'; }));
 
@@ -251,7 +262,7 @@ async function mesaLimpa() {
   check('a visão da Head é negada ao gestor', (await op('op_head', null, null, TG))._status === 403);
   check('gestor não transfere cliente', (await op('op_movimentar', { id: A1, tipo: 'transferir', gestor_id: G1.id }, null, TG))._status === 403);
   check('gestor não coloca cliente novo na carteira', (await op('op_cliente_salvar', { nome: 'X', gestor_id: G2.id }, null, TG))._status === 403);
-  check('gestor não mexe na estrutura', (await op('op_gestor_salvar', { id: G2.id, nome: 'Gestor Dois', capacidade: 99 }, null, TG))._status === 403 && (await op('op_config_salvar', { previsao_vendas: 9 }, null, TG))._status === 403);
+  check('gestor não mexe na estrutura', (await op('op_equipe_excluir', { id: L2.id }, null, TG))._status === 403 && (await op('op_gestor_salvar', { id: G2.id, nome: 'Gestor Dois', capacidade: 99 }, null, TG))._status === 403 && (await op('op_config_salvar', { previsao_vendas: 9 }, null, TG))._status === 403);
   const semDinheiro = JSON.stringify([await op('op_clientes', null, null, TG), await op('op_painel', null, S7, TG), await op('op_cliente', null, { id: A1 }, TG), await op('op_gestores', null, null, TG), await op('op_gestor', null, { id: G2.id }, TG), await op('op_riscos', null, null, TG), await op('op_churn', null, S7, TG), await op('op_renovacoes', null, JANELA, TG)]);
   check('sem acesso ao Financeiro, NENHUM valor em dinheiro sai da API', !/centavos/.test(semDinheiro), (semDinheiro.match(/"[a-z_]*centavos"/g) || []).slice(0, 5));
   check('e informar valor também é barrado', (await op('op_upsell', { id: A1, produtos: ['ia'], valor_centavos: null }, null, TG)).ok === true && (await op('op_renovacao_salvar', { cliente_id: A1, vence_em: maisDias(D, 200), valor_novo_centavos: 5 }, null, TG))._status === 403);
