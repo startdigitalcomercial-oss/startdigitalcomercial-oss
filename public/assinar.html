@@ -149,6 +149,18 @@
     }).join('') + '</div>';
   }
 
+  // Onde a assinatura e a rubrica deste cliente vão aparecer no documento (quando foram posicionadas).
+  function locais() {
+    var l = D.locais || [];
+    if (!l.length) return '';
+    function paginas(tipo) {
+      var p = []; l.forEach(function (x) { if (x.tipo === tipo && p.indexOf(x.pagina) < 0) p.push(x.pagina); });
+      p.sort(function (a, b) { return a - b; });
+      return p.length ? (p.length === 1 ? 'na página ' + p[0] : 'nas páginas ' + p.slice(0, -1).join(', ') + ' e ' + p[p.length - 1]) : '';
+    }
+    var a = paginas('assinatura'), r = paginas('rubrica');
+    return 'Ao assinar, ' + [a ? 'a sua assinatura é aplicada ' + a : '', r ? 'a sua rubrica ' + r : ''].filter(Boolean).join(' e ') + ' do contrato.';
+  }
   function desenha() {
     if (D.status === 'concluido' || D.assinou) return fim();
     var canais = [];
@@ -175,6 +187,7 @@
       '<div class="card as-passo"><h2>3. Assinar contrato</h2>' +
         '<div class="field" style="margin-top:12px"><label for="as-nome">Seu nome completo</label><input type="text" id="as-nome" autocomplete="name" value="' + esc(D.responsavel) + '"></div>' +
         '<div class="field" style="margin-top:14px"><label>Sua assinatura</label><div id="as-visual"></div></div>' +
+        (locais() ? '<p class="small" id="as-locais" style="margin:10px 0 0;color:var(--label-2)">' + esc(locais()) + '</p>' : '') +
         '<label class="as-check"><input type="checkbox" id="as-aceite"> <span>' + esc(D.consentimento.texto) + '</span></label>' +
         '<div class="row" style="margin-top:16px"><button type="button" class="btn btn-lg" id="as-assinar"' + (D.verificado ? '' : ' disabled') + '>Assinar contrato</button></div>' +
         '<div id="as-erro"></div>' +

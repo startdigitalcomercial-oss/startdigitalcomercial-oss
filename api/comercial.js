@@ -449,6 +449,8 @@ module.exports = async function handler(req, res) {
           usuarios_livres: users.filter(function (x) { return !dentro[x.id]; }).map(function (x) { return { id: x.id, nome: x.name }; }) });
       }
       if (action === 'ct_modelo_salvar') return dizer(await ct.salvaModelo(await u.readBody(req)));
+      // as posições padrão das assinaturas de um modelo (mesma porta de quem cuida dos modelos)
+      if (action === 'ct_desenho') return dizer(await ct.salvaDesenho(await u.readBody(req)));
       if (action === 'ct_bonus_salvar') return dizer(await ct.salvaBonus(await u.readBody(req)));
       if (action === 'ct_signatario_salvar') return dizer(await ct.salvaSignatario(await u.readBody(req)));
       if (action === 'ct_config') {
