@@ -11,6 +11,7 @@ const u = require('./_lib/util');
 const aurea = require('./_lib/aurea');
 const vagas = require('./_lib/vagas');
 const prequal = require('./_lib/prequal');
+const pqBase = require('./_lib/prequal-base');
 
 // A vaga desta pessoa termina no WhatsApp ou no site?
 // Sem vaga (ou sem a coluna preenchida) vale o de sempre: WhatsApp.
@@ -38,6 +39,35 @@ function jaVista(id) {
     const it = VISTAS.values();
     for (let i = 0; i < 250; i++) VISTAS.delete(it.next().value);
   }
+  return false;
+}
+
+// A MESMA MENSAGEM PODE CHEGAR DUAS VEZES: a Evolution reenvia quando a
+// resposta demora, e o servidor pode ter mais de uma copia no ar ao mesmo
+// tempo. A memoria de uma copia (acima) nao basta — quem decide e o BANCO:
+// cada mensagem entra em wa_recebidas uma unica vez (a chave e o
+// identificador dela). Chegou de novo? O banco recusa e nada e processado.
+async function jaRecebida(id, tipo) {
+  if (!id) return false;
+  if (jaVista(id)) return true;
+  try { await db.insert('wa_recebidas', { id: String(id).slice(0, 120), tipo: tipo || null }); return false; }
+  catch (e) { return pqBase.ehDuplicado(e); }      // (se a tabela ainda nao existir, vale so a memoria)
+}
+
+// RESPONDER LOGO E TRABALHAR DEPOIS: a conversa da pre-qualificacao tem
+// esperas de proposito (8 s em silencio, 7 s "digitando..."). Se o webhook
+// so respondesse no fim, a Evolution acharia que falhou e mandaria de novo.
+// Na Vercel, o pedido pode ser encerrado e o trabalho continua ate terminar
+// (waitUntil). Fora dela (testes locais), o trabalho e feito antes de responder.
+function emSegundoPlano(promessa) {
+  try {
+    const guarda = globalThis[Symbol.for('@vercel/request-context')];
+    const ctx = guarda && typeof guarda.get === 'function' ? guarda.get() : null;
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(promessa.catch(function (e) { console.error('[webhook] segundo plano', e); }));
+      return true;
+    }
+  } catch (e) { /* sem o recurso: segue do jeito antigo */ }
   return false;
 }
 
@@ -137,16 +167,26 @@ module.exports = async function handler(req, res) {
     if (jid.indexOf('@g.us') >= 0) return descarta('mensagem de grupo');
     if (jid.indexOf('@broadcast') >= 0) return descarta('status');
 
-    if (jaVista(key.id)) return descarta('repetida');
-
     const tipo = tipoDaMensagem(d.message);
+    if (await jaRecebida(key.id, tipo)) {
+      await pqBase.registraLog('duplicada_bloqueada', null, { onde: 'webhook', tipo: tipo, final_do_numero: de0.slice(-4) });
+      return descarta('repetida');
+    }
+
     const texto = String(extrairTexto(d.message) || '').trim();
     const tail = u.phoneTail(jid.split('@')[0]);
 
     // PRÉ-QUALIFICAÇÃO DA TRIAGEM: áudio/foto sem texto no meio da conversa.
-    // A IA só lê texto — em vez de ficar muda, ela pede para a pessoa escrever.
+    // Áudio é transcrito e respondido. Foto/figurinha: a IA pede para a pessoa escrever.
     if (!texto && tipo !== 'video' && tail) {
       const daTriagem = await conversaDaTriagem(tail);
+      // AUDIO: a IA ouve (transcreve) e responde ao conteudo. Vale tambem depois de agendada (ele pode pedir para remarcar por audio).
+      if (daTriagem && tipo === 'audio') {
+        await anota({ decisao: 'pre-qualificacao (audio)', evento: evento, de: de0, tipo: tipo, quem: daTriagem.candidato.name });
+        const ouvindo = prequal.receberAudio(daTriagem.sessao, daTriagem.candidato, d, String(body.instance || body.instanceName || ''));
+        if (emSegundoPlano(ouvindo)) return responder({ ok: true, aceito: true });
+        return responder({ ok: true, resultado: await ouvindo });
+      }
       if (daTriagem && daTriagem.sessao.status === 'em_andamento') {
         await anota({ decisao: 'pre-qualificacao (sem texto)', evento: evento, de: de0, tipo: tipo, quem: daTriagem.candidato.name });
         return responder({ ok: true, resultado: await prequal.receberSemTexto(daTriagem.sessao, daTriagem.candidato, tipo) });
@@ -179,7 +219,9 @@ module.exports = async function handler(req, res) {
       const daTriagem = await prequal.sessaoDoTelefone(achados);
       if (daTriagem) {
         await anota({ decisao: 'pre-qualificacao', evento: evento, de: de0, tipo: tipo, texto: texto.slice(0, 60), quem: daTriagem.candidato.name });
-        return responder({ ok: true, resultado: await prequal.receber(daTriagem.sessao, daTriagem.candidato, texto) });
+        const conversando = prequal.receber(daTriagem.sessao, daTriagem.candidato, texto, { chegou: Date.now() });
+        if (emSegundoPlano(conversando)) return responder({ ok: true, aceito: true });
+        return responder({ ok: true, resultado: await conversando });
       }
     }
 
