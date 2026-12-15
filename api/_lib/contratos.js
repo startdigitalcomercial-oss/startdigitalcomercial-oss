@@ -39,6 +39,7 @@ const meta = require('./meta');
 const pdf = require('./pdf');
 const docx = require('./docx');
 const regua = require('./ct-regua');
+const visual = require('./ct-visual');
 
 const CONSENTIMENTO = {
   versao: '2026-12-01',
@@ -58,7 +59,7 @@ const CAMPOS = ['cliente_nome', 'razao_social', 'documento', 'cnpj', 'cpf', 'end
   'servico', 'valor', 'setup', 'mensalidade', 'vencimento', 'condicoes', 'bonus', 'data_inicio', 'closer', 'observacoes', 'codigo', 'data_hoje'];
 // O desenho atual do PDF. Contrato concluido guarda com qual desenho
 // foi fechado, para continuar saindo igual ao que o cliente recebeu.
-const PDF_LAYOUT = 3;
+const PDF_LAYOUT = 4;                           // 4: assinaturas visuais (cursiva/desenho) e rubricas dentro do documento
 const BASE_LEGAL = 'Art. 4º, II da Lei 14.063/2020 e Regulamento 910/2014/EC';
 const SEM_BONUS = 'Não há bônus adicionais neste contrato.';
 
@@ -304,7 +305,7 @@ async function minhaAssinatura(usuario) {
   if (!usuario) return { signatario: false, mestra: true, termo: TERMO };
   const s = await db.selectOne('ct_signatarios', { user_id: 'eq.' + usuario.id, ativo: 'is.true', select: 'id,cargo' });
   const a = await autorizacaoAtiva(usuario.id);
-  return { signatario: !!s, cargo: s ? (s.cargo || '') : '', termo: TERMO,
+  return { signatario: !!s, cargo: s ? (s.cargo || '') : '', termo: TERMO, nome: usuario.name || '', visual: visual.paraTela(await visual.doUsuario(usuario.id)),
     autorizacao: a ? { ativa: true, desde: a.criado_em, versao: a.termo_versao, nome: a.nome_assinatura || '' } : { ativa: false } };
 }
 
@@ -577,11 +578,16 @@ async function gerar(body, autor, req, opts) {
   let aplicadas = 0;
   for (const s of internos) {
     const auto = podeAuto && s.autorizado;
-    await db.insert('ct_assinaturas', {
+    const linha = {
       contrato_id: c.id, tipo: 'interno', user_id: s.user_id, nome: s.nome, papel: s.cargo || 'Start Digital', ordem: s.ordem,
       status: auto ? 'assinado' : 'pendente', metodo: auto ? 'Autorização eletrônica interna registrada' : null,
       autorizacao_id: auto ? s.autorizacao_id : null, assinado_em: auto ? agoraIso() : null, hash_documento: auto ? c.hash : null
-    });
+    };
+    // a figura da assinatura (cursiva/rubrica) que a pessoa escolheu vai COPIADA para este contrato:
+    // se ela trocar de assinatura depois, este documento continua como foi assinado
+    const fig = auto ? await visual.doUsuario(s.user_id) : null;
+    if (fig) linha.visual = fig;
+    await db.insert('ct_assinaturas', linha);
     if (auto) aplicadas++;
   }
   if (internos.length) {
@@ -658,7 +664,7 @@ async function detalhe(id, autor) {
       hash_curto: String(c.hash).slice(0, 12) + '…', integro: sha256(c.corpo) === c.hash, substitui_id: c.substitui_id, verificar: u.appUrl() + '/verificar/' + c.codigo },
     assinaturas: ass.map(function (a) {
       return { id: a.id, tipo: a.tipo, nome: a.nome, papel: a.papel || '', status: a.status, metodo: a.metodo || '', assinado_em: a.assinado_em,
-        automatica: !!a.autorizacao_id, minha: !!(autor.usuario && a.user_id === autor.usuario.id),
+        automatica: !!a.autorizacao_id, minha: !!(autor.usuario && a.user_id === autor.usuario.id), visual: visual.paraTela(a.visual),
         nome_digitado: a.nome_digitado || '', ip: autor.gestor ? (a.ip || '') : '' };
     }),
     eventos: evs
@@ -757,8 +763,11 @@ async function assinarInterno(body, autor, req) {
   if (!usuario.password_hash || !u.checkPassword(String(body.senha || ''), usuario.password_hash, usuario.password_salt)) return { erro: 'Senha incorreta.', status: 403 };
   if (sha256(c.corpo) !== c.hash) return { erro: 'O documento não confere com o registro. Assinatura bloqueada.', status: 409 };
   const q = quem(req);
-  await db.update('ct_assinaturas', { status: 'assinado', metodo: 'Login no painel + confirmação de senha', assinado_em: agoraIso(), ip: q.ip, user_agent: q.user_agent,
-    hash_documento: c.hash, consentimento_versao: CONSENTIMENTO.versao, consentimento_texto: CONSENTIMENTO.texto }, { id: 'eq.' + a.id });
+  const patch = { status: 'assinado', metodo: 'Login no painel + confirmação de senha', assinado_em: agoraIso(), ip: q.ip, user_agent: q.user_agent,
+    hash_documento: c.hash, consentimento_versao: CONSENTIMENTO.versao, consentimento_texto: CONSENTIMENTO.texto };
+  const fig = visual.limpa(body.visual) || await visual.doUsuario(usuario.id);
+  if (fig) patch.visual = fig;
+  await db.update('ct_assinaturas', patch, { id: 'eq.' + a.id });
   await evento(c.id, 'assinado_interno', a.nome + ' assinou (login + senha)', a.nome, q.ip);
   await fechaSeCompleto(c.id);
   await meta.avisa('ct');
@@ -863,18 +872,40 @@ async function assinarCliente(token, body, req) {
   // o documento ainda é o MESMO que foi gerado?
   if (sha256(c.corpo) !== c.hash || (body.hash && body.hash !== c.hash)) return { erro: 'O documento não confere com o registro. Assinatura bloqueada.', status: 409 };
   const q = quem(req);
-  await db.update('ct_assinaturas', {
+  const patch = {
     status: 'assinado', metodo: 'Código de verificação (' + (a.otp_canal === 'email' ? 'e-mail' : 'WhatsApp') + ') + aceite eletrônico',
     assinado_em: agoraIso(), ip: q.ip, user_agent: q.user_agent, hash_documento: c.hash, nome_digitado: nome,
     consentimento_versao: CONSENTIMENTO.versao, consentimento_texto: CONSENTIMENTO.texto, sessao: sha256(String(token)).slice(0, 16)
-  }, { id: 'eq.' + a.id });
+  };
+  // a figura da assinatura (cursiva ou desenhada) e a rubrica. Se não vier ou não servir, a assinatura
+  // eletrônica vale do mesmo jeito — só não aparece o desenho no documento.
+  const fig = visual.limpa(body.visual);
+  if (fig) patch.visual = fig;
+  await db.update('ct_assinaturas', patch, { id: 'eq.' + a.id });
   await evento(c.id, 'aceite', 'Cliente aceitou os termos (consentimento versão ' + CONSENTIMENTO.versao + ')', nome, q.ip);
-  await evento(c.id, 'assinado_cliente', nome + ' assinou o contrato', nome, q.ip);
+  await evento(c.id, 'assinado_cliente', nome + ' assinou o contrato' + (fig ? ' (assinatura ' + (fig.tipo === 'desenho' ? 'desenhada' : 'cursiva') + (fig.r ? ' e rubrica' : '') + ')' : ''), nome, q.ip);
   const fim = await fechaSeCompleto(c.id);
   // ainda falta alguém da Start: o cliente recebe a confirmação de que a assinatura dele chegou
   if (!fim.concluido) { try { await regua.assinaturaRecebida(c, a); } catch (e) { console.error('[contratos/recebida]', e.message); } }
   await meta.avisa('ct');
   return { ok: true, concluido: fim.concluido, link: fim.url || null };
+}
+
+/* ---------------- onde cada um assina (campos posicionados) ---------------- */
+// Um campo: { quem, assinatura_id, tipo: 'assinatura'|'rubrica', pagina, x, y, w, h } — medidas em fração da folha (0 a 1).
+// "quem" identifica a pessoa sem depender do contrato: 'cliente' ou 'u:<id do usuário>' (serve para o modelo também).
+function quemDoCampo(a) { return a.tipo === 'cliente' ? 'cliente' : (a.user_id ? 'u:' + a.user_id : ''); }
+function camposValidos(lista) {
+  const fr = function (v, min, max) { const n = Number(v); return n >= min && n <= max ? Math.round(n * 10000) / 10000 : null; };
+  return (Array.isArray(lista) ? lista : []).slice(0, 200).map(function (cp) {
+    if (!cp || typeof cp !== 'object') return null;
+    const o = { quem: /^(cliente|u:[0-9a-f-]{36})$/.test(String(cp.quem || '')) ? cp.quem : '', assinatura_id: /^[0-9a-f-]{36}$/.test(String(cp.assinatura_id || '')) ? cp.assinatura_id : null,
+      tipo: cp.tipo === 'rubrica' ? 'rubrica' : 'assinatura', pagina: Math.round(Number(cp.pagina)), x: fr(cp.x, 0, 0.98), y: fr(cp.y, 0, 0.98), w: fr(cp.w, 0.03, 0.8), h: fr(cp.h, 0.015, 0.4) };
+    if (!(o.pagina >= 0 && o.pagina < 400) || o.x === null || o.y === null || o.w === null || o.h === null || (!o.quem && !o.assinatura_id)) return null;
+    if (o.x + o.w > 1) o.w = Math.round((1 - o.x) * 10000) / 10000;
+    if (o.y + o.h > 1) o.h = Math.round((1 - o.y) * 10000) / 10000;
+    return o;
+  }).filter(Boolean);
 }
 
 /* ---------------- conclusão, PDF e verificação ---------------- */
@@ -929,12 +960,38 @@ function linhasDoPe(c, ass) {
     'Validação: ' + u.appUrl() + '/verificar/' + c.codigo
   ];
 }
+// DESENHO 4: as assinaturas aparecem DENTRO do documento. Sem posições escolhidas, vão num quadro
+// "Assinaturas" logo depois do texto, e a rubrica de cada um no pé de cada página do contrato.
+// Com posições escolhidas (campos), cada figura vai exatamente onde a closer colocou.
+function comAssinaturas(c, ass, blocos, opts) {
+  const figs = ass.map(function (a) { return a.status === 'assinado' ? visual.paraPdf(a.visual) : null; });
+  if (!figs.some(Boolean)) return blocos;
+  const fim = blocos.findIndex(function (b) { return b.t === 'pagina'; });
+  const campos = camposValidos(c.campos);
+  if (campos.length) {
+    opts.campos = campos.map(function (cp) {
+      const k = ass.findIndex(function (a) { return a.id === cp.assinatura_id || (cp.quem && quemDoCampo(a) === cp.quem); }), f = k >= 0 ? figs[k] : null;
+      const img = f ? (cp.tipo === 'rubrica' ? f.rubrica : f.assinatura) : null;
+      return img ? { pagina: cp.pagina, x: cp.x, y: cp.y, w: cp.w, h: cp.h, img: img } : null;
+    }).filter(Boolean);
+    return blocos;
+  }
+  const quadro = [{ t: 'h2', x: 'Assinaturas' }, { t: 'assina', itens: ass.map(function (a, k) {
+    const ok = a.status === 'assinado';
+    return { img: figs[k] ? figs[k].assinatura : null, sem: figs[k] ? '' : (ok ? 'Assinado eletronicamente' : 'Assinatura pendente'), nome: a.nome, papel: a.papel || '',
+      nota: ok ? 'Assinado eletronicamente em ' + dataHoraBr(a.assinado_em) : '' };
+  }) }, { t: 'fimrubricas' }];
+  opts.rubricas = figs.map(function (f) { return f ? f.rubrica : null; }).filter(Boolean);
+  return blocos.slice(0, fim).concat(quadro, blocos.slice(fim));
+}
 function montaPdf(c, ass) {
   // contrato já concluído sai com o desenho com que foi fechado; os demais, com o atual
   const layout = c.concluido_em ? (Number(c.pdf_layout) || 1) : PDF_LAYOUT;
-  const blocos = blocosDoContrato(c, ass, layout);
+  let blocos = blocosDoContrato(c, ass, layout);
   if (layout < 2) return pdf.gera(blocos, { rodape: c.codigo + ' · ' + u.appUrl().replace(/^https?:\/\//, '') + '/verificar/' + c.codigo });
-  return pdf.gera(blocos, { pe: { marca: 'StartDigital', linhas: linhasDoPe(c, ass) } });
+  const opts = { pe: { marca: 'StartDigital', linhas: linhasDoPe(c, ass) } };
+  if (layout >= 4) blocos = comAssinaturas(c, ass, blocos, opts);
+  return pdf.gera(blocos, opts);
 }
 // DOCX: a cópia EDITÁVEL, para uso interno, tirada do MESMO texto congelado
 // daquele contrato (nunca do modelo atual). Baixar não grava nada: o PDF
