@@ -79,6 +79,8 @@ function ctConferencia(previa) {
       '<div class="ct-cf-conta"><span id="ct-cf-n">0 de 4 informações conferidas</span><b id="ct-cf-fim" hidden>Conferência concluída</b></div><div class="ct-cf-barra"><i id="ct-cf-barra"></i></div>' +
       '<div class="ct-cf-canais"><div' + (zap ? '' : ' class="falta"') + '>' + CT_ZAP_ICO + '<span>WhatsApp: <b>' + (zap ? esc(ctFone(zap)) : 'não informado') + '</b><br><small>' + (zap ? 'Envio automático' : 'Não será enviado por WhatsApp') + '</small></span></div>' +
         '<div' + (mail ? '' : ' class="falta"') + '>' + CT_MAIL_ICO + '<span>E-mail: <b>' + (mail ? esc(mail) : 'não informado') + '</b><br><small>' + (mail ? 'Envio automático' : 'Não será enviado por e-mail') + '</small></span></div></div>' +
+      // onde as assinaturas aparecem no documento: quadro ao final (padrão), posições do modelo ou as que a closer marcar agora
+      (previa.desenho ? '<div class="ct-cf-pos" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:12px;font-size:13px"><span id="ct-cf-pos-txt"></span><button type="button" class="btn btn-sm btn-ghost" id="ct-cf-pos">Posicionar assinaturas</button></div>' : '') +
       '<div class="ct-cf-botoes"><button type="button" class="btn btn-ghost" id="ct-cf-voltar">Voltar e corrigir</button><button type="button" class="btn ct-cf-enviar" id="ct-cf-ok" disabled>Tudo certo — Enviar contrato</button></div></div>';
     document.body.appendChild(fundo);
     const caixas = Array.prototype.slice.call(fundo.querySelectorAll('[data-cf]')), ok = fundo.querySelector('#ct-cf-ok');
@@ -91,7 +93,27 @@ function ctConferencia(previa) {
       fundo.querySelector('#ct-cf-barra').style.width = (n * 25) + '%';
       ok.disabled = n < 4;                                  // o envio só é liberado com TUDO conferido
     };
+    // as posições: undefined = a closer não mexeu (o servidor usa as do modelo, se houver)
+    let campos;
+    const posTxt = function () {
+      const e = fundo.querySelector('#ct-cf-pos-txt'); if (!e) return;
+      const padrao = (previa.campos_padrao || []).length;
+      e.textContent = campos ? (campos.length ? 'Assinaturas: ' + campos.length + (campos.length === 1 ? ' campo posicionado' : ' campos posicionados') + ' por você' : 'Assinaturas: no quadro ao final do contrato')
+        : (padrao ? 'Assinaturas: nas posições do modelo (' + padrao + (padrao === 1 ? ' campo' : ' campos') + ')' : 'Assinaturas: no quadro ao final do contrato');
+    };
+    const botaoPos = fundo.querySelector('#ct-cf-pos');
+    if (botaoPos) botaoPos.addEventListener('click', async function () {
+      botaoPos.disabled = true;
+      try {
+        await ctCarregaScript('/js/admin-contratos-posicoes.js');
+        const r = await window.ctPosicionar(previa, campos || previa.campos_padrao || []);
+        if (r) { campos = r; posTxt(); }
+      } catch (e) { toast(e.message, true); }
+      botaoPos.disabled = false; botaoPos.focus();
+    });
+    posTxt();
     const tecla = function (ev) {
+      if (document.getElementById('ct-posicoes')) return;      // a tela de posicionar está aberta por cima: ela cuida do teclado
       if (ev.key === 'Escape') { fecha(null); return; }
       if (ev.key !== 'Tab') return;                           // o foco não sai da janela
       const f = Array.prototype.filter.call(fundo.querySelectorAll('input,button'), function (x) { return !x.disabled; });
@@ -103,7 +125,7 @@ function ctConferencia(previa) {
     fundo.querySelector('#ct-cf-voltar').addEventListener('click', function () { fecha(null); });
     ok.addEventListener('click', function () {
       const marcados = {}; caixas.forEach(function (x) { marcados[x.dataset.cf] = x.checked; });
-      fecha({ dados: c, marcados: marcados });
+      fecha(campos ? { dados: c, marcados: marcados, campos: campos } : { dados: c, marcados: marcados });
     });
     conta(); caixas[0].focus();
   });
