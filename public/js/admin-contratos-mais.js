@@ -27,7 +27,7 @@
     '.ct-sg.ok .ct-ava i{background:var(--green)}.ct-ava i svg{width:9px;height:9px;fill:none;stroke:#04130c;stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}' +
     '.ct-sg-nome{font-size:13.5px;font-weight:600;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ct-sg-papel{font-size:12px;color:var(--label-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
     '.ct-sg-ass{height:46px;border-bottom:1px solid var(--hairline-strong);display:flex;align-items:flex-end;justify-content:center;overflow:hidden;padding-bottom:3px}' +
-    '.ct-sg-ass img{max-height:42px;max-width:100%;filter:var(--ct-tinta,none)}.ct-sg-ass span{font-family:"Snell Roundhand","Segoe Script","Brush Script MT","Apple Chancery",cursive;font-size:22px;line-height:1.1;color:var(--label);white-space:nowrap}' +
+    '.ct-sg-ass.papel{background:#fff;border-radius:8px;border-bottom-color:transparent;align-items:center;padding:3px 8px}.ct-sg-ass img{max-height:40px;max-width:100%}.ct-sg-ass span{font-family:"Snell Roundhand","Segoe Script","Brush Script MT","Apple Chancery",cursive;font-size:22px;line-height:1.1;color:var(--label);white-space:nowrap}' +
     '.ct-sg-ass em{font-style:normal;font-size:11.5px;color:var(--label-3)}' +
     '.ct-sg-st{font-size:12px;color:var(--label-2);display:flex;align-items:center;gap:6px}.ct-sg-st::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--orange)}.ct-sg.ok .ct-sg-st::before{background:var(--green)}' +
     '.ct-sg .ct-acao{align-self:flex-start}.ct-sg .ct-ver{margin:0}' +
@@ -116,7 +116,7 @@ function ctSignatariosHtml(d, meu, aberto) {
     const ok = a.status === 'assinado';
     return '<div class="ct-sg ct-sig' + (ok ? ' ok' : '') + '"><div class="ct-sg-topo"><span class="ct-ava" aria-hidden="true">' + esc(ctIniciais(a.nome)) + '<i>' + (ok ? '<svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' : '') + '</i></span>' +
       '<div style="min-width:0"><div class="ct-sg-nome ct-sig-nome" title="' + esc(a.nome) + '">' + esc(a.nome) + '</div><div class="ct-sg-papel">' + esc(a.papel) + '</div></div></div>' +
-      '<div class="ct-sg-ass">' + (ok ? (a.visual && a.visual.assinatura ? '<img src="' + esc(a.visual.assinatura) + '" alt="Assinatura de ' + esc(a.nome) + '">' : '<span>' + esc(a.nome_digitado || a.nome) + '</span>') : '<em>aguardando assinatura</em>') + '</div>' +
+      '<div class="ct-sg-ass' + (ok && a.visual && a.visual.assinatura ? ' papel' : '') + '">' + (ok ? (a.visual && a.visual.assinatura ? '<img src="' + esc(a.visual.assinatura) + '" alt="Assinatura de ' + esc(a.nome) + '">' : '<span>' + esc(a.nome_digitado || a.nome) + '</span>') : '<em>aguardando assinatura</em>') + '</div>' +
       '<div class="ct-sg-st ct-sig-st">' + (ok ? 'Assinado · ' + ctData(a.assinado_em, true) : (a.tipo === 'cliente' ? 'Pendente — cliente' : 'Pendente — assinatura manual')) + '</div>' +
       (!ok && meu && aberto ? '<button type="button" class="ct-acao" data-ct-link="' + a.id + '" data-novo="' + (a.tipo === 'cliente' && c.status === 'expirado' ? '1' : '') + '" title="Copia o link de assinatura desta pessoa">' +
         (a.tipo === 'cliente' && c.status === 'expirado' ? 'Gerar novo link' : 'Copiar link') + '</button>' : '') +
@@ -216,5 +216,49 @@ function ctAutomacaoLiga(salva) {
       email_inicial: mail('au-ei'), email_lembrete: mail('au-el'), email_final: mail('au-ef'),
       feriados: Array.prototype.map.call($('au-feriados').querySelectorAll('[data-feriado]'), function (l) { return { data: l.querySelector('input[type=date]').value, motivo: l.querySelector('input[type=text]').value, todo_ano: l.querySelector('input[type=checkbox]').checked }; }).filter(function (f) { return f.data; })
     } }, 'Automação salva.', 'automacao');
+  });
+}
+
+/* ---------------- A MINHA ASSINATURA NO DOCUMENTO (signatário interno) ----------------
+   Cada signatário da Start escolhe UMA vez a letra cursiva (ou desenha) e a rubrica.
+   É essa figura que aparece nos contratos que ele assinar dali em diante. */
+function ctCarregaScript(src) {
+  return new Promise(function (ok, falha) {
+    if (document.querySelector('script[data-src="' + src + '"]')) return ok();
+    const s = document.createElement('script'); s.src = src; s.dataset.src = src; s.onload = function () { ok(); }; s.onerror = function () { s.remove(); falha(new Error('Não deu para carregar a tela da assinatura.')); };
+    document.head.appendChild(s);
+  });
+}
+function ctMinhaVisual(card, m) {
+  if (!card || document.getElementById('ct-mv')) return;
+  const d = document.createElement('div');
+  d.id = 'ct-mv'; d.style.cssText = 'margin-top:18px;padding-top:16px;border-top:1px solid var(--hairline)';
+  const papel = 'display:inline-flex;align-items:center;justify-content:center;background:#fff;border-radius:10px;padding:6px 12px;height:64px;box-shadow:0 0 0 1px rgba(127,127,127,.28)';
+  d.innerHTML = '<h3 style="font-size:15px;margin:0 0 4px">Como a sua assinatura aparece no documento</h3>' +
+    (m.visual
+      ? '<p class="sub" style="margin-bottom:10px">É esta a assinatura (e a rubrica) que vai nos próximos contratos. Os contratos já assinados não mudam.</p>' +
+        '<div class="row row-wrap" style="gap:10px;margin-bottom:12px"><span style="' + papel + '"><img id="ct-mv-ass" src="' + esc(m.visual.assinatura) + '" alt="Sua assinatura" style="max-height:52px;max-width:230px"></span>' +
+        (m.visual.rubrica ? '<span style="' + papel + '"><img src="' + esc(m.visual.rubrica) + '" alt="Sua rubrica" style="max-height:52px;max-width:90px"></span>' : '') + '</div>' +
+        '<button type="button" class="btn btn-sm btn-ghost" id="ct-mv-trocar">Trocar a assinatura</button>'
+      : '<p class="sub" style="margin-bottom:10px">Escolha a sua assinatura e a sua rubrica — uma vez só. Elas passam a aparecer dentro dos contratos que você assinar.</p>') +
+    '<div id="ct-mv-escolha"' + (m.visual ? ' hidden' : '') + '><div id="ct-mv-av"></div><div class="row" style="margin-top:14px"><button type="button" class="btn" id="ct-mv-salvar">Salvar a minha assinatura</button></div></div>';
+  card.appendChild(d);
+  let av = null;
+  const abre = function () {
+    document.getElementById('ct-mv-escolha').hidden = false;
+    if (av) return;
+    ctCarregaScript('/js/assinatura-visual.js').then(function () { if (document.getElementById('ct-mv-av')) av = window.AssinaturaVisual.monta(document.getElementById('ct-mv-av'), { nome: m.nome || '' }); })
+      .catch(function (e) { toast(e.message, true); });
+  };
+  const trocar = document.getElementById('ct-mv-trocar');
+  if (trocar) trocar.addEventListener('click', function () { trocar.hidden = true; abre(); }); else abre();
+  document.getElementById('ct-mv-salvar').addEventListener('click', async function () {
+    if (!av) return;
+    const b = this; b.disabled = true;
+    try {
+      await apiCm('ct_minha_visual', { body: await av.valor() });
+      toast('Assinatura salva. Ela vale para os próximos contratos.');
+      CT.minhaAberta = true; ctMinhaAssinatura();
+    } catch (e) { toast(e.message, true); b.disabled = false; }
   });
 }
