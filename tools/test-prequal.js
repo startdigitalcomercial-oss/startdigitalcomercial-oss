@@ -98,6 +98,10 @@ async function respondeTudo(c, notas) {
   // casa limpa: nada de conversa/entrevista de uma rodada anterior
   await banco('vg_entrevistas', 'DELETE', 'id=not.is.null'); await banco('prequal_sessions', 'DELETE', 'origem=eq.triagem');
   await banco('prequal_groups', 'DELETE', 'job_id=not.is.null'); await banco('settings', 'DELETE', 'key=eq.vagas_prequal');
+  // e nada de recrutador, jornada ou ficha de envio de uma rodada anterior
+  for (const x of (await banco('vg_envios', 'GET', 'select=id')) || []) await banco('vg_envios', 'DELETE', 'id=eq.' + x.id);
+  for (const x of (await banco('vg_google_contas', 'GET', 'select=recrutador_id')) || []) await banco('vg_google_contas', 'DELETE', 'recrutador_id=eq.' + x.recrutador_id);
+  await banco('vg_recrutadores', 'DELETE', 'id=not.is.null'); await banco('settings', 'DELETE', 'key=eq.vagas_jornada');
   await ritmo([0, 0], [0, 0]);                              // sem pausas: os testes de ritmo ligam as pausas quando precisam
   const aureaAntes = ((await banco('settings', 'GET', 'select=value&key=eq.aurea'))[0] || {}).value || null;
   // o WhatsApp principal do sistema (no espelho local ele nasce vazio)
@@ -230,9 +234,12 @@ async function respondeTudo(c, notas) {
   const cf2 = await ultimas(c1.fone, 2), conf = cf2.join(' | ');
   const ev1 = await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + c1.id);
   check('escolheu a 2: entrevista criada no horário certo, ligada ao candidato, à vaga e à nota', ev1.length === 1 && ev1[0].status === 'agendada' && new Date(ev1[0].inicio).getTime() === new Date(escolhido).getTime() && ev1[0].job_id === VAGA_A && Number(ev1[0].nota) === 8.5 && ev1[0].origem === 'ia', { ev1: ev1, r: ag1 });
-  check('confirmação curta: dia, data e hora numa frase', /^Perfeito\. Sua entrevista ficou agendada para (segunda-feira|terça-feira|quarta-feira|quinta-feira|sexta-feira|sábado|domingo), \d\d\/\d\d, às \d{1,2}h(\d\d)?\.$/.test(cf2[0]), cf2[0]);
-  check('e, em outra mensagem, vaga, local e o "qualquer imprevisto"', cf2[1] === 'Vaga: ' + tituloA + '. Local: Presencial, na Start Digital. Qualquer imprevisto, pode falar comigo por aqui.', cf2[1]);
-  check('a conversa inteira foi curta e sem emoji: nenhuma fala da IA passa de 2 frases (fora a lista de horários)', (await paraFone(c1.fone)).every(function (z) { return !temEmoji(z.text) && (/^Tenho estes horários/.test(z.text) || frases(z.text) <= 3); }), (await paraFone(c1.fone)).map(function (z) { return frases(z.text); }));
+  // depois de agendar começa a JORNADA do candidato: confirmação, cultura e orientações (Instagram e Mídia Kit só quando cadastrados)
+  const jor3 = await ultimas(c1.fone, 3);
+  check('confirmação da entrevista: data, horário, local e vaga, numa mensagem só', new RegExp('^Perfeito, Marina!\\n\\nSua entrevista com a Start Digital está confirmada\\.\\n\\n📅 (segunda|terça|quarta|quinta|sexta)-feira, \\d\\d/\\d\\d/\\d{4}\\n🕒 \\d\\dh\\d\\d\\n📍 Presencial, na Start Digital\\n💼 Vaga: ').test(jor3[0]) && jor3[0].indexOf(tituloA) > 0, jor3[0]);
+  check('em seguida, em mensagens separadas, a apresentação da Start e as orientações (pontualidade e não reagendamento)', /conheça um pouco mais sobre a Start/.test(jor3[1]) && /não realizamos reagendamentos/.test(jor3[2]) && /pontualidade/.test(jor3[2]), jor3);
+  check('sem Instagram e sem Mídia Kit cadastrados, esses dois passos não são enviados (nada de mensagem vazia)', !(await paraFone(c1.fone)).some(function (z) { return /Instagram|material institucional/.test(z.text); }));
+  check('até a confirmação, a conversa foi curta e sem emoji: nenhuma fala da IA passa de 2 frases (fora a lista de horários)', (function (todas) { const fim = todas.findIndex(function (z) { return /Sua entrevista com a Start Digital está confirmada/.test(z.text); }); return fim > 0 && todas.slice(0, fim).every(function (z) { return !temEmoji(z.text) && (/^Tenho estes horários/.test(z.text) || frases(z.text) <= 3); }); })(await paraFone(c1.fone)));
   const cand1 = (await banco('candidates', 'GET', 'id=eq.' + c1.id))[0];
   check('o funil anda sozinho: Triagem → Entrevista, com registro no histórico', cand1.stage_key === 'entrevista' && (await banco('stage_history', 'GET', 'candidate_id=eq.' + c1.id)).some(function (h) { return h.to_stage === 'entrevista' && /Entrevista agendada pela Áurea/.test(h.note || ''); }));
   const pn1 = await painel();
@@ -240,7 +247,7 @@ async function respondeTudo(c, notas) {
   const det1 = await adm('pq_sessao', null, LEITOR, 'candidate_id=' + c1.id);
   check('detalhe: nota, corte, critérios, entrevista e a conversa inteira', det1.ok && det1.sessao.nota === 8.5 && det1.sessao.nota_minima === 7 && det1.sessao.entrevista && det1.sessao.avaliacao.criterios.length === 3 && det1.mensagens.length >= 9 && det1.mensagens[0].quem === 'aurea' && det1.mensagens.some(function (m) { return m.quem === 'candidato'; }), det1.sessao);
   const antesObg = (await paraFone(c1.fone)).length;
-  await chega(c1.fone, 'Combinado, obrigada!');
+  await chega(c1.fone, 'Qual é mesmo o endereço?');
   check('depois de agendado, um "obrigada" recebe confirmação e não reabre nada', (await paraFone(c1.fone)).length === antesObg + 1 && (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + c1.id)).length === 1 && (await sessaoDe(c1.id)).fase === 'agendada');
 
   /* ------------------------------------------------------------ */
@@ -275,7 +282,7 @@ async function respondeTudo(c, notas) {
   await Promise.all([painel('conferir=1'), painel('conferir=1'), painel('conferir=1')]);
   check('passou o prazo: UM lembrete (mesmo com três painéis conferindo juntos)', (await paraFone(c3.fone)).length === 3 && (await ultimoZap(c3.fone)) === 'Olá, Carla. Conseguiu ver minha mensagem?', await paraFone(c3.fone));
   await painel('conferir=1');
-  check('não insiste: sem segundo lembrete logo em seguida', (await paraFone(c3.fone)).length === 3 && (await sessaoDe(c3.id)).status === 'em_andamento');
+  check('não insiste: sem segundo lembrete logo em seguida', (await paraFone(c3.fone)).length === 3 && (await sessaoDe(c3.id)).status === 'em_andamento', { msgs: (await paraFone(c3.fone)).map(function (z) { return z.text.slice(0, 50); }), st: (await sessaoDe(c3.id)).status, f: (await sessaoDe(c3.id)).followups, ag: (await sessaoDe(c3.id)).aguardando_desde });
   await mexeSessao(s3.id, { aguardando_desde: horasAtras(25) });
   await painel('conferir=1');
   s3 = await sessaoDe(c3.id);
@@ -309,15 +316,35 @@ async function respondeTudo(c, notas) {
   /* ------------------------------------------------------------ */
   console.log('\n-- CENÁRIO 5: candidato pede para remarcar --');
   const antigo = (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + c1.id))[0];
+  // POLÍTICA PADRÃO: a IA não reagenda. Explica, registra e deixa a decisão com o recrutador.
+  await chega(c1.fone, 'Preciso remarcar a entrevista, pode ser?');
+  const depoisPedido = (await banco('vg_entrevistas', 'GET', 'id=eq.' + antigo.id))[0];
+  check('por padrão a IA NÃO reagenda: explica a política e a entrevista continua no mesmo horário', /^Entendo, Marina\. Nosso processo seletivo não prevê reagendamento automático de entrevistas\. Vou encaminhar sua situação ao responsável pelo recrutamento\.$/.test(await ultimoZap(c1.fone)) && depoisPedido.status === 'agendada' && depoisPedido.inicio === antigo.inicio, await ultimoZap(c1.fone));
+  check('o pedido fica registrado: na entrevista, no aviso da conversa e no histórico do candidato', !!depoisPedido.pedido_reagendar_em && /pediu para reagendar/.test((await sessaoDe(c1.id)).error || '') && (await banco('stage_history', 'GET', 'candidate_id=eq.' + c1.id)).some(function (h) { return /pediu para reagendar/i.test(h.note || ''); }) &&
+    (await adm('pq_agenda', null, T)).eventos.filter(function (x) { return x.id === antigo.id; })[0].pediu_reagendar === true);
+  // com o reagendamento automático LIGADO nas configurações, vale o comportamento de antes
+  await adm('pq_jornada_salvar', { reagendar_automatico: true }, T);
   await chega(c1.fone, 'Surgiu um imprevisto, preciso remarcar');
   let s1b = await sessaoDe(c1.id);
   const ofertaR = await ultimoZap(c1.fone);
   check('a entrevista antiga sai da agenda (fica como "remarcada") e novos horários são oferecidos', (await banco('vg_entrevistas', 'GET', 'id=eq.' + antigo.id))[0].status === 'remarcada' && s1b.fase === 'agendamento' && /Sem problema/.test(ofertaR), ofertaR);
   check('o horário antigo não é oferecido de novo', s1b.contexto.opcoes.indexOf(new Date(antigo.inicio).toISOString()) < 0);
+  const antesDeEscolher = (await paraFone(c1.fone)).length;
   await chega(c1.fone, '1');
   const evs1 = await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + c1.id + '&order=created_at.asc');
+  const aposRemarcar = (await paraFone(c1.fone)).slice(antesDeEscolher).map(function (z) { return z.text; });
+  check('ao remarcar, só a confirmação com a data nova é enviada — a apresentação e as orientações que ele já recebeu NÃO se repetem', aposRemarcar.length === 1 && /Sua entrevista com a Start Digital está confirmada/.test(aposRemarcar[0]), aposRemarcar);
   check('escolheu "1": nova entrevista agendada, a antiga preservada no histórico', evs1.length === 2 && evs1[1].status === 'agendada' && new Date(evs1[1].inicio).getTime() === new Date(s1b.contexto.opcoes[0]).getTime() && (await sessaoDe(c1.id)).fase === 'agendada', evs1);
   check('o histórico registra o pedido de remarcação', (await banco('stage_history', 'GET', 'candidate_id=eq.' + c1.id)).some(function (h) { return /pediu para remarcar/.test(h.note || ''); }));
+  await adm('pq_jornada_salvar', { reagendar_automatico: false }, T);
+  // ENTREVISTA MARCADA ANTES DESTA ATUALIZAÇÃO (não tem a marca da jornada): se o candidato escrever, a IA responde,
+  // mas ele NÃO recebe a confirmação nem os materiais de novo.
+  for (const f of await banco('vg_envios', 'GET', 'entrevista_id=eq.' + evs1[1].id + '&select=id')) await banco('vg_envios', 'DELETE', 'id=eq.' + f.id);
+  const antesDaDuvida = (await paraFone(c1.fone)).length;
+  const rDuv = await chega(c1.fone, 'Qual é mesmo o endereço?');
+  const aposDuvida = (await paraFone(c1.fone)).slice(antesDaDuvida).map(function (z) { return z.text; });
+  const tqAntiga = await (await fetch(BASE + '/api/webhook?vg_tique=' + encodeURIComponent(((await banco('settings', 'GET', 'key=eq.vagas_cron'))[0] || { value: {} }).value.k || 'x'))).json().catch(function () { return {}; });
+  check('entrevista marcada antes da atualização: quando o candidato escreve, a IA só responde — nada de confirmação ou material repetido', rDuv.resultado.confirmou === true && aposDuvida.length <= 1 && !/está confirmada|Antes da nossa entrevista|não realizamos reagendamentos/.test(aposDuvida.join('\n')) && (await banco('vg_envios', 'GET', 'entrevista_id=eq.' + evs1[1].id)).filter(function (f) { return f.tipo === 'jornada'; }).length === 0, { msgs: aposDuvida, tique: tqAntiga, r: rDuv, s: (function (x) { return { fase: x.fase, modo: x.modo, st: x.status, err: x.error }; })(await sessaoDe(c1.id)) });
 
   /* ------------------------------------------------------------ */
   console.log('\n-- CENÁRIO 6: horário ocupado enquanto ele escolhia --');
@@ -762,7 +789,7 @@ async function respondeTudo(c, notas) {
   const conf1 = await logs('entrevista_confirmada');
   const marcouE = await chega(e1.fone, '1');
   const evE = (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + e1.id))[0] || {};
-  check('escolheu um horário válido: a entrevista é GRAVADA e só então confirmada ao candidato', !!marcouE.resultado.agendou && evE.status === 'agendada' && pq.partesSP(evE.inicio).ymd > hojeYmd && /ficou agendada/.test((await textos(e1)).slice(-2)[0]) && (await logs('entrevista_confirmada')) === conf1 + 1, marcouE.resultado);
+  check('escolheu um horário válido: a entrevista é GRAVADA e só então confirmada ao candidato', !!marcouE.resultado.agendou && evE.status === 'agendada' && pq.partesSP(evE.inicio).ymd > hojeYmd && (await textos(e1)).some(function (t) { return /Sua entrevista com a Start Digital está confirmada/.test(t); }) && (await logs('entrevista_confirmada')) === conf1 + 1, marcouE.resultado);
   check('aparece na Agenda e a ficha fecha todas as etapas', (await adm('pq_agenda', null, T)).eventos.some(function (x) { return x.id === evE.id; }) && (function (g) { return g.feitas === g.total && g.total === 6; })((await detalhe(e1)).progresso));
 
   // as regras, com o relógio parado numa SEXTA-FEIRA (05/03/2027, 10h)
@@ -881,6 +908,200 @@ async function respondeTudo(c, notas) {
   const mon = await adm('pq_monitor', null, RH);
   check('o diário técnico conta cada tipo de ocorrência dos últimos 7 dias', mon.ok && ['duplicada_bloqueada', 'audio_recebido', 'transcricao_ok', 'transcricao_erro', 'agendamento_tentativa', 'agendamento_conflito', 'entrevista_confirmada', 'agendamento_bloqueado', 'resposta_sem_evidencia'].every(function (k) { return mon.contagem.some(function (x) { return x.tipo === k && x.quantidade >= 1; }); }), mon.contagem);
   check('e lista as ocorrências recentes com o candidato', mon.recentes.length >= 10 && mon.recentes.some(function (x) { return x.candidato === 'Audio Exemplo'; }) && !JSON.stringify(mon.recentes).match(/5513\d{9}/));
+
+  /* ============================================================
+     RECRUTADORES, GOOGLE CALENDAR, RESUMO, AGENDA DIÁRIA, JORNADA E LEMBRETES
+     ============================================================ */
+  {     // (bloco próprio: os nomes daqui não brigam com os dos cenários acima)
+  console.log('\n-- recrutadores: quem entrevista cada vaga, com a agenda de cada um --');
+  for (const t of ['vg_envios', 'vg_google_contas']) for (const x of (await banco(t, 'GET', 'select=*'))) await banco(t, 'DELETE', t === 'vg_envios' ? 'id=eq.' + x.id : 'recrutador_id=eq.' + x.recrutador_id);
+  await banco('vg_entrevistas', 'DELETE', 'id=not.is.null'); await banco('vg_recrutadores', 'DELETE', 'id=not.is.null'); await banco('settings', 'DELETE', 'key=eq.vagas_jornada');
+  await espelho('/__google?limpar=1'); await espelho('/__midias?limpar=1'); await espelho('/__zaps?limpar=1'); await espelho('/__emails?limpar=1');
+  check('quem não é o Dono não cadastra recrutador', (await adm('pq_rec_salvar', { nome: 'Alguém' }, RH)).ok === false && (await adm('pq_rec_lista', null, RH)).ok === true);
+  const manha = { 1: [['09:00', '12:00']], 2: [['09:00', '12:00']], 3: [['09:00', '12:00']], 4: [['09:00', '12:00']], 5: [['09:00', '12:00']] };
+  const rA = (await adm('pq_rec_salvar', { nome: 'Carlos Exemplo', whatsapp: '(13) 98888-1001', email: 'carlos@exemplo.test', setor: 'Comercial', vagas: [VAGA_A], disponibilidade: manha, duracao_min: 60, prioridade: 1 }, T)).recrutador;
+  const rB = (await adm('pq_rec_salvar', { nome: 'Denise Exemplo', whatsapp: '13988881002', setor: 'Comercial', vagas: [VAGA_A], prioridade: 2 }, T)).recrutador;
+  const lstR = await adm('pq_rec_lista', null, T);
+  check('recrutadores cadastrados com setor, vagas, dias, horários e duração; a agenda do dia seguinte às 08h00 já vem ligada', lstR.recrutadores.length === 2 && rA.setor === 'Comercial' && rA.vagas[0] === VAGA_A && rA.duracao_min === 60 && rA.disponibilidade['1'][0][0] === '09:00' &&
+    rA.avisos.agenda === 'amanha' && rA.avisos.hora === '08:00' && rA.avisos.vazia === false && rA.avisos.nova === true && lstR.jornada.setores.indexOf('Comercial') >= 0, rA);
+  check('WhatsApp e e-mail inválidos são recusados', (await adm('pq_rec_salvar', { nome: 'Y', whatsapp: '123' }, T)).ok === false && (await adm('pq_rec_salvar', { nome: 'Y', email: 'errado' }, T)).ok === false && (await adm('pq_rec_salvar', { whatsapp: '13988881003' }, T)).ok === false);
+
+  console.log('\n-- jornada do candidato: materiais e textos sem mexer no código --');
+  check('o Mídia Kit só aceita PDF de verdade', (await adm('pq_kit_enviar', { nome: 'x.pdf', arquivo: 'data:application/pdf;base64,' + Buffer.from('isto nao e pdf').toString('base64') }, T)).ok === false && (await adm('pq_kit_enviar', { nome: 'x.png', arquivo: 'data:image/png;base64,AAAA' }, T)).ok === false);
+  const kitV = await adm('pq_kit_enviar', { nome: 'Mídia Kit Start.pdf', arquivo: 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4 midia kit de teste').toString('base64') }, T);
+  const jsV = await adm('pq_jornada_salvar', { instagram: 'https://instagram.com/sangueroxo.exemplo' }, T);
+  const jorV = (await adm('pq_jornada', null, T)).jornada;
+  check('administração cadastra o Instagram e sobe o PDF do Mídia Kit (nome, data e endereço para ver e baixar)', kitV.ok && kitV.kit.nome === 'Mídia Kit Start.pdf' && !!kitV.kit.enviado_em && jsV.ok && jorV.instagram === 'https://instagram.com/sangueroxo.exemplo' &&
+    /\/storage\/v1\/object\/public\/vagas\/midia-kit\/[a-z0-9-]+\.pdf$/.test(jorV.kit.url), jorV.kit);
+  check('endereço de Instagram sem http é recusado; salvar os textos não apaga o arquivo', (await adm('pq_jornada_salvar', { instagram: 'instagram.com/x' }, T)).ok === false && (await adm('pq_jornada_salvar', { passos: { cultura: { ativo: true, texto: 'Antes da nossa entrevista, conheça a Start e a nossa cultura. 💜' } } }, T)).jornada.kit.nome === 'Mídia Kit Start.pdf');
+  const lk = await adm('pq_kit_link', { nome: 'grande.pdf', tamanho: 20000000 }, T);
+  check('PDF grande: o painel recebe um endereço para enviar o arquivo direto ao depósito (até 50 MB)', lk.ok && /\/storage\/v1\/object\/upload\/sign\/vagas\/midia-kit\//.test(lk.enviar_para) && (await adm('pq_kit_link', { nome: 'x.pdf', tamanho: 90000000 }, T)).ok === false);
+
+  console.log('\n-- da pré-qualificação à agenda do recrutador certo --');
+  const g1 = await candidato('Daniel Teste', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: g1.id }, RH); await respondeTudo(g1, [9, 9, 9]);
+  const sg1 = await sessaoDe(g1.id);
+  check('a IA consulta a agenda do responsável pela vaga (o de maior prioridade) e só oferece horários do expediente DELE', sg1.contexto.recrutador_id === rA.id && sg1.contexto.opcoes.length >= 2 &&
+    sg1.contexto.opcoes.every(function (h) { const hm = pq.partesSP(h).hm; return hm >= '09:00' && hm <= '11:00'; }), sg1.contexto.opcoes);
+  check('resumo do candidato: objetivo, só com o que ele informou (o que faltou é "Não informado")', !!sg1.resumo && sg1.resumo.nome === 'Daniel Teste' && sg1.resumo.vaga === tituloA && sg1.resumo.cidade === 'Praia Grande/SP' && sg1.resumo.pretensao === 'Não informado' && sg1.resumo.experiencia === '3 anos em agência' &&
+    sg1.resumo.empregado === 'Não informado' && sg1.resumo.disponibilidade === 'imediata' && sg1.resumo.nota === 9 && sg1.resumo.pontos.length === 1 && (await adm('pq_sessao', null, T, 'id=' + sg1.id)).sessao.resumo.nome === 'Daniel Teste', sg1.resumo);
+  const antesG1 = (await paraFone(g1.fone)).length;
+  await chega(g1.fone, '1');
+  const evG1 = (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + g1.id))[0];
+  check('entrevista gravada na agenda interna, no nome do recrutador, com a duração dele e o resumo do candidato', !!evG1 && evG1.recrutador_id === rA.id && evG1.duracao_min === 60 && evG1.responsavel_nome === 'Carlos Exemplo' && evG1.resumo.nome === 'Daniel Teste' && evG1.status === 'agendada', evG1);
+  const j5 = (await paraFone(g1.fone)).slice(antesG1).map(function (z) { return z.text; });
+  check('jornada do candidato: cinco mensagens SEPARADAS, na ordem (confirmação, cultura, Instagram, Mídia Kit e orientações)', j5.length === 5 && /Sua entrevista com a Start Digital está confirmada/.test(j5[0]) && /conheça a Start e a nossa cultura/.test(j5[1]) &&
+    j5[2].indexOf('https://instagram.com/sangueroxo.exemplo') > 0 && /material institucional/.test(j5[3]) && /pontualidade/.test(j5[4]) && /não realizamos reagendamentos/.test(j5[4]), j5);
+  const midias = await espelho('/__midias');
+  check('o Mídia Kit vai como arquivo PDF pelo WhatsApp, uma vez só', midias.length === 1 && midias[0].mediatype === 'document' && /\/vagas\/midia-kit\//.test(midias[0].media) && midias[0].fileName === 'Mídia Kit Start.pdf' && String(midias[0].number).slice(-8) === g1.fone.slice(-8), midias);
+  const fichasG1 = await banco('vg_envios', 'GET', 'entrevista_id=eq.' + evG1.id + '&tipo=eq.jornada');
+  const passosG1 = fichasG1.filter(function (f) { return !/:inicio$/.test(f.chave); });
+  check('cada passo tem a sua ficha (é ela que impede a repetição) e a jornada tem a marca de início', passosG1.length === 5 && passosG1.every(function (f) { return f.status === 'enviado'; }) && fichasG1.length === 6, fichasG1.map(function (f) { return f.chave.split(':').pop() + '=' + f.status; }));
+  const zapA = await paraFone('13988881001');
+  check('o recrutador responsável é avisado da nova entrevista (e só ele)', zapA.length === 1 && /Nova entrevista agendada/.test(zapA[0].text) && /Candidato: Daniel Teste/.test(zapA[0].text) && /Horário: \d\dh\d\d/.test(zapA[0].text) && /Pré-qualificação: 9,0\/10/.test(zapA[0].text) &&
+    (await paraFone('13988881002')).length === 0, zapA.map(function (z) { return z.text; }));
+
+  console.log('\n-- Google Calendar de cada recrutador --');
+  const lkG = await adm('pq_google_link', { id: rA.id }, T);
+  const urlG = decodeURIComponent(lkG.url || '');
+  check('conectar: o link leva ao Google pedindo só a agenda (compromissos e livre/ocupado) e volta para o sistema', lkG.ok && /^https:\/\/accounts\.google\.com\//.test(lkG.url) && /calendar\.events/.test(urlG) && /calendar\.freebusy/.test(urlG) && /\/api\/agenda\?action=google_callback/.test(urlG) && (await adm('pq_google_link', { id: rA.id }, RH)).ok === false);
+  const stateG = new URL(lkG.url).searchParams.get('state');
+  const voltaG = await fetch(BASE + '/api/agenda?action=google_callback&state=' + encodeURIComponent(stateG) + '&code=codigo-de-teste'), htmlG = await voltaG.text();
+  const contaG = (await banco('vg_google_contas', 'GET', 'recrutador_id=eq.' + rA.id))[0] || {};
+  check('a volta do Google liga a conta ao recrutador certo, e as chaves ficam CIFRADAS no banco', voltaG.status === 200 && /Google Calendar conectado/.test(htmlG) && contaG.email === 'recrutador@exemplo.test' && /^v1\./.test(contaG.acesso || '') && /^v1\./.test(contaG.renovacao || '') &&
+    String(contaG.acesso).indexOf('acesso-') < 0 && String(contaG.renovacao).indexOf('renovacao-de-teste') < 0 && (await adm('pq_rec_lista', null, T)).recrutadores.filter(function (x) { return x.id === rA.id; })[0].google.conectado === true, { status: voltaG.status, conta: contaG.email });
+  check('link adulterado (outro recrutador) ou vencido é recusado', (await fetch(BASE + '/api/agenda?action=google_callback&state=' + encodeURIComponent(stateG.replace(rA.id, rB.id)) + '&code=x')).status === 400 && (await banco('vg_google_contas', 'GET', 'recrutador_id=eq.' + rB.id)).length === 0);
+  const diaLivre = pq.partesSP(evG1.inicio).ymd;
+  // o Google do recrutador diz que ele está ocupado a manhã inteira nos próximos dias úteis, menos numa janela
+  const ocup = []; for (let d = 1; d <= 20; d++) { const ymd = new Date(Date.now() + d * 86400000 - 3 * 3600000).toISOString().slice(0, 10); if (ymd !== diaLivre) ocup.push({ start: ymd + 'T09:00:00-03:00', end: ymd + 'T12:00:00-03:00' }); }
+  ocup.push({ start: diaLivre + 'T10:00:00-03:00', end: diaLivre + 'T11:00:00-03:00' });
+  await fetch(ESPELHO + '/__google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ busy: ocup }) });
+  const g2 = await candidato('Roberto Teste', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: g2.id }, RH); await chega(g2.fone, 'Sim, pode'); await chega(g2.fone, 'Trabalhei 2 anos na área comercial, na Empresa Exemplo, nota 9'); await chega(g2.fone, 'Sim, minha pretensão é R$ 4.000,00, nota 9'); await chega(g2.fone, 'Tenho, posso começar já, nota 9');
+  const sg2 = await sessaoDe(g2.id), livreG = sg2.contexto.opcoes.map(function (h) { return pq.partesSP(h).ymd + ' ' + pq.partesSP(h).hm; });
+  check('horário ocupado no Google Calendar (ou na agenda interna) do recrutador NUNCA é oferecido', sg2.contexto.recrutador_id === rA.id && sg2.contexto.opcoes.length === 1 && livreG[0] === diaLivre + ' ' + (pq.partesSP(evG1.inicio).hm === '11:00' ? '09:00' : '11:00') || (sg2.contexto.opcoes.length === 1 && livreG[0].slice(0, 10) === diaLivre && ['09:00', '11:00'].indexOf(livreG[0].slice(11)) >= 0 && livreG[0].slice(11) !== pq.partesSP(evG1.inicio).hm), livreG);
+  await espelho('/__emails?limpar=1');
+  await chega(g2.fone, '1');
+  const evG2 = (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + g2.id))[0] || {};
+  const gEstado = await espelho('/__google'), evGoogle = gEstado.eventos['st' + String(evG2.id).replace(/-/g, '')] || {};
+  check('entrevista confirmada vira compromisso no Google do recrutador: título, horário, resumo e lembrete', evGoogle.summary === 'Entrevista | ' + tituloA + ' | Roberto Teste' && new Date(evGoogle.start.dateTime).getTime() === new Date(evG2.inicio).getTime() &&
+    /Pretensão salarial: R\$ 4\.000,00/.test(evGoogle.description) && /Nota da pré-qualificação: 9,0\/10/.test(evGoogle.description) && /Pontos para analisar/.test(evGoogle.description) && /\/admin#candidato=/.test(evGoogle.description) &&
+    evGoogle.reminders.overrides[0].minutes === 30 && !evGoogle.attendees && evG2.google_event_id === evGoogle.id, evGoogle);
+  const mailG2 = (await espelho('/__emails')).filter(function (m) { return /roberto\.teste/.test(JSON.stringify(m.to)); });
+  check('o candidato recebe o convite por e-mail (arquivo de agenda), SEM nota nem avaliação interna', mailG2.length === 1 && /Sua entrevista na Start Digital/.test(mailG2[0].subject) && mailG2[0].anexos.length === 1 && /\.ics$/.test(mailG2[0].anexos[0].nome) && !/nota|pré-qualifica|pontos/i.test(mailG2[0].text), mailG2.map(function (m) { return m.subject; }));
+  const nEventos = Object.keys(gEstado.eventos).length;
+  await adm('pq_entrevista_salvar', { id: evG2.id, status: 'cancelada' }, RH);
+  check('cancelou a entrevista no painel: o compromisso sai do Google do recrutador', Object.keys((await espelho('/__google')).eventos).length === nEventos - 1 && !(await espelho('/__google')).eventos[evGoogle.id]);
+  await fetch(ESPELHO + '/__google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ busy: [], falha: 'api' }) });
+  const g3 = await candidato('Fernanda Teste', VAGA_A, tituloA);
+  await adm('pq_iniciar', { candidate_id: g3.id }, RH); await respondeTudo(g3, [9, 9, 9]);
+  const sg3 = await sessaoDe(g3.id);
+  check('Google fora do ar: a IA não oferece às cegas a agenda dele — passa para o próximo responsável e a falha fica registrada', sg3.contexto.recrutador_id === rB.id && (await logs('google_falhou')) >= 1 &&
+    /Não foi possível consultar a agenda/.test(((await banco('vg_google_contas', 'GET', 'recrutador_id=eq.' + rA.id))[0] || {}).erro || ''), sg3.contexto.recrutador_id);
+  await fetch(ESPELHO + '/__google', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ falha: '' }) });
+  // a jornada dela para antes do Mídia Kit e das orientações (como quando o candidato escreve no meio)
+  await adm('pq_jornada_salvar', { passos: { kit: { ativo: false }, orientacao: { ativo: false } } }, T);
+  await espelho('/__midias?limpar=1');
+  const antesG3 = (await paraFone(g3.fone)).length;
+  await chega(g3.fone, '1');
+  const parte1 = (await paraFone(g3.fone)).slice(antesG3).map(function (z) { return z.text; });
+  await adm('pq_jornada_salvar', { passos: { kit: { ativo: true }, orientacao: { ativo: true } } }, T);
+  await chega(g3.fone, 'Qual é mesmo o endereço?');
+  const parte2 = (await paraFone(g3.fone)).slice(antesG3 + parte1.length).map(function (z) { return z.text; });
+  check('pergunta no meio da jornada: a IA responde e retoma SÓ os materiais que faltavam (nada do que já foi entregue se repete)', parte1.length === 3 && parte2.length === 3 && /material institucional/.test(parte2[1]) && /pontualidade/.test(parte2[2]) &&
+    !parte2.some(function (t) { return /está confirmada|instagram\.com|conheça a Start/.test(t); }) && (await espelho('/__midias')).length === 1, { parte1: parte1.length, parte2: parte2 });
+  await chega(g3.fone, 'Obrigada!');
+  check('e, com tudo entregue, uma nova mensagem dela não dispara a jornada de novo', (await paraFone(g3.fone)).slice(antesG3 + parte1.length + parte2.length).every(function (z) { return !/material institucional|pontualidade|está confirmada/.test(z.text); }) && (await espelho('/__midias')).length === 1);
+  const evG3 = (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + g3.id))[0] || {};
+  check('a entrevista fica com quem tinha agenda (a Denise), sem compromisso no Google (ela não conectou)', evG3.recrutador_id === rB.id && !evG3.google_event_id && (await paraFone('13988881002')).length === 1);
+  check('desconectar apaga as chaves do recrutador', (await adm('pq_google_desligar', { id: rA.id }, T)).ok && (await banco('vg_google_contas', 'GET', 'recrutador_id=eq.' + rA.id)).length === 0);
+
+  console.log('\n-- agenda diária do recrutador e lembretes ao candidato (sem ninguém com o painel aberto) --');
+  const kVg = (((await banco('settings', 'GET', 'key=eq.vagas_cron'))[0] || {}).value || {}).k;
+  const tq = async function (quando) { return (await fetch(BASE + '/api/webhook?vg_tique=' + kVg + '&agora=' + encodeURIComponent(quando))).json(); };
+  check('o agendador tem a chave dele, e chave errada não roda nada', !!kVg && (await fetch(BASE + '/api/webhook?vg_tique=chave-errada')).status === 403);
+  const diaE = pq.partesSP(evG1.inicio).ymd, vespera = new Date(new Date(diaE + 'T12:00:00Z').getTime() - 86400000).toISOString().slice(0, 10);
+  let util = vespera; while ([0, 6].indexOf(new Date(util + 'T12:00:00Z').getUTCDay()) >= 0) util = new Date(new Date(util + 'T12:00:00Z').getTime() - 86400000).toISOString().slice(0, 10);
+  await espelho('/__zaps?limpar=1');
+  await tq(util + 'T10:50:00Z');
+  check('antes das 08h00 não sai agenda', (await zaps()).length === 0);
+  const t8 = await tq(util + 'T11:05:00Z');
+  const agA = (await paraFone('13988881001')).map(function (z) { return z.text; });
+  check('às 08h00 o recrutador recebe a agenda do próximo dia útil, com o resumo de cada candidato DELE', t8.agendas >= 1 && agA.length === 1 && /^Bom dia, Carlos! /.test(agA[0]) && /Segue sua agenda de entrevistas de (amanhã|segunda-feira)\./.test(agA[0]) && agA[0].indexOf('📅 ' + diaE.slice(8, 10) + '/' + diaE.slice(5, 7) + '/' + diaE.slice(0, 4)) > 0 &&
+    /🏢 Setor: Comercial/.test(agA[0]) && /👥 Total: 1 entrevista/.test(agA[0]) && /\d\dh\d\d — Daniel Teste\*/.test(agA[0]) && /Cargo: /.test(agA[0]) && /Pretensão salarial: Não informado/.test(agA[0]) && /Pré-qualificação: 9,0\/10/.test(agA[0]) && /Pontos para analisar:/.test(agA[0]) &&
+    /\/admin#vgagenda/.test(agA[0]) && !/Fernanda Teste|Roberto Teste/.test(agA[0]), agA);
+  await tq(util + 'T11:20:00Z'); await tq(util + 'T12:40:00Z');
+  check('a agenda do dia sai UMA vez por recrutador (o agendador pode chamar quantas vezes for)', (await paraFone('13988881001')).length === 1);
+  check('quem não tem entrevista naquele dia não recebe nada (a menos que peça nas configurações)', (await paraFone('13988881002')).every(function (z) { return !/Segue sua agenda|não tem entrevistas/.test(z.text); }) || pq.partesSP(evG3.inicio).ymd === diaE);
+  await banco('vg_entrevistas', 'PATCH', 'id=eq.' + evG1.id, { created_at: new Date(Date.now() - 5 * 86400000).toISOString() });       // marcada há dias (não "agora há pouco")
+  await espelho('/__zaps?limpar=1');
+  const tV = await tq(vespera + 'T20:05:00Z');
+  const lemV = (await paraFone(g1.fone)).map(function (z) { return z.text; });
+  check('na véspera o candidato recebe o lembrete da entrevista (uma vez)', tV.lembretes >= 1 && lemV.length === 1 && /^Olá, Daniel!\n\nPassando para lembrar que sua entrevista com a Start está confirmada para amanhã, às \d\dh\d\d\./.test(lemV[0]), lemV);
+  await tq(vespera + 'T20:30:00Z');
+  const tD = await tq(diaE + 'T11:05:00Z'); await tq(diaE + 'T11:20:00Z');
+  const lemD = (await paraFone(g1.fone)).map(function (z) { return z.text; });
+  check('no dia, o lembrete da manhã — e nenhum deles sai repetido', lemD.length === 2 && /^Bom dia, Daniel!\n\nSua entrevista com a Start acontece hoje, às \d\dh\d\d\./.test(lemD[1]) && tD.lembretes >= 1, lemD);
+  check('entrevista cancelada não recebe lembrete', (await paraFone(g2.fone)).length === 0);
+  check('os lembretes ficam na conversa do candidato (o recrutador vê o que foi enviado)', (await banco('prequal_messages', 'GET', 'session_id=eq.' + sg1.id + '&order=created_at.asc')).some(function (m) { return /acontece hoje/.test(m.text); }));
+
+  console.log('\n-- agenda interna: filtros, indicadores e ações rápidas --');
+  const agT = await adm('pq_agenda', null, T), evTela = agT.eventos.filter(function (x) { return x.id === evG1.id; })[0] || {};
+  check('a agenda traz o recrutador, o setor, o resumo e os indicadores', evTela.recrutador === 'Carlos Exemplo' && evTela.setor === 'Comercial' && evTela.resumo.nome === 'Daniel Teste' && agT.recrutadores.length === 2 && agT.setores[0] === 'Comercial' &&
+    ['hoje', 'amanha', 'semana', 'realizadas', 'nao_compareceram', 'canceladas'].every(function (k) { return typeof agT.indicadores[k] === 'number'; }) && agT.indicadores.canceladas >= 1, agT.indicadores);
+  await adm('pq_entrevista_salvar', { id: evG1.id, compareceu: true }, RH);
+  check('ação rápida "Compareceu" fica registrada', (await adm('pq_agenda', null, T)).eventos.filter(function (x) { return x.id === evG1.id; })[0].compareceu === true);
+  const g4 = await candidato('Paula Teste', VAGA_A, tituloA);
+  const mesmoHorario = await adm('pq_entrevista_salvar', { candidate_id: g4.id, inicio: evG1.inicio, recrutador_id: rA.id }, RH);
+  const outroRec = await adm('pq_entrevista_salvar', { candidate_id: g4.id, inicio: evG1.inicio, recrutador_id: rB.id }, RH);
+  check('dois candidatos no mesmo horário: com o MESMO recrutador é recusado; com outro recrutador, pode', mesmoHorario.ok === false && outroRec.ok === true, [mesmoHorario, outroRec]);
+
+  console.log('\n-- telas: cadastro, horários de cada um e quem enxerga o quê --');
+  const colabT = (await banco('collaborators', 'POST', '', { name: 'Helena Teste', email: 'helena.vg.' + SUF + '@start.test', phone: '13988881009', role_title: 'Head de Mídia', area: 'Mídia' }))[0];
+  const telaRec = await adm('pq_rec_lista', null, T);
+  check('a tela de recrutadores recebe os colaboradores e as vagas para o cadastro (ninguém é digitado duas vezes)', telaRec.colaboradores.some(function (c) { return c.id === colabT.id && c.nome === 'Helena Teste' && c.setor === 'Mídia' && c.whatsapp === '13988881009'; }) &&
+    telaRec.vagas.some(function (v) { return v.id === VAGA_A && v.titulo === tituloA; }) && typeof telaRec.google.retorno === 'string' && telaRec.jornada.setores.length >= 4, { c: telaRec.colaboradores.length, v: telaRec.vagas.length });
+  const rH = (await adm('pq_rec_salvar', { collaborator_id: colabT.id, setor: 'Mídia', todas: true, foto: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==' }, T)).recrutador;
+  check('recrutador criado a partir do colaborador herda nome, e-mail e WhatsApp; a foto pequena é aceita', !!rH && rH.nome === 'Helena Teste' && rH.email === colabT.email && rH.whatsapp === '13988881009' && /^data:image\/jpeg;base64,/.test(rH.foto), rH);
+  check('foto que não é imagem (ou tenta carregar código) é recusada; o mesmo colaborador não vira dois recrutadores',
+    (await adm('pq_rec_salvar', { id: rH.id, foto: 'javascript:alert(1)' }, T)).ok === false && (await adm('pq_rec_salvar', { id: rH.id, foto: 'data:text/html;base64,PGI+' }, T)).ok === false && (await adm('pq_rec_salvar', { collaborator_id: colabT.id }, T))._status === 409);
+  const livA = await adm('pq_agenda', null, RH, 'livres_de=' + rA.id), livGeral = await adm('pq_agenda', null, RH, 'livres_de=');
+  check('"Agendar entrevista": os horários oferecidos são os da pessoa escolhida (só o expediente dela, sem o que ela já tem marcado)', livA.ok && livA.livres.length > 0 && livA.duracao === 60 &&
+    livA.livres.every(function (h) { const hm = new Date(new Date(h).getTime() - 3 * 3600000).toISOString().slice(11, 16); return hm >= '09:00' && hm < '12:00'; }) && livA.livres.indexOf(evG1.inicio) < 0 && livGeral.livres.length > 0, livA.livres.slice(0, 3));
+  // um recrutador com login próprio, que não é Dono nem RH: só enxerga e só mexe no que é dele
+  const uRec = await adm('usuario_salvar', { name: 'Helena Teste', email: colabT.email, role: 'leitura' }, T);
+  await adm('convite_senha', { t: uRec.convite.link.split('t=')[1].split('&')[0], password: SEN });
+  const HELENA = (await adm('login', { email: colabT.email, password: SEN })).token;
+  const g5 = await candidato('Otávio Teste', VAGA_A, tituloA);
+  const livH = (await adm('pq_agenda', null, T, 'livres_de=' + rH.id)).livres;
+  const evH = await adm('pq_entrevista_salvar', { candidate_id: g5.id, inicio: livH[0], recrutador_id: rH.id }, RH);
+  const agH = await adm('pq_agenda', null, HELENA), agRH = await adm('pq_agenda', null, RH);
+  check('recrutador com login próprio recebe do SERVIDOR só as entrevistas dele (nada de outros responsáveis ou setores)', evH.ok && agH.so_meu === true && agH.meu === rH.id && agH.eventos.length === 1 && agH.eventos[0].id === evH.id && agH.recrutadores.length === 1 &&
+    agH.setores.join() === 'Mídia' && agRH.so_meu === false && agRH.eventos.length > agH.eventos.length, { dele: (agH.eventos || []).length, todos: (agRH.eventos || []).length });
+  check('e ele não consulta a agenda livre de outro recrutador', (await adm('pq_agenda', null, HELENA, 'livres_de=' + rA.id))._status === 403 && (await adm('pq_agenda', null, HELENA, 'livres_de=' + rH.id)).ok === true);
+  check('Dono e RH continuam vendo tudo, com o período padrão começando no início do mês (os números do mês ficam inteiros)', agRH.eventos.some(function (x) { return x.id === evG1.id; }) && /^\d{4}-\d{2}-\d{2}$/.test(agRH.hoje) && agRH.eventos.every(function (x) { return x.tem_curriculo === true || x.tem_curriculo === false; }));
+
+  // O BANCO AINDA COM A TRAVA ANTIGA (um candidato por horário na empresa inteira, antes do arquivo 2026-12-17b):
+  // nada quebra — o horário recusado é trocado por outro e não volta a ser oferecido.
+  console.log('\n-- banco ainda com a trava antiga de horário --');
+  await fetch(BANCO.replace('/rest/v1/', '') + '/__trava-antiga?ligada=1');
+  const g6 = await candidato('Sérgio Teste', VAGA_A, tituloA);
+  check('pela mão: o mesmo horário com OUTRO recrutador é recusado com aviso claro (sem erro de servidor)', (await adm('pq_entrevista_salvar', { candidate_id: g6.id, inicio: evH.inicio === evG1.inicio ? livH[1] : evG1.inicio, recrutador_id: rH.id }, RH))._status === 409);
+  await adm('pq_rec_salvar', { id: rA.id, ativo: false }, T);            // a vaga fica com a Denise, que tem aquele horário livre na agenda DELA
+  await adm('pq_iniciar', { candidate_id: g6.id }, RH); await respondeTudo(g6, [9, 9, 9]);
+  let sg6 = await sessaoDe(g6.id);
+  // outro recrutador (a Helena) fica com uma entrevista exatamente no primeiro horário oferecido a este candidato
+  const g7 = await candidato('Túlio Teste', VAGA_A, tituloA), alvo6 = sg6.contexto.opcoes[0];
+  await banco('vg_entrevistas', 'POST', '', { candidate_id: g7.id, job_id: VAGA_A, inicio: alvo6, duracao_min: 30, status: 'agendada', origem: 'manual', recrutador_id: rH.id });
+  await chega(g6.fone, '1');
+  sg6 = await sessaoDe(g6.id);
+  check('pela IA: o banco recusa o horário, ela oferece outros e o recusado não aparece mais', sg6.contexto.recrutador_id === rB.id && sg6.fase === 'agendamento' && /acabou de ser preenchido/.test(await ultimoZap(g6.fone)) && sg6.contexto.opcoes.indexOf(alvo6) < 0 && (sg6.contexto.recusados || []).indexOf(alvo6) >= 0 &&
+    (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + g6.id)).length === 0, { rec: sg6.contexto.recrutador_id, opcoes: sg6.contexto.opcoes, recusados: sg6.contexto.recusados, zap: await ultimoZap(g6.fone) });
+  await chega(g6.fone, '1');
+  check('e a entrevista é marcada no horário seguinte, com confirmação', (await sessaoDe(g6.id)).fase === 'agendada' && (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + g6.id + '&status=eq.agendada')).length === 1);
+  await fetch(BANCO.replace('/rest/v1/', '') + '/__trava-antiga?ligada=0');
+  await adm('pq_rec_salvar', { id: rA.id, ativo: true }, T);
+  }
 
   // arruma a casa
   await banco('settings', 'DELETE', 'key=eq.whatsapp');
