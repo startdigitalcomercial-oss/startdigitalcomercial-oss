@@ -132,6 +132,15 @@ module.exports = async function handler(req, res) {
   // A Evolution reenvia em caso de erro, então respondemos 200 quase sempre.
   const responder = function (payload) { return u.json(res, 200, payload); };
 
+  // O AGENDADOR DAS VAGAS (o banco chama a cada 10 minutos, com a chave dele): agenda dos recrutadores
+  // pelo WhatsApp, lembretes ao candidato e a jornada que ficou pela metade. Não é mensagem do WhatsApp.
+  if (params.vg_tique) {
+    try {
+      const r = await require('./_lib/vg-recrutadores').tiquePorChave(params.vg_tique, process.env.VG_RELOGIO_TESTE === '1' ? params.agora : undefined);
+      return u.json(res, r && r.erro ? (r.status || 400) : 200, r && r.erro ? { ok: false, error: r.erro } : Object.assign({ ok: true }, r));
+    } catch (e) { console.error('[vagas/tique]', e.message); return u.json(res, 200, { ok: false, error: 'falhou' }); }
+  }
+
   if (params.k !== chaveWebhook()) {
     // Grava mesmo assim: e exatamente o sintoma de APP_SECRET trocado.
     await anota({ decisao: 'chave invalida', chave_recebida: String(params.k || '').slice(0, 8) + '…' });
