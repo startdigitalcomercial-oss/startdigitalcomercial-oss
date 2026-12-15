@@ -199,6 +199,7 @@ const server = http.createServer(async function (req, res) {
   if (url.pathname === '/__modo') {
     if (url.searchParams.has('zap')) global.__zapFalha = url.searchParams.get('zap') === 'falha';
     if (url.searchParams.has('ia')) global.__iaFalha = url.searchParams.get('ia') === 'falha';
+    if (url.searchParams.has('email')) global.__emailFalha = url.searchParams.get('email') === 'falha';
     if (url.searchParams.has('ia_demora')) global.__iaDemora = Number(url.searchParams.get('ia_demora')) || 0;
     return json({ zap_falha: !!global.__zapFalha, ia_falha: !!global.__iaFalha, ia_demora: global.__iaDemora || 0 });
   }
@@ -309,12 +310,19 @@ const server = http.createServer(async function (req, res) {
   if (url.pathname === '/__ultimo-email') {
     return json(global.__resend || {});
   }
+  // todos os e-mails enviados (para os testes da regua de contratos contarem um por um)
+  if (url.pathname === '/__emails') {
+    if (url.searchParams.get('limpar')) global.__emails = [];
+    return json(global.__emails || []);
+  }
   if (url.pathname === '/emails') {
     if (String(req.headers['authorization'] || '') !== 'Bearer chave-resend-teste') {
       res.statusCode = 401;
       return res.end(JSON.stringify({ name: 'validation_error', message: 'API key invalida' }));
     }
+    if (global.__emailFalha) { res.statusCode = 500; return res.end(JSON.stringify({ name: 'internal_server_error', message: 'falha de mentira' })); }
     global.__resend = body;
+    (global.__emails = global.__emails || []).push({ to: body.to, subject: body.subject, text: body.text, html: body.html, anexos: (body.attachments || []).map(function (a) { return { nome: a.filename, tamanho: String(a.content || '').length }; }), em: Date.now() });
     return json({ id: 'email-' + Math.random().toString(36).slice(2, 10) });
   }
 
