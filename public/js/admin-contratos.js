@@ -237,7 +237,13 @@ async function ctMinhaAssinatura() {
     botao.hidden = !ativa;
     botao.onclick = function () { CT.minhaAberta = !CT.minhaAberta; ctMinhaAssinatura(); };
   }
-  if (ativa && !CT.minhaAberta) { box.innerHTML = ''; return; }
+  if (ativa && !CT.minhaAberta) {
+    // falta só escolher a figura da assinatura (cursiva e rubrica): um aviso de uma linha, sem ocupar a tela
+    box.innerHTML = m.visual ? '' : '<div class="card" id="ct-mv-aviso" style="margin-top:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap"><span>Falta um passo: escolher como a sua assinatura aparece dentro dos contratos.</span><button type="button" class="btn btn-sm" id="ct-mv-abrir">Escolher a minha assinatura</button></div>';
+    const ab = document.getElementById('ct-mv-abrir');
+    if (ab) ab.addEventListener('click', function () { CT.minhaAberta = true; ctMinhaAssinatura(); });
+    return;
+  }
   box.innerHTML = '<div class="card" style="margin-top:14px"><h2>Configurar assinatura</h2>' +
     (ativa
       ? '<p class="sub">Você autorizou a assinatura automática em ' + ctData(m.autorizacao.desde, true) + ' (termo versão ' + esc(m.autorizacao.versao) + '). Os contratos padrão recebem a sua assinatura sem você precisar entrar em cada um.</p>' +
@@ -247,6 +253,7 @@ async function ctMinhaAssinatura() {
         '<label class="row" style="align-items:flex-start;gap:9px;cursor:pointer"><input type="checkbox" id="ct-aut-ok"><span>Li o termo acima e autorizo.</span></label>' +
         '<div class="row row-wrap" style="margin-top:12px"><input type="password" id="ct-aut-senha" placeholder="Confirme a sua senha do painel" autocomplete="current-password" style="max-width:280px">' +
         '<button class="btn" id="ct-autorizar">Autorizar assinatura automática</button></div>') + '</div>';
+  if (typeof ctMinhaVisual === 'function') ctMinhaVisual(box.querySelector('.card'), m);
   const r = document.getElementById('ct-revogar'), a = document.getElementById('ct-autorizar');
   if (r) r.addEventListener('click', async function () {
     if (!confirm('Revogar a autorização? Os contratos novos passam a esperar a sua assinatura manual. Os já assinados não mudam.')) return;
