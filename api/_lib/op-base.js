@@ -393,12 +393,32 @@ async function salvaEquipe(body, eu, ctx) {
   const campos = { papel: papel, nome: nome, collaborator_id: eUuid(body.collaborator_id) ? body.collaborator_id : null, ativo: body.ativo !== false && body.ativo !== 'false', updated_at: agora() };
   try {
     if (body.id) {
-      if (!ctx.ePor[body.id]) return { erro: 'Pessoa não encontrada.', status: 404 };
+      const antes = ctx.ePor[body.id];
+      if (!antes) return { erro: 'Pessoa não encontrada.', status: 404 };
+      // líder que vira Head deixaria os gestores dele sem ninguém: primeiro passe os gestores para outro líder
+      const dela = ctx.gestores.filter(function (g) { return g.lider_id === antes.id; });
+      if (antes.papel === 'lider' && papel === 'head' && dela.length) return { erro: 'Essa pessoa lidera ' + dela.length + (dela.length === 1 ? ' gestor' : ' gestores') + ' (' + dela.map(function (g) { return g.nome; }).join(', ') + '). Passe a equipe para outro líder antes de mudar a função.', status: 409 };
       return { pessoa: await db.update('op_equipe', campos, { id: 'eq.' + body.id }) };
     }
     campos.position = ctx.equipe.length + 1;
     return { pessoa: await db.insert('op_equipe', campos) };
   } catch (e) { return { erro: 'Já existe alguém com esse nome nessa função.', status: 409 }; }
+}
+// Remover alguém da hierarquia. Só para cadastro feito por engano: quem já tem equipe ou histórico é INATIVADO, não apagado.
+async function excluiEquipe(body, eu, ctx) {
+  const p = ctx.ePor[body.id];
+  if (!p) return { erro: 'Pessoa não encontrada.', status: 404 };
+  const dela = ctx.gestores.filter(function (g) { return g.lider_id === p.id; });
+  if (dela.length) return { erro: 'Essa pessoa lidera ' + dela.length + (dela.length === 1 ? ' gestor' : ' gestores') + '. Passe a equipe para outro líder antes de remover.', status: 409 };
+  const usos = await Promise.all([
+    db.select('op_gestor_lideres', { lider_id: 'eq.' + p.id, select: 'id', limit: 1 }),
+    db.select('op_fechamentos', { dono_id: 'eq.' + p.id, select: 'id', limit: 1 }),
+    db.select('op_fechamentos', { lider_id: 'eq.' + p.id, select: 'id', limit: 1 }),
+    db.select('op_eventos', { lider_id: 'eq.' + p.id, select: 'id', limit: 1 })
+  ]);
+  if (usos.some(function (u) { return u.length; })) return { erro: 'Essa pessoa já aparece no histórico da operação. Para ela sair das telas, mude a situação para "Inativo" — o histórico fica guardado.', status: 409 };
+  await db.remove('op_equipe', { id: 'eq.' + p.id });
+  return { ok: true };
 }
 
 /* ---------------- o cliente na operação ---------------- */
@@ -612,5 +632,5 @@ module.exports = {
   agora, limpa, eData, eUuid, diaSP, hojeSP, maisDias, maisMeses, diasEntre, segundaDe, carimbo, centavos, tudo,
   config, salvaConfig, carrega, liderEm, quemSou, statusDoEvento, gestorInicial, estadoEm, movimentos, TODOS,
   mensalidades, mensalidadesDoMes, primeiraCobranca, somaMrr, anota, dataPossivel,
-  salvaGestor, salvaEquipe, produtosValidos, paraTela, salvaCliente, importa, excluiCliente, movimenta, ativaPeloOnboarding, upsell, eventoParaTela, ficha
+  salvaGestor, salvaEquipe, excluiEquipe, produtosValidos, paraTela, salvaCliente, importa, excluiCliente, movimenta, ativaPeloOnboarding, upsell, eventoParaTela, ficha
 };
