@@ -33,7 +33,17 @@ async function chama(rota, action, body, token, params) {
   j._status = r.status; return j;
 }
 const adm = (a, b, t) => chama('admin', a, b, t);
-const cm = (a, b, t, p) => chama('comercial', a, b, t, p);
+const cmCru = (a, b, t, p) => chama('comercial', a, b, t, p);
+// Gerar contrato exige a CONFERENCIA FINAL. Para os testes antigos seguirem curtos, o "cm" faz como a tela:
+// pede a previa, marca os quatro itens e envia. Quem quer testar a conferencia em si usa "cmCru".
+const TUDO_MARCADO = { setup: true, mensalidade: true, vencimento: true, signatario: true };
+const cm = async (a, b, t, p) => {
+  if (a === 'ct_gerar' && b && b.conferencia === undefined) {
+    const pv = await cmCru('ct_previa', b, t, p);
+    if (pv.ok && pv.conferencia) b = Object.assign({}, b, { conferencia: { dados: pv.conferencia, marcados: TUDO_MARCADO } });
+  }
+  return cmCru(a, b, t, p);
+};
 async function banco(tabela, metodo, query, corpo) {
   const r = await fetch(BANCO + tabela + (query ? '?' + query : ''), { method: metodo || 'GET', headers: { apikey: 'x', Authorization: 'Bearer x', 'Content-Type': 'application/json', Prefer: 'return=representation' }, body: corpo ? JSON.stringify(corpo) : undefined });
   const t = await r.text(); try { return JSON.parse(t); } catch (e) { return t; }
@@ -51,7 +61,7 @@ function abreZip(buf) {
 }
 const ultimoEmail = async () => (await (await fetch('http://127.0.0.1:54322/__ultimo-email')).json());
 const idem = () => crypto.randomUUID();
-const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoes', 'ct_signatarios', 'ct_modelos', 'ct_bonus', 'meta_lancamentos', 'cm_reunioes', 'cm_leads', 'gm_time'];
+const TABELAS = ['ct_envios', 'ct_visuais', 'ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoes', 'ct_signatarios', 'ct_modelos', 'ct_bonus', 'meta_lancamentos', 'cm_reunioes', 'cm_leads', 'gm_time'];
 
 (async function () {
   console.log('\n=== CONTRATOS E ASSINATURA ELETRÔNICA ===\n');
@@ -133,7 +143,7 @@ const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoe
   check('no banco fica so o HASH do link (quem le o banco nao abre o contrato)', /^[0-9a-f]{64}$/.test(linha.token_hash) && JSON.stringify(linha).indexOf('/assinar/') < 0);
   const mail = await ultimoEmail();
   const token = (String(mail.text).match(/\/assinar\/([A-Za-z0-9_-]{40,60})/) || [])[1];
-  check('o cliente recebe o e-mail com o assunto pedido e o link seguro', mail.subject === 'Seu contrato com a Start está pronto' && !!token && /Olá, Pessoa/.test(mail.text) && mail.to[0] === DADOS.email, mail.subject);
+  check('o cliente recebe o e-mail com o assunto pedido e o link seguro', mail.subject === 'Pessoa, seu contrato com a Start está disponível' && !!token && /Olá, Pessoa!/.test(mail.text) && /REVISAR E ASSINAR CONTRATO/.test(mail.html) && mail.to[0] === DADOS.email, mail.subject);
 
   let d = await cm('ct_detalhe', null, BARBARA.token, { id: g1.id });
   const nomeDe = (n) => d.assinaturas.filter((a) => a.nome.indexOf(n) === 0)[0];
@@ -144,7 +154,7 @@ const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoe
   check('cada assinatura automatica e um registro PROPRIO deste contrato, preso ao hash e a autorizacao',
     assBanco.filter((a) => a.status === 'assinado').every((a) => a.hash_documento === linha.hash && !!a.autorizacao_id && !!a.assinado_em) && new Set(assBanco.map((a) => a.id)).size === 4);
   check('a tela nao recebe token, hash completo nem codigo de verificacao', !/token_hash|otp_hash/.test(JSON.stringify(d)) && JSON.stringify(d).indexOf(linha.hash) < 0 && JSON.stringify(d).indexOf(token) < 0);
-  check('a trilha conta a historia: criado, internas processadas, e-mail, WhatsApp', ['criado', 'internas', 'envio_email', 'envio_whatsapp'].every((t) => d.eventos.some((e) => e.tipo === t)), d.eventos.map((e) => e.tipo));
+  check('a trilha conta a historia: criado, conferido, internas processadas, enviado e acompanhamento ligado', ['criado', 'conferido', 'internas', 'envio', 'regua'].every((t) => d.eventos.some((e) => e.tipo === t)), d.eventos.map((e) => e.tipo));
 
   console.log('\n-- quem pode ver --');
   check('a outra closer nao ve o contrato da Bárbara (nem trocando o id na URL)', (await cm('ct_detalhe', null, FERNANDA.token, { id: g1.id }))._status === 403 && (await cm('ct_lista', null, FERNANDA.token)).contratos.length === 0 && (await cm('ct_pdf', null, FERNANDA.token, { id: g1.id }))._status === 403);
@@ -213,7 +223,7 @@ const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoe
   check('a trilha fecha a historia: codigo validado, aceite, assinou, concluido, copia final', ['otp_validado', 'aceite', 'assinado_cliente', 'concluido', 'copia_final'].every((t) => d.eventos.some((e) => e.tipo === t)), d.eventos.map((e) => e.tipo));
   const mf = await ultimoEmail();
   const tokenFinal = (String(mf.text).match(/\/assinar\/([A-Za-z0-9_-]{40,60})/) || [])[1];
-  check('o cliente recebe a copia final por e-mail, com um link NOVO', mf.subject === 'Seu contrato com a Start foi concluído' && !!tokenFinal && tokenFinal !== token);
+  check('o cliente recebe a copia final por e-mail, com um link NOVO', mf.subject === 'Pessoa, seu contrato com a Start foi concluído' && !!tokenFinal && tokenFinal !== token, mf.subject);
   check('o link de assinatura antigo nao vale mais (token nao e reaproveitado)', (await cm('ct_abrir', null, '', { t: token }))._status === 404);
   const pf = await cm('ct_pdf_publico', null, '', { t: tokenFinal });
   const fim = (await banco('ct_contratos', 'GET', 'id=eq.' + g1.id))[0];
@@ -409,13 +419,199 @@ const TABELAS = ['ct_eventos', 'ct_assinaturas', 'ct_contratos', 'ct_autorizacoe
   check('visitante nao baixa DOCX; signatario do contrato baixa', (await cm('ct_docx', null, FORA.token, { id: gP.id }))._status === 403 && !!(await cm('ct_docx', null, CLOVIS.token, { id: gP.id })).docx);
   check('o mesmo contrato gera sempre o mesmo DOCX, byte a byte', (await cm('ct_docx', null, BARBARA.token, { id: gP.id })).docx.equals(dx.docx));
 
+  /* ---------------------------------------------------------- */
+  console.log('\n-- conferencia final: setup, mensalidade, vencimento e signatario --');
+  const SVC = 'http://127.0.0.1:54322';
+  const zaps = async () => (await (await fetch(SVC + '/__zaps')).json());
+  const emails = async () => (await (await fetch(SVC + '/__emails')).json());
+  const limpaCaixas = async () => { await fetch(SVC + '/__zaps?limpar=1'); await fetch(SVC + '/__emails?limpar=1'); };
+  const modo = (q) => fetch(SVC + '/__modo?' + q);
+  const zapAntes = (await banco('settings', 'GET', 'select=value&key=eq.whatsapp'))[0] || null;
+  await banco('settings', 'DELETE', 'key=eq.whatsapp'); await banco('settings', 'POST', '', { key: 'whatsapp', value: { instance: 'start-rh' } });
+  await banco('settings', 'DELETE', 'key=eq.contratos'); await banco('settings', 'DELETE', 'key=eq.contratos_tique');
+  for (const p of [CLOVIS, DANIELA, RAISSA]) await cm('ct_autorizar', { senha: SEN, aceite: true }, p.token);
+  // os contratos das secoes anteriores saem da regua, para esta parte olhar um contrato de cada vez
+  for (const x of await banco('ct_contratos', 'GET', 'select=id')) await banco('ct_contratos', 'PATCH', 'id=eq.' + x.id, { regua: null });
+  const CORPO2 = CORPO + '\n\nSetup: {{setup}}. Mensalidade: {{mensalidade}}, com vencimento no {{vencimento}}.';
+  const mNovo = await cm('ct_modelo_salvar', { nome: 'Aceleração em Vendas', corpo: CORPO2, padrao: true }, T);
+  const NOVO = Object.assign({}, DADOS, { modelo_id: mNovo.id, valor: '', setup: '1.500,00', mensalidade: '1.250,00', vencimento: '10', email: 'cliente.' + SUF + '@exemplo.test' });
+  const pv = await cmCru('ct_previa', Object.assign({ idem: idem() }, NOVO), BARBARA.token);
+  check('a previa traz o que a closer vai conferir, com os dados REAIS deste contrato', pv.ok && pv.conferencia.setup.replace(/\s/g, ' ') === 'R$ 1.500,00' && pv.conferencia.mensalidade.replace(/\s/g, ' ') === 'R$ 1.250,00' && pv.conferencia.vencimento === 'Dia 10' && pv.conferencia.signatario === 'Pessoa Exemplo' && pv.contatos.whatsapp === '13999990000' && pv.contatos.email === NOVO.email && pv.cliente_nome === 'Empresa Exemplo', pv.conferencia);
+  const antesN = (await banco('ct_contratos', 'GET', 'select=id')).length;
+  check('sem conferencia o contrato NAO e enviado', (await cmCru('ct_gerar', Object.assign({ idem: idem() }, NOVO), BARBARA.token))._status === 409 && (await cmCru('ct_gerar', Object.assign({ idem: idem(), conferencia: { dados: pv.conferencia, marcados: {} } }, NOVO), BARBARA.token))._status === 409);
+  check('com tres dos quatro itens marcados tambem nao', (await cmCru('ct_gerar', Object.assign({ idem: idem(), conferencia: { dados: pv.conferencia, marcados: { setup: true, mensalidade: true, vencimento: true } } }, NOVO), BARBARA.token))._status === 409);
+  const mudou = await cmCru('ct_gerar', Object.assign({ idem: idem(), conferencia: { dados: pv.conferencia, marcados: TUDO_MARCADO } }, NOVO, { mensalidade: '1.350,00' }), BARBARA.token);
+  check('mudar um valor depois de conferir INVALIDA a conferencia', mudou._status === 409 && /mudaram depois da conferência/.test(mudou.error), mudou);
+  check('trocar o signatario ou o vencimento tambem invalida', (await cmCru('ct_gerar', Object.assign({ idem: idem(), conferencia: { dados: pv.conferencia, marcados: TUDO_MARCADO } }, NOVO, { responsavel: 'Outra Pessoa' }), BARBARA.token))._status === 409 &&
+    (await cmCru('ct_gerar', Object.assign({ idem: idem(), conferencia: { dados: pv.conferencia, marcados: TUDO_MARCADO } }, NOVO, { vencimento: '15' }), BARBARA.token))._status === 409);
+  check('e nada foi gravado nem enviado nessas tentativas', (await banco('ct_contratos', 'GET', 'select=id')).length === antesN);
+  check('dia de vencimento fora de 1 a 31 e recusado', (await cmCru('ct_previa', Object.assign({ idem: idem() }, NOVO, { vencimento: '32' }), BARBARA.token)).ok === false);
+  await limpaCaixas();
+  const gN = await cmCru('ct_gerar', Object.assign({ idem: idem(), conferencia: { dados: pv.conferencia, marcados: TUDO_MARCADO } }, NOVO), BARBARA.token);
+  const lN = (await banco('ct_contratos', 'GET', 'id=eq.' + gN.id))[0];
+  check('conferido: o contrato e gerado, com setup, mensalidade e vencimento guardados', gN.ok && lN.setup_centavos === 150000 && lN.mensalidade_centavos === 125000 && lN.vencimento_dia === 10, [gN, lN && lN.setup_centavos]);
+  check('fica registrado QUEM conferiu, QUANDO, os dados conferidos e a versao enviada', lN.conferencia.por === 'Bárbara Closer' && !!lN.conferencia.em && lN.conferencia.versao === 1 && lN.conferencia.dados.vencimento === 'Dia 10' && lN.conferencia.dados.email === NOVO.email, lN.conferencia);
+  check('o texto usa {{setup}}, {{mensalidade}} e {{vencimento}}; sem "valor", vale a mensalidade', /Setup: R\$\s?1\.500,00\. Mensalidade: R\$\s?1\.250,00, com vencimento no dia 10\./.test(lN.corpo) && /pelo valor de R\$\s?1\.250,00/.test(lN.corpo) && lN.valor_centavos === 125000, lN.corpo.slice(-200));
+  const pvSem = await cmCru('ct_previa', Object.assign({ idem: idem() }, DADOS), BARBARA.token);
+  check('contrato sem setup, mensalidade ou vencimento diz isso com todas as letras (nada de campo vazio)', pvSem.conferencia.setup === 'Sem setup' && pvSem.conferencia.mensalidade === 'Sem mensalidade' && pvSem.conferencia.vencimento === 'Sem dia de vencimento', pvSem.conferencia);
+
+  console.log('\n-- envio automatico pelos dois canais, sem repetir --');
+  let cx = { z: await zaps(), e: await emails() };
+  check('um clique: o contrato sai por WhatsApp E por e-mail, uma vez em cada', gN.envio.whatsapp.status === 'enviado' && gN.envio.email.status === 'enviado' && cx.z.length === 1 && cx.e.length === 1, [gN.envio, cx.z.length, cx.e.length]);
+  const tokN = (String(cx.e[0].text).match(/\/assinar\/([A-Za-z0-9_-]{40,60})/) || [])[1];
+  check('WhatsApp: mensagem curta, com o primeiro nome do cliente e o link individual', /^Olá, Pessoa! Tudo bem\?\n\nSeu contrato com a Start Digital está disponível para assinatura\./.test(cx.z[0].text) && cx.z[0].text.indexOf('/assinar/' + tokN) > 0 && cx.z[0].number.indexOf('13999990000') >= 0, cx.z[0]);
+  check('e-mail: assunto com o nome, botao REVISAR E ASSINAR CONTRATO, logo da Start e o mesmo link', cx.e[0].subject === 'Pessoa, seu contrato com a Start está disponível' && /REVISAR E ASSINAR CONTRATO/.test(cx.e[0].html) && /icone-192\.png/.test(cx.e[0].html) && />StartDigital</.test(cx.e[0].html) && cx.e[0].html.indexOf('/assinar/' + tokN) > 0 && cx.e[0].to[0] === NOVO.email, cx.e[0].subject);
+  let fichas = await banco('ct_envios', 'GET', 'contrato_id=eq.' + gN.id);
+  check('cada envio tem a sua ficha unica: contrato + signatario + canal + etapa', fichas.length === 2 && fichas.every((f) => f.etapa === 0 && f.status === 'enviado' && f.tentativas === 1) && new Set(fichas.map((f) => f.canal)).size === 2, fichas);
+  const duplicada = await banco('ct_envios', 'POST', '', { contrato_id: gN.id, assinatura_id: fichas[0].assinatura_id, canal: fichas[0].canal, etapa: 0, dia: fichas[0].dia });
+  check('o banco recusa uma segunda ficha igual (e isso que impede mensagem repetida)', !Array.isArray(duplicada) && (await banco('ct_envios', 'GET', 'contrato_id=eq.' + gN.id)).length === 2, duplicada);
+  let dN = await cm('ct_detalhe', null, BARBARA.token, { id: gN.id });
+  check('o contrato mostra o acompanhamento: ativo, 0 de 7, com o proximo lembrete marcado', dN.acompanhamento.status === 'ativa' && dN.acompanhamento.enviados === 0 && dN.acompanhamento.maximo === 7 && !!dN.acompanhamento.proximo && dN.acompanhamento.proximo.hora === 10 && dN.acompanhamento.canais.whatsapp.status === 'enviado' && dN.acompanhamento.canais.email.status === 'enviado', dN.acompanhamento);
+  check('e os dados novos: setup, mensalidade, vencimento e quem conferiu', dN.contrato.setup_centavos === 150000 && dN.contrato.mensalidade_centavos === 125000 && dN.contrato.vencimento_dia === 10 && dN.contrato.conferido_por === 'Bárbara Closer' && dN.mexe === true);
+
+  // o agendador: a chave mora no banco e so com ela o tique roda
+  await cm('ct_lista', null, T);
+  const cron = ((await banco('settings', 'GET', 'select=value&key=eq.contratos_cron'))[0] || {}).value || {};
+  check('o agendador tem endereco e chave guardados no banco', /^[0-9a-f]{48}$/.test(cron.k) && !!cron.url, cron.url);
+  check('sem a chave certa o tique nao roda', (await cmCru('ct_tique', null, '', { k: 'errada' }))._status === 403 && (await cmCru('ct_tique', null, '', {}))._status === 403);
+  const tique = (agora) => cmCru('ct_tique', null, '', { k: cron.k, agora: agora });
+  // sexta-feira 05/03/2027, 15h de Brasilia: e o "dia 0" deste contrato
+  const fixa = async (id, extra) => banco('ct_contratos', 'PATCH', 'id=eq.' + id, Object.assign({ regua: { ativa: true, inicio: '2027-03-05T18:00:00.000Z' }, expira_em: '2027-12-31T00:00:00.000Z' }, extra || {}));
+  await fixa(gN.id);
+  for (const f of fichas) await banco('ct_envios', 'PATCH', 'id=eq.' + f.id, { dia: '2027-03-05' });
+  await limpaCaixas();
+
+  console.log('\n-- a regua: um lembrete por dia util, ate sete --');
+  let t1 = await tique('2027-03-05T20:00:00Z');
+  check('no proprio dia do envio nao sai lembrete (o envio inicial nao conta)', t1.ok && t1.rodou && t1.lembretes === 0 && (await zaps()).length === 0, t1);
+  await tique('2027-03-06T14:00:00Z'); await tique('2027-03-07T14:00:00Z');
+  check('sabado e domingo: nenhuma mensagem', (await zaps()).length === 0 && (await emails()).length === 0);
+  await tique('2027-03-08T12:00:00Z');
+  check('segunda antes do horario configurado (10h): ainda nao', (await zaps()).length === 0);
+  t1 = await tique('2027-03-08T13:30:00Z'); cx = { z: await zaps(), e: await emails() };
+  check('segunda 10h30: sai o PRIMEIRO lembrete, pelos dois canais', t1.lembretes === 1 && cx.z.length === 1 && cx.e.length === 1, [t1, cx.z.length, cx.e.length]);
+  check('com o texto do primeiro lembrete e o MESMO link individual', /Seu contrato com a Start ainda está aguardando assinatura\./.test(cx.z[0].text) && cx.z[0].text.indexOf('/assinar/' + tokN) > 0 && cx.e[0].subject === 'Lembrete: seu contrato com a Start aguarda assinatura' && /ASSINAR MEU CONTRATO/.test(cx.e[0].html) && /Parar de receber/.test(cx.e[0].html), cx.z[0].text);
+  await Promise.all([tique('2027-03-08T13:40:00Z'), tique('2027-03-08T13:40:01Z'), tique('2027-03-08T18:00:00Z')]);
+  check('chamar o tique de novo no mesmo dia (ate ao mesmo tempo) NAO repete a mensagem', (await zaps()).length === 1 && (await emails()).length === 1);
+  await tique('2027-03-09T13:30:00Z'); cx = { z: await zaps(), e: await emails() };
+  check('terca: segundo lembrete, com OUTRO texto', cx.z.length === 2 && /Passando para lembrar/.test(cx.z[1].text) && cx.e.length === 2, cx.z.length);
+  // quarta e feriado cadastrado pela administracao
+  const cfgF = await cm('ct_config', { automacao: { feriados: [{ data: '2027-03-10', todo_ano: false, motivo: 'Feriado de teste' }] } }, T);
+  check('a administracao cadastra um feriado', cfgF.ok && cfgF.config.automacao.feriados.length === 1, cfgF);
+  await tique('2027-03-10T13:30:00Z');
+  check('no feriado nada e enviado', (await zaps()).length === 2);
+  await tique('2027-03-11T13:30:00Z'); cx.z = await zaps();
+  check('quinta: terceiro lembrete (o feriado nao acumulou dois de uma vez)', cx.z.length === 3 && /Precisa de alguma ajuda para concluir\?/.test(cx.z[2].text), cx.z.length);
+  check('closer de outro contrato nao pausa este', (await cm('ct_regua', { id: gN.id, acao: 'pausar' }, FERNANDA.token))._status === 403);
+  check('a dona do contrato pausa o acompanhamento', (await cm('ct_regua', { id: gN.id, acao: 'pausar' }, BARBARA.token)).ok === true && (await cm('ct_detalhe', null, BARBARA.token, { id: gN.id })).acompanhamento.status === 'pausada');
+  await tique('2027-03-12T13:30:00Z');
+  check('pausado: sexta nao sai nada', (await zaps()).length === 3);
+  check('e retoma', (await cm('ct_regua', { id: gN.id, acao: 'retomar' }, BARBARA.token)).ok === true);
+  await tique('2027-03-15T13:30:00Z'); cx.z = await zaps();
+  check('segunda: sai UM lembrete (o quarto) — o dia perdido nao acumula', cx.z.length === 4, cx.z.length);
+  // um canal cai: so ele e repetido
+  await modo('zap=falha');
+  await tique('2027-03-16T13:30:00Z'); cx = { z: await zaps(), e: await emails() };
+  fichas = (await banco('ct_envios', 'GET', 'contrato_id=eq.' + gN.id + '&etapa=eq.5'));
+  check('quinto lembrete com o WhatsApp fora do ar: o e-mail vai, o WhatsApp fica marcado como falha', cx.z.length === 4 && cx.e.length === 5 && fichas.filter((f) => f.canal === 'whatsapp')[0].status === 'falhou' && fichas.filter((f) => f.canal === 'email')[0].status === 'enviado', fichas);
+  await modo('zap=ok');
+  await tique('2027-03-16T13:31:00Z');
+  check('logo em seguida nao insiste (espera alguns minutos entre as tentativas)', (await zaps()).length === 4);
+  await banco('ct_envios', 'PATCH', 'id=eq.' + fichas.filter((f) => f.canal === 'whatsapp')[0].id, { atualizado_em: new Date(Date.now() - 600000).toISOString() });
+  await tique('2027-03-16T14:30:00Z'); cx = { z: await zaps(), e: await emails() };
+  check('depois repete SO o WhatsApp — o e-mail, que ja tinha ido, nao sai de novo', cx.z.length === 5 && cx.e.length === 5 && (await banco('ct_envios', 'GET', 'contrato_id=eq.' + gN.id + '&etapa=eq.5&canal=eq.whatsapp'))[0].tentativas === 2, [cx.z.length, cx.e.length]);
+  await tique('2027-03-17T13:30:00Z'); await tique('2027-03-18T13:30:00Z'); cx = { z: await zaps(), e: await emails() };
+  check('sexto e setimo lembretes; o ultimo oferece ajuda', cx.z.length === 7 && /Caso tenha alguma dúvida, nossa equipe está à disposição\./.test(cx.z[6].text), cx.z.length);
+  check('os sete textos de WhatsApp sao diferentes entre si', new Set(cx.z.map((m) => m.text)).size === 7);
+  dN = await cm('ct_detalhe', null, BARBARA.token, { id: gN.id });
+  check('a tela mostra 7 de 7 e o historico de cada envio', dN.acompanhamento.enviados === 7 && dN.acompanhamento.historico.length === 16 && dN.acompanhamento.proximo === null, [dN.acompanhamento.enviados, dN.acompanhamento.historico.length]);
+  t1 = await tique('2027-03-19T13:30:00Z'); await tique('2027-03-22T13:30:00Z');
+  dN = await cm('ct_detalhe', null, BARBARA.token, { id: gN.id });
+  check('depois dos sete: nenhuma mensagem a mais, e o contrato vai para acompanhamento MANUAL', (await zaps()).length === 7 && t1.encerrados === 1 && dN.acompanhamento.status === 'encerrada' && dN.acompanhamento.manual === true, dN.acompanhamento);
+  check('sem cancelar o contrato: ele continua aguardando assinatura', dN.contrato.status === 'aguardando' && (await cm('ct_lista', null, BARBARA.token)).contratos.filter((x) => x.id === gN.id)[0].manual === true);
+  check('religar nao manda um oitavo lembrete: a tela explica', (await cm('ct_regua', { id: gN.id, acao: 'retomar' }, BARBARA.token)).ok === false);
+  check('a trilha guarda os lembretes e o encerramento', dN.eventos.filter((e) => e.tipo === 'lembrete').length >= 7 && dN.eventos.some((e) => e.tipo === 'regua' && /acompanhamento manual/.test(e.texto)));
+
+  console.log('\n-- quem ja assinou nao e cobrado; assinatura, cancelamento e pedido encerram a regua --');
+  await cm('ct_revogar', {}, RAISSA.token);
+  await limpaCaixas();
+  const gR = await cm('ct_gerar', Object.assign({ idem: idem() }, NOVO, { email: 'outro.' + SUF + '@exemplo.test' }), BARBARA.token);
+  const tokR = (String((await emails())[0].text).match(/\/assinar\/([A-Za-z0-9_-]{40,60})/) || [])[1];
+  await fixa(gR.id); await banco('ct_envios', 'PATCH', 'contrato_id=eq.' + gR.id, { dia: '2027-03-05' });
+  const assR = await banco('ct_assinaturas', 'GET', 'contrato_id=eq.' + gR.id);
+  check('preparo: a Raissa (sem autorizacao) e o cliente estao pendentes', assR.filter((a) => a.status === 'pendente').length === 2);
+  await cm('ct_codigo', { t: tokR, canal: 'email' }, '');
+  await cm('ct_validar', { t: tokR, codigo: (String((await ultimoEmail()).text).match(/\b(\d{6})\b/) || [])[1] }, '');
+  await limpaCaixas();
+  const asR = await cm('ct_assinar', { t: tokR, nome: 'Pessoa Exemplo', li: true, aceite: true }, '');
+  cx = { z: await zaps(), e: await emails() };
+  check('o cliente assina e recebe a confirmacao de que a assinatura chegou (falta alguem da Start)', asR.ok && asR.concluido === false && cx.z.length === 1 && /recebemos a sua assinatura/.test(cx.z[0].text) && cx.e.length === 1 && cx.e[0].subject === 'Recebemos a sua assinatura', [cx.z.length, cx.e.length]);
+  await limpaCaixas();
+  await tique('2027-03-08T13:30:00Z'); cx = { z: await zaps(), e: await emails() };
+  check('no dia seguinte o cliente NAO e cobrado; a cobranca vai so para quem falta (a Raissa, por e-mail, com o atalho do painel)', cx.z.length === 0 && cx.e.length === 1 && /^raissa\.ct\./.test(cx.e[0].to[0]) && /\/admin#contrato=/.test(cx.e[0].html) && !/Parar de receber/.test(cx.e[0].html), [cx.z.length, cx.e.map((m) => m.to[0])]);
+  await limpaCaixas();
+  const minhaR = (await cm('ct_detalhe', null, RAISSA.token, { id: gR.id })).assinaturas.filter((a) => a.minha)[0];
+  const fimR = await cm('ct_assinar_interno', { id: minhaR.id, senha: SEN }, RAISSA.token);
+  cx = { z: await zaps(), e: await emails() };
+  check('a ultima assinatura conclui o contrato e a copia final sai sozinha: e-mail com o PDF em anexo e WhatsApp com o link seguro', fimR.ok && cx.e.length === 1 && cx.e[0].subject === 'Pessoa, seu contrato com a Start foi concluído' && cx.e[0].anexos.length === 1 && /^CTR-\d{4}-[A-Z0-9]{6}\.pdf$/.test(cx.e[0].anexos[0].nome) && cx.e[0].anexos[0].tamanho > 2000 &&
+    cx.z.length === 1 && /seu contrato com a Start foi concluído com sucesso!/.test(cx.z[0].text) && /Seja bem-vindo à Start Digital!/.test(cx.z[0].text) && /\/assinar\//.test(cx.z[0].text), [cx.e.length, cx.z.length, cx.e[0] && cx.e[0].anexos]);
+  await limpaCaixas();
+  await tique('2027-03-09T13:30:00Z'); await tique('2027-03-10T13:30:00Z');
+  dN = await cm('ct_detalhe', null, T, { id: gR.id });
+  check('assinou: a regua para na hora (nenhum lembrete depois)', (await zaps()).length === 0 && (await emails()).length === 0 && dN.acompanhamento.status === 'encerrada' && dN.acompanhamento.motivo === 'assinado', dN.acompanhamento);
+  await cm('ct_autorizar', { senha: SEN, aceite: true }, RAISSA.token);
+  const gC = await cm('ct_gerar', Object.assign({ idem: idem() }, NOVO, { email: 'cancela.' + SUF + '@exemplo.test' }), BARBARA.token);
+  await fixa(gC.id); await limpaCaixas();
+  await cm('ct_cancelar', { id: gC.id }, BARBARA.token);
+  await tique('2027-03-11T13:30:00Z');
+  check('contrato cancelado: nenhum lembrete', (await zaps()).length === 0 && (await cm('ct_detalhe', null, T, { id: gC.id })).acompanhamento.motivo === 'cancelado');
+  const gPa = await cm('ct_gerar', Object.assign({ idem: idem() }, NOVO, { email: 'parar.' + SUF + '@exemplo.test' }), BARBARA.token);
+  const tokPa = (String((await emails()).slice(-1)[0].text).match(/\/assinar\/([A-Za-z0-9_-]{40,60})/) || [])[1];
+  await fixa(gPa.id); await limpaCaixas();
+  const pr1 = await cm('ct_parar', { t: tokPa }, '');
+  await tique('2027-03-11T13:31:00Z');
+  check('o cliente pede para parar os lembretes (link do e-mail): param, e o contrato continua valendo', pr1.ok && pr1.parou === true && (await zaps()).length === 0 && (await cm('ct_detalhe', null, T, { id: gPa.id })).acompanhamento.motivo === 'pedido' && (await cm('ct_abrir', null, '', { t: tokPa })).ok === true);
+  const gV2 = await cm('ct_gerar', Object.assign({ idem: idem() }, NOVO, { email: 'versao.' + SUF + '@exemplo.test', substitui_id: gPa.id }), BARBARA.token);
+  check('nova versao: a regua da versao antiga nao volta, e a nova comeca do zero', gV2.ok && (await cm('ct_detalhe', null, T, { id: gV2.id })).acompanhamento.status === 'ativa' && (await cm('ct_detalhe', null, T, { id: gV2.id })).acompanhamento.enviados === 0);
+
+  console.log('\n-- configuracoes da automacao --');
+  check('closer nao muda a automacao', (await cm('ct_config', { automacao: { hora: 9 } }, BARBARA.token))._status === 403);
+  check('horario, quantidade e intervalo fora da faixa sao recusados', (await cm('ct_config', { automacao: { hora: 25 } }, T)).ok === false && (await cm('ct_config', { automacao: { maximo: 0 } }, T)).ok === false && (await cm('ct_config', { automacao: { intervalo: 9 } }, T)).ok === false);
+  check('mensagem sem o link, ou com campo inventado, e recusada', (await cm('ct_config', { automacao: { msg_inicial: 'Olá, {{cliente_primeiro_nome}}! Assine.' } }, T)).ok === false && (await cm('ct_config', { automacao: { lembretes: ['Oi {{nome_do_cliente}} {{link_assinatura}}'] } }, T)).ok === false);
+  check('nao da para desligar os dois canais', (await cm('ct_config', { automacao: { whatsapp: false, email: false } }, T)).ok === false);
+  const padraoCfg = (await cm('ct_admin', null, T)).config.automacao;
+  check('os padroes pedidos ja vem configurados: ligada, 1 dia util, 7 lembretes, 10h, dois canais', padraoCfg.ativo === true && padraoCfg.intervalo === 1 && padraoCfg.maximo === 7 && padraoCfg.hora === 10 && padraoCfg.whatsapp === true && padraoCfg.email === true && padraoCfg.lembretes.length === 7);
+  const cfg2 = await cm('ct_config', { automacao: { hora: 14, maximo: 2, whatsapp: false, feriados: [], lembretes: ['Texto proprio {{cliente_primeiro_nome}}: {{link_assinatura}}'] } }, T);
+  check('a administracao troca horario, quantidade, canal e o texto do primeiro lembrete', cfg2.ok && cfg2.config.automacao.hora === 14 && cfg2.config.automacao.maximo === 2 && cfg2.config.automacao.lembretes[0].indexOf('Texto proprio') === 0 && cfg2.config.automacao.lembretes[1] === padraoCfg.lembretes[1]);
+  await fixa(gV2.id); await banco('ct_envios', 'PATCH', 'contrato_id=eq.' + gV2.id, { dia: '2027-03-05' }); await limpaCaixas();
+  await tique('2027-03-08T13:30:00Z');
+  check('com o horario em 14h, as 10h30 nada sai', (await emails()).length === 0);
+  await tique('2027-03-08T17:30:00Z'); cx = { z: await zaps(), e: await emails() };
+  check('as 14h30 sai — so por e-mail (o WhatsApp foi desligado)', cx.e.length === 1 && cx.z.length === 0, [cx.e.length, cx.z.length]);
+  await cm('ct_config', { automacao: { whatsapp: true } }, T);
+  await tique('2027-03-09T17:30:00Z'); cx.z = await zaps();
+  check('WhatsApp religado: o lembrete usa o texto que a administracao escreveu... no primeiro; o segundo segue o padrao', cx.z.length === 1 && /Passando para lembrar/.test(cx.z[0].text), cx.z.map((m) => m.text));
+  await tique('2027-03-10T17:30:00Z'); await tique('2027-03-11T17:30:00Z');
+  check('com o limite em 2, depois do segundo lembrete o contrato vai para o acompanhamento manual', (await zaps()).length === 1 && (await cm('ct_detalhe', null, T, { id: gV2.id })).acompanhamento.manual === true);
+  await cm('ct_config', { automacao: { ativo: false } }, T);
+  await limpaCaixas();
+  const gD = await cm('ct_gerar', Object.assign({ idem: idem() }, NOVO, { email: 'desligada.' + SUF + '@exemplo.test' }), BARBARA.token);
+  cx = { z: await zaps(), e: await emails() };
+  check('automacao desligada: o contrato ainda e enviado pelos dois canais, mas sem regua de lembretes', gD.ok && cx.z.length === 1 && cx.e.length === 1 && (await cm('ct_detalhe', null, T, { id: gD.id })).acompanhamento.status === 'sem');
+  await banco('settings', 'DELETE', 'key=eq.contratos');
+  await banco('settings', 'DELETE', 'key=eq.whatsapp'); if (zapAntes) await banco('settings', 'POST', '', { key: 'whatsapp', value: zapAntes.value });
+  const libR = require('../api/_lib/ct-regua.js');
+  const cfgP = libR.normaliza({});
+  check('dias uteis: sabado, domingo e feriado nacional de data fixa nao contam', libR.diaUtil('2027-03-05', cfgP) && !libR.diaUtil('2027-03-06', cfgP) && !libR.diaUtil('2027-03-07', cfgP) && !libR.diaUtil('2027-12-25', cfgP) && !libR.diaUtil('2028-09-07', cfgP) && libR.uteisEntre('2027-03-05', '2027-03-08', cfgP) === 1 && libR.proximoUtil('2027-03-05', cfgP, 1) === '2027-03-08');
+  check('o relogio usa o horario de Sao Paulo (23h de la ainda e o mesmo dia, mesmo ja sendo outro dia em UTC)', (function () { process.env.CT_RELOGIO_TESTE = '1'; const r = libR.relogio('2027-03-06T02:00:00Z'); return r.dia === '2027-03-05' && r.hora === 23; })());
+
   console.log('\n-- arquivos --');
   const raiz = path.join(__dirname, '..');
   const sql = fs.readFileSync(path.join(raiz, 'sql', '2026-12-06-contratos.sql'), 'utf8').replace(/--.*$/gm, '');
   check('a migracao cria as 6 tabelas com RLS e nao mexe em tabela antiga', ['ct_modelos', 'ct_signatarios', 'ct_autorizacoes', 'ct_contratos', 'ct_assinaturas', 'ct_eventos'].every((t) => new RegExp('create table if not exists public\\.' + t).test(sql) && new RegExp('alter table public\\.' + t + '\\s+enable row level security').test(sql)) && !/drop\s|delete\s+from|alter table public\.(?!ct_)/i.test(sql));
   const fonte = fs.readFileSync(path.join(raiz, 'api', 'comercial.js'), 'utf8');
-  const acoes = Array.from(new Set((fonte.match(/action === '(ct_[a-z_]+)'/g) || []).map((x) => x.replace(/action === |'/g, '')).concat((fonte.match(/'(ct_(?:abrir|codigo|validar|assinar|pdf_publico|verificar))'/g) || []).map((x) => x.replace(/'/g, '')))));
-  const PUB = ['ct_abrir', 'ct_codigo', 'ct_validar', 'ct_assinar', 'ct_pdf_publico', 'ct_verificar'];
+  const acoes = Array.from(new Set((fonte.match(/action === '(ct_[a-z_]+)'/g) || []).map((x) => x.replace(/action === |'/g, '')).concat((fonte.match(/'(ct_(?:abrir|codigo|validar|assinar|pdf_publico|verificar|parar))'/g) || []).map((x) => x.replace(/'/g, '')))));
+  const PUB = ['ct_abrir', 'ct_codigo', 'ct_validar', 'ct_assinar', 'ct_pdf_publico', 'ct_verificar', 'ct_tique', 'ct_parar', 'ct_fonte'];
   check('toda acao ct_ esta classificada (' + acoes.length + '), e as publicas estao declaradas de proposito', acoes.length >= 20 && acoes.filter((a) => PUB.indexOf(a) < 0).every((a) => perms.ACOES[a] === 'livre') && PUB.every((a) => perms.SEM_MODULO.indexOf(a) >= 0), acoes.filter((a) => PUB.indexOf(a) < 0 && !perms.ACOES[a]));
   const lib = fs.readFileSync(path.join(raiz, 'api', '_lib', 'contratos.js'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   const sql2 = fs.readFileSync(path.join(raiz, 'sql', '2026-12-07-contratos-bonus.sql'), 'utf8').replace(/--.*$/gm, '');
