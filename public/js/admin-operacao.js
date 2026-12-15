@@ -92,6 +92,18 @@ function opAnima(painel) {
     '.si-delta i{font-style:normal;margin-right:3px;color:var(--label-3)}.si-delta.bom i{color:var(--green)}.si-delta.ruim i{color:var(--red)}',
     '.si-i{position:absolute;top:10px;right:10px;width:20px;height:20px;border-radius:50%;border:1px solid var(--hairline-strong);background:transparent;color:var(--label-3);font:600 11px/18px inherit;cursor:help;padding:0}',
     '.si-i:hover::after,.si-i:focus::after{content:attr(data-dica);position:absolute;right:-4px;top:26px;width:250px;max-width:72vw;background:var(--label);color:var(--canvas);font-weight:400;font-size:12px;line-height:1.45;text-align:left;padding:10px 12px;border-radius:10px;z-index:6;box-shadow:var(--shadow-2)}',
+    '.si-heros{display:grid;gap:14px;grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}@media(max-width:1180px){.si-heros{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+    '.si-kpi.si-hero{padding:18px 20px 16px;border-color:var(--hairline-strong);box-shadow:inset 0 3px 0 var(--accent)}',
+    '.si-kpi.si-hero .rot{font-size:13.5px;color:var(--label);font-weight:600}.si-kpi.si-hero .num{font-size:46px;margin-top:8px;line-height:1.05}.si-kpi.si-hero .num.ind{font-size:15px;line-height:1.4;margin-top:14px}',
+    '.si-kpi.si-hero .vis{margin-top:14px}.si-kpi.si-hero .pe{margin-top:8px;font-size:12px}',
+    '.si-med{position:relative;height:8px;border-radius:999px;background:var(--fill-2)}.si-med i{position:absolute;left:0;top:0;bottom:0;border-radius:999px;min-width:3px}.si-med b{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;background:var(--label);border-radius:1px}',
+    '.si-medleg{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--label-3);margin-top:9px;gap:4px 10px}.si-medleg>span{white-space:nowrap}',
+    '.si-kpis.menor{grid-template-columns:repeat(auto-fit,minmax(168px,1fr))}.si-kpis.menor .num{font-size:22px}',
+    '.si-gbar{display:grid;grid-template-columns:minmax(96px,34%) minmax(0,1fr) auto;gap:12px;align-items:center;width:100%;background:transparent;border:0;border-radius:8px;padding:7px 6px;margin:0 -6px;font:inherit;color:inherit;text-align:left;cursor:pointer}',
+    '.si-gbar:hover,.si-gbar:focus-visible{background:var(--fill-1);outline:none}.si-gbar .n{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.si-gbar .n .si-bola{margin-right:8px}',
+    '.si-gbar .t{position:relative;height:12px;border-radius:4px;background:var(--fill-1)}.si-gbar .t i{position:absolute;left:0;top:0;bottom:0;width:0;border-radius:0 4px 4px 0;transition:width .6s cubic-bezier(.22,1,.36,1)}.si-gbar .t b{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--label);border-radius:1px}',
+    '.si-gbar .v{font-size:12.5px;color:var(--label-2);white-space:nowrap;font-variant-numeric:tabular-nums;width:30px;text-align:right}.si-gbar.g .v{width:134px;text-align:left}.si-gbar .v b{color:var(--label);font-size:13.5px;font-weight:600}',
+    '.si-seg{display:flex;gap:2px;height:14px;border-radius:5px;overflow:hidden}.si-seg i{min-width:4px}',
     '.si-pino{display:inline-flex;align-items:center;gap:6px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap;background:var(--fill-1);color:var(--label-2)}',
     '.si-pino::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:0 0 auto}',
     '.si-pino.verde{background:var(--green-tint);color:var(--green)}.si-pino.laranja{background:var(--orange-tint);color:var(--orange)}.si-pino.vermelho{background:var(--red-tint);color:var(--red)}',
@@ -127,7 +139,7 @@ function opAnima(painel) {
     '.si-vazio{text-align:center;padding:40px 20px;color:var(--label-3);font-size:14px}',
     '.si-dois{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);margin-bottom:14px}.si-dois>*{min-width:0}.si-dois>.card{margin:0}@media(min-width:960px){.si-dois{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}',
     '.si-form{display:grid;gap:12px;grid-template-columns:1fr}@media(min-width:560px){.si-form{grid-template-columns:1fr 1fr}}.si-form .field{margin:0}.si-form .toda{grid-column:1/-1}',
-    '@media(max-width:520px){.si-kpis{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.si-kpi{padding:12px 12px 11px}.si-kpi .num{font-size:20px}.si-i:hover::after,.si-i:focus::after{position:fixed;left:16px;right:16px;top:auto;bottom:16px;width:auto;max-width:none}}',
+    '@media(max-width:520px){.si-kpis{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.si-kpi{padding:12px 12px 11px}.si-kpi .num{font-size:20px}.si-heros{gap:8px}.si-gbar.g{grid-template-columns:minmax(0,1fr) auto;row-gap:6px}.si-gbar.g .t{grid-column:1/-1;grid-row:2}.si-gbar.g .v{width:auto;text-align:right}.si-kpi.si-hero{padding:14px 14px 12px}.si-kpi.si-hero .num{font-size:32px}.si-i:hover::after,.si-i:focus::after{position:fixed;left:16px;right:16px;top:auto;bottom:16px;width:auto;max-width:none}}',
     '@media(prefers-reduced-motion:reduce){.si-kpi,.si-gcard{transition:none}}'
   ].join('\n');
   document.head.appendChild(st);
@@ -265,7 +277,7 @@ function siCard(c, clicavel) {
     (c.dica ? '<button type="button" class="si-i" data-dica="' + esc(c.dica) + '" aria-label="Como é calculado: ' + esc(c.dica) + '">i</button>' : '') + '</div>';
 }
 function siLigaCards(raiz, abre) {
-  raiz.querySelectorAll('.si-kpi[data-ind]').forEach(function (el) {
+  raiz.querySelectorAll('.si-kpi[data-ind]').forEach(function (el) {   // (os destaques também são .si-kpi)
     const vai = function (ev) { if (ev.target.closest('.si-i')) return; abre(el.dataset.ind, el.dataset.nome); };
     el.addEventListener('click', vai);
     el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); vai(ev); } });
@@ -346,17 +358,88 @@ async function carregaOpDash() {
     desenhaOpDash();
   } catch (e) { alvo.innerHTML = '<div class="card"><p class="err">' + esc(e.message) + '</p></div>'; }
 }
+/* ---- os QUATRO números que mandam na operação: maiores, com um desenho que dá a medida ---- */
+// barrinhas das últimas 12 semanas (ou meses): a última, a de agora, vai mais forte
+function siSpark(pontos) {
+  const W = 220, H = 44, n = pontos.length, max = pontos.reduce(function (m, p) { return Math.max(m, p.base); }, 1), passo = W / n, larg = Math.max(4, passo - 4);
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" aria-hidden="true" style="width:100%;height:44px;display:block">' + pontos.map(function (p, i) {
+    const h = Math.max(2, p.base / max * (H - 2));
+    return '<rect x="' + (i * passo + (passo - larg) / 2) + '" y="' + (H - h) + '" width="' + larg + '" height="' + h + '" rx="2" fill="var(--accent)"' + (i === n - 1 ? '' : ' opacity=".38"') + '/>';
+  }).join('') + '</svg>';
+}
+// duas partes de uma mesma fila: quem ainda está em implantação e quem já foi ativado no período
+function siDupla(a, nomeA, b, nomeB) {
+  if (!(a + b)) return '';
+  return '<div class="si-seg" style="height:8px">' + (a ? '<i style="flex:' + a + ';background:var(--accent)"></i>' : '') + (b ? '<i style="flex:' + b + ';background:var(--green)"></i>' : '') + '</div>' +
+    '<div class="si-medleg"><span><i class="si-bola" style="background:var(--accent);margin-right:6px"></i>' + nomeA + ' ' + siNum(a) + '</span><span><i class="si-bola" style="background:var(--green);margin-right:6px"></i>' + nomeB + ' ' + siNum(b) + '</span></div>';
+}
+// a régua de uma taxa: a barra é o valor, o risco é a meta, e o veredito vai ESCRITO (não é só cor)
+function siRegua(valor, meta, maiorEhMelhor) {
+  const teto = maiorEhMelhor ? 100 : Math.max(meta * 2, valor * 1.15, 5), bom = maiorEhMelhor ? valor >= meta : valor <= meta;
+  const cor = bom ? 'var(--green)' : (maiorEhMelhor ? 'var(--orange)' : 'var(--red)');
+  return '<div class="si-med"><i style="width:' + Math.min(100, valor / teto * 100) + '%;background:' + cor + '"></i><b style="left:' + Math.min(100, meta / teto * 100) + '%"></b></div>' +
+    '<div class="si-medleg"><span>' + siPino(bom ? 'verde' : (maiorEhMelhor ? 'laranja' : 'vermelho'), maiorEhMelhor ? (bom ? 'Na meta' : 'Abaixo da meta') : (bom ? 'Dentro do teto' : 'Acima do teto')) + '</span><span>' + (maiorEhMelhor ? 'meta ' : 'teto ') + siPct(meta) + '</span></div>';
+}
+function siHero(c, desenho, pe) {
+  const base = siCard(Object.assign({}, c, { meta: undefined, nota: '' }), true);
+  // o mesmo cartão de indicador, só que em destaque e com o desenho por baixo
+  return base.replace('class="si-kpi"', 'class="si-kpi si-hero"').replace(/<button type="button" class="si-i"/, (desenho ? '<div class="vis">' + desenho + '</div>' : '') + (pe ? '<div class="pe">' + pe + '</div>' : '') + '<button type="button" class="si-i"');
+}
+// barras deitadas: clientes ativos de cada gestor; o risco marca a capacidade dele
+function siGrafGestores(lista) {
+  if (!lista.length) return '<div class="si-vazio" style="padding:24px 12px">Nenhum gestor para mostrar.</div>';
+  const max = lista.reduce(function (m, g) { return Math.max(m, g.capacidade || 0, g.ativos); }, 1);
+  return '<div class="si-legenda"><span><i class="si-bola" style="background:var(--accent)"></i>Clientes ativos</span><span><i style="display:inline-block;width:2px;height:12px;background:var(--label)"></i>Capacidade do gestor</span></div>' +
+    lista.map(function (g) {
+      const estourou = g.faixa === 'sobrecarga';
+      return '<button type="button" class="si-gbar g" data-g="' + esc(g.id) + '" title="' + esc(g.nome + ': ' + g.ativos + ' de ' + g.capacidade + ' clientes' + (g.ocupacao === null ? '' : ' (' + siPct(g.ocupacao) + ') · ' + g.faixa_nome)) + '">' +
+        '<span class="n"><i class="si-bola" style="background:' + opCor(g.cor) + '"></i>' + esc(g.nome) + '</span>' +
+        '<span class="t"><i class="op-fita" data-pct="' + (g.ativos / max * 100) + '" style="background:' + (estourou ? 'var(--red)' : 'var(--accent)') + '"></i>' + (g.capacidade ? '<b style="left:' + (g.capacidade / max * 100) + '%"></b>' : '') + '</span>' +
+        '<span class="v"><b>' + siNum(g.ativos) + '</b> de ' + siNum(g.capacidade) + (estourou ? ' · sobrecarga' : '') + '</span></button>';
+    }).join('');
+}
+// barras deitadas: o que entrou e o que saiu da base no período
+function siGrafMovimento(ev, filtrado) {
+  const itens = [['novos', 'Novos ativados', ev.novos, 1], ['reativados', 'Reativados', ev.reativados, 1], ['retomados', 'Retomados', ev.retomados, 1]]
+    .concat(filtrado ? [['transf_in', 'Recebidos por transferência', ev.transf_in, 1]] : [], [['churn', 'Cancelados', ev.churn, 0], ['suspensos', 'Suspensos', ev.suspensos, 0]], filtrado ? [['transf_out', 'Transferidos', ev.transf_out, 0]] : []);
+  const max = itens.reduce(function (m, x) { return Math.max(m, x[2]); }, 1);
+  return '<div class="si-legenda"><span><i class="si-bola" style="background:var(--g-azul)"></i>Entrou na base</span><span><i class="si-bola" style="background:var(--g-laranja)"></i>Saiu da base</span></div>' +
+    itens.map(function (x) {
+      return '<button type="button" class="si-gbar" data-ind="' + x[0] + '" data-nome="' + esc(x[1]) + '"><span class="n">' + esc(x[1]) + '</span>' +
+        '<span class="t"><i class="op-fita" data-pct="' + (x[2] / max * 100) + '" style="background:' + (x[3] ? 'var(--g-azul)' : 'var(--g-laranja)') + '"></i></span><span class="v"><b>' + siNum(x[2]) + '</b></span></button>';
+    }).join('');
+}
+// uma barra só, repartida: como está a saúde da carteira hoje
+function siGrafSaude(saude) {
+  const ordem = [['saudavel', 'Saudáveis', 'var(--green)'], ['atencao', 'Em atenção', 'var(--orange)'], ['critico', 'Críticos', 'var(--red)'], ['cancelamento', 'Pediram cancelamento', 'var(--purple)']];
+  const total = ordem.reduce(function (s, o) { return s + (saude[o[0]] || 0); }, 0);
+  if (!total) return '<div class="small muted">Nenhum cliente na carteira ainda.</div>';
+  return '<div class="si-seg" role="img" aria-label="Saúde da carteira">' + ordem.filter(function (o) { return saude[o[0]]; }).map(function (o) { return '<i style="flex:' + saude[o[0]] + ';background:' + o[2] + '" title="' + o[1] + ': ' + saude[o[0]] + '"></i>'; }).join('') + '</div>' +
+    '<div class="si-legenda" style="margin:10px 0 0">' + ordem.map(function (o) { return '<span><i class="si-bola" style="background:' + o[2] + '"></i>' + o[1] + ' <b style="color:var(--label);font-weight:600">' + siNum(saude[o[0]] || 0) + '</b></span>'; }).join('') + '</div>';
+}
 function desenhaOpDash() {
   const alvo = document.getElementById('painel-opdash'), d = OP, ev = d.evolucao, pts = d.serie.pontos;
   const p = function (chave, nome, valor, forte) { return '<button type="button" class="p' + (forte ? ' forte' : '') + '" data-ind="' + chave + '" data-nome="' + esc(nome) + '"><b>' + siNum(valor) + '</b><span>' + esc(nome) + '</span></button>'; };
   const sinal = function (t) { return '<span class="op" aria-hidden="true">' + t + '</span>'; };
   const filtrado = !!(d.periodo && (OPF.gestor_id || OPF.lider_id));
+  const cd = {}; d.cards.forEach(function (c) { cd[c.chave] = c; });
+  const DESTAQUES = ['ativos', 'onboarding', 'taxa_renovacao', 'taxa_churn'], ren = cd.taxa_renovacao || {}, chu = cd.taxa_churn || {};
+  const heros = (cd.ativos ? siHero(cd.ativos, siSpark(pts), 'Últimas 12 ' + (d.serie.passo === 'mes' ? 'meses' : 'semanas') + ' · ' + siValor(ev.crescimento, 'saldo') + ' no período') : '') +
+    (cd.onboarding ? siHero(cd.onboarding, siDupla(cd.onboarding.valor || 0, 'em implantação', ev.novos, 'ativados no período'), 'Vendidos que ainda não contam na base ativa') : '') +
+    (cd.taxa_renovacao ? siHero(ren, ren.valor === null || ren.valor === undefined ? '' : siRegua(ren.valor, ren.meta, true), ren.partes && ren.partes[1] ? ren.partes[0] + ' de ' + ren.partes[1] + (ren.partes[1] === 1 ? ' contrato renovado' : ' contratos renovados') : 'Para aparecer aqui, informe início e prazo do contrato na ficha dos clientes') : '') +
+    (cd.taxa_churn ? siHero(chu, chu.valor === null || chu.valor === undefined ? '' : siRegua(chu.valor, chu.meta, false), chu.partes && chu.partes[1] ? chu.partes[0] + ' de ' + chu.partes[1] + ' da base inicial' + (chu.nota ? ' · ' + chu.nota : '') : '') : '');
   alvo.innerHTML = '<div class="op">' +
-    '<div class="op-cab"><div><div class="small muted">Como a operação está agora e o que mudou no período. Clique em qualquer número para ver os clientes que o compõem.</div>' +
+    '<div class="op-cab"><div><div class="small muted">Como a operação está agora e o que mudou no período. Clique em qualquer número ou barra para ver os clientes que o compõem.</div>' +
       '<div class="small" style="margin-top:4px"><b>' + esc(d.periodo.rotulo) + '</b> · ' + siData(d.periodo.de) + ' a ' + siData(d.periodo.ate) + (d.periodo.em_curso ? ' · em andamento (contas até hoje)' : '') + '</div></div></div>' +
     siFiltros(['periodo', 'lider', 'gestor', 'produto', 'nicho', 'closer', 'sdr'], d.filtros) +
     (d.aviso ? '<div class="si-aviso">' + esc(d.aviso) + (OPB.eu.nivel !== 'gestor' && OPB.eu.mexer ? ' <button type="button" class="btn btn-sm" id="si-trazer" style="margin-left:8px">Trazer clientes do Financeiro</button>' : '') + '</div>' : '') +
-    '<div class="si-kpis">' + d.cards.map(function (c) { return siCard(c, true); }).join('') + '</div>' +
+    '<div class="si-heros">' + heros + '</div>' +
+    '<div class="si-dois">' +
+      '<div class="card si-sec"><h3>Clientes ativos por gestor</h3><div class="sub">A barra é a carteira de hoje; o risco é a capacidade de cada um. Clique para abrir a carteira.</div>' + siGrafGestores(d.por_gestor || []) + '</div>' +
+      '<div class="card si-sec"><h3>Movimento do período</h3><div class="sub">Quem entrou e quem saiu da base ativa.</div>' + siGrafMovimento(ev, filtrado) +
+        '<h3 style="margin-top:22px">Saúde da carteira</h3><div class="sub">Como os clientes estão classificados hoje.</div><div id="si-saude" style="cursor:pointer">' + siGrafSaude(d.saude || {}) + '</div></div>' +
+    '</div>' +
+    '<div class="si-kpis menor">' + d.cards.filter(function (c) { return DESTAQUES.indexOf(c.chave) < 0; }).map(function (c) { return siCard(c, true); }).join('') + '</div>' +
     '<div class="card si-sec"><h3>Evolução da base ativa</h3><div class="sub">Base final = base inicial + novos + reativados + retomados − cancelados − suspensos. Renovação e upsell não mudam a quantidade de clientes' + (filtrado ? '; nesta visão filtrada, transferências entram e saem da carteira.' : '; transferência entre gestores também não.') + '</div>' +
       '<div class="si-ponte">' + p('base_ini', 'Base inicial', ev.base_ini, true) + sinal('+') + p('novos', 'Novos ativados', ev.novos) + sinal('+') + p('reativados', 'Reativados', ev.reativados) + sinal('+') + p('retomados', 'Retomados', ev.retomados) +
         (filtrado ? sinal('+') + p('transf_in', 'Recebidos por transferência', ev.transf_in) : '') + sinal('−') + p('churn', 'Cancelados', ev.churn) + sinal('−') + p('suspensos', 'Suspensos', ev.suspensos) +
@@ -369,15 +452,20 @@ function desenhaOpDash() {
         siGrafLinha(pts, 'clientes ativos') + '</div>' +
       '<div class="card si-sec"><h3>Entradas e saídas</h3><div class="sub">Quantos clientes entraram na base e quantos cancelaram em cada ' + (d.serie.passo === 'mes' ? 'mês' : 'semana') + '.</div>' + siGrafFluxo(pts) + '</div>' +
     '</div>' +
-    '<details class="card si-sec"><summary style="cursor:pointer;font-weight:500">Ver os dois gráficos em tabela</summary><div class="si-rola" style="margin-top:12px"><table class="tbl"><thead><tr><th>Período</th><th>Base ativa no fim</th><th>Entraram</th><th>Cancelaram</th></tr></thead><tbody>' +
-      pts.map(function (x) { return '<tr><td>' + siCurta(x.de) + ' a ' + siCurta(x.ate) + '</td><td>' + siNum(x.base) + '</td><td>' + siNum(x.entradas) + '</td><td>' + siNum(x.saidas) + '</td></tr>'; }).join('') + '</tbody></table></div></details>' +
+    '<details class="card si-sec"><summary style="cursor:pointer;font-weight:500">Ver os gráficos em tabela</summary><div class="si-rola" style="margin-top:12px"><table class="tbl"><thead><tr><th>Período</th><th>Base ativa no fim</th><th>Entraram</th><th>Cancelaram</th></tr></thead><tbody>' +
+      pts.map(function (x) { return '<tr><td>' + siCurta(x.de) + ' a ' + siCurta(x.ate) + '</td><td>' + siNum(x.base) + '</td><td>' + siNum(x.entradas) + '</td><td>' + siNum(x.saidas) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+      ((d.por_gestor || []).length ? '<div class="si-rola" style="margin-top:16px"><table class="tbl"><thead><tr><th>Gestor</th><th>Clientes ativos</th><th>Capacidade</th><th>Ocupação</th></tr></thead><tbody>' +
+        d.por_gestor.map(function (g) { return '<tr><td>' + esc(g.nome) + '</td><td>' + siNum(g.ativos) + '</td><td>' + siNum(g.capacidade) + '</td><td>' + (g.ocupacao === null ? '—' : siPct(g.ocupacao) + ' · ' + esc(g.faixa_nome)) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '') + '</details>' +
     '</div>';
   siLigaFiltros(alvo, carregaOpDash);
   siLigaCards(alvo, opAbreDetalhe);
-  alvo.querySelectorAll('.si-ponte .p').forEach(function (b) { b.addEventListener('click', function () { opAbreDetalhe(b.dataset.ind, b.dataset.nome); }); });
+  alvo.querySelectorAll('.si-ponte .p, .si-gbar[data-ind]').forEach(function (b) { b.addEventListener('click', function () { opAbreDetalhe(b.dataset.ind, b.dataset.nome); }); });
+  alvo.querySelectorAll('.si-gbar[data-g]').forEach(function (b) { b.addEventListener('click', function () { OPG_ABERTO = b.dataset.g; OPG_DET = null; opVaiPara('opgestores'); }); });
+  const sd = document.getElementById('si-saude'); if (sd) sd.addEventListener('click', function () { opVaiPara('oprisco'); });
   alvo.querySelectorAll('#si-passo button').forEach(function (b) { b.addEventListener('click', function () { OPF.serie = b.dataset.v; carregaOpDash(); }); });
   const tz = document.getElementById('si-trazer'); if (tz) tz.addEventListener('click', function () { opVaiPara('opgestores'); setTimeout(opImportar, 350); });
   siLigaGraf(alvo);
+  opAnima('painel-opdash');
 }
 // abrir um indicador: os registros que compõem o número
 async function opAbreDetalhe(chave, nome) {
@@ -566,7 +654,10 @@ function desenhaOpGestores() {
         (eu.mexer && eu.nivel !== 'gestor' ? '<button type="button" class="btn btn-sm" id="og-trazer">Trazer clientes do Financeiro</button><button type="button" class="btn btn-sm btn-ghost" id="og-cliente">+ Cliente</button>' : '') +
         (eu.configurar ? '<button type="button" class="btn btn-sm btn-ghost" id="og-novo">+ Gestor</button><button type="button" class="btn btn-sm btn-ghost" id="og-equipe">Head e líderes</button>' : '') + '</div></div>' +
     (d.sem_gestor ? '<div class="si-aviso">' + d.sem_gestor + (d.sem_gestor === 1 ? ' cliente está' : ' clientes estão') + ' sem gestor responsável.</div>' : '') +
-    (eu.nivel === 'tudo' && !d.lideres.length ? '<div class="si-aviso">Ainda não há Head nem líderes cadastrados. Cadastre em "Head e líderes" e depois escolha o líder de cada gestor — é isso que define quem enxerga o quê.</div>' : '') +
+    (eu.nivel === 'tudo' && !d.lideres.length ? '<div class="si-aviso">' + (d.heads.length
+      ? 'Há ' + d.heads.length + (d.heads.length === 1 ? ' pessoa cadastrada' : ' pessoas cadastradas') + ' como Head de Operações e nenhuma como líder de equipe. Se alguma delas é líder, abra "Head e líderes", troque a função para "Líder de equipe" e salve.'
+      : 'Ainda não há Head nem líderes cadastrados. Cadastre em "Head e líderes" e depois escolha o líder de cada gestor — é isso que define quem enxerga o quê.') +
+      (eu.configurar ? ' <button type="button" class="btn btn-sm" id="og-equipe2" style="margin-left:8px">Abrir Head e líderes</button>' : '') + '</div>' : '') +
     '<div class="op-filtros" style="margin-bottom:16px">' + buscaHtml('og-busca', 'Buscar gestor…', OPG_BUSCA) +
       (d.lideres.length && eu.nivel === 'tudo' ? '<select id="og-lider" aria-label="Líder">' + siOpcoes(d.lideres, OPG_LIDER, 'Todos os líderes') + '</select>' : '') +
       '<select id="og-st" aria-label="Ocupação">' + siOpcoes([{ id: 'sobrecarga', nome: 'Sobrecarga' }, { id: 'limite', nome: 'Ideal / no limite' }, { id: 'saudavel', nome: 'Ocupação saudável' }, { id: 'ociosa', nome: 'Com espaço' }], OPG_ST, 'Toda ocupação') + '</select></div>' +
@@ -586,7 +677,7 @@ function desenhaOpGestores() {
   });
   alvo.querySelectorAll('[data-editar]').forEach(function (b) { b.addEventListener('click', function () { opFormGestor(d.gestores.filter(function (g) { return g.id === b.dataset.editar; })[0]); }); });
   const liga = function (id, fn, evento) { const e = document.getElementById(id); if (e) e.addEventListener(evento || 'click', fn); };
-  liga('og-trazer', opImportar); liga('og-cliente', function () { opFormCliente(); }); liga('og-novo', function () { opFormGestor(null); }); liga('og-equipe', opEquipe);
+  liga('og-trazer', opImportar); liga('og-cliente', function () { opFormCliente(); }); liga('og-novo', function () { opFormGestor(null); }); liga('og-equipe', opEquipe); liga('og-equipe2', opEquipe);
   liga('og-busca', function () { OPG_BUSCA = this.value; desenhaOpGestores(); const b = document.getElementById('og-busca'); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }, 'input');
   liga('og-lider', function () { OPG_LIDER = this.value; desenhaOpGestores(); }, 'change'); liga('og-st', function () { OPG_ST = this.value; desenhaOpGestores(); }, 'change');
   opAnima('painel-opgestores');
@@ -631,19 +722,61 @@ function opFormGestor(g) {
     if (r) { siFecha(); await opBase(true); OPG = null; carregaOpGestores(); }
   });
 }
+/* A HIERARQUIA: quem é Head, quem é líder e qual líder cuida de cada gestor — tudo numa tela só.
+   A função de cada pessoa é um campo (dá para trocar de Head para Líder sem apagar nada). */
 function opEquipe() {
-  const d = OPG, linha = function (p, papel) {
-    return '<tr><td><input type="text" value="' + esc(p ? p.nome : '') + '" placeholder="Nome" data-nome></td><td><select data-colab>' + siOpcoes((d.colaboradores || []).map(function (c) { return { id: c.id, nome: c.name }; }), p ? p.collaborator_id : '', 'Sem login vinculado') + '</select></td>' +
-      '<td><select data-ativo><option value="true">Ativo</option><option value="false"' + (p && !p.ativo ? ' selected' : '') + '>Inativo</option></select></td><td><button type="button" class="btn btn-sm" data-salva="' + papel + '" data-id="' + esc(p ? p.id : '') + '">' + (p ? 'Salvar' : 'Adicionar') + '</button></td></tr>';
+  const d = OPG, pessoas = d.heads.map(function (p) { return Object.assign({ papel: 'head' }, p); }).concat(d.lideres.map(function (p) { return Object.assign({ papel: 'lider' }, p); }));
+  const colabs = (d.colaboradores || []).map(function (c) { return { id: c.id, nome: c.name + (c.role_title ? ' — ' + c.role_title : '') }; });
+  const FUNCOES = [{ id: 'lider', nome: 'Líder de equipe' }, { id: 'head', nome: 'Head de Operações' }], lideres = d.lideres.filter(function (l) { return l.ativo; });
+  const campos = function (p, pre) {
+    return siCampo('Nome', '<input type="text" data-k="nome" id="' + pre + 'nome" value="' + esc(p ? p.nome : '') + '" placeholder="Nome da pessoa">') +
+      siCampo('Função', '<select data-k="papel">' + siOpcoes(FUNCOES, p ? p.papel : 'lider') + '</select>') +
+      siCampo('Login dela no painel (opcional)', '<select data-k="colab">' + siOpcoes(colabs, p ? p.collaborator_id : '', 'Sem login vinculado') + '</select>') +
+      (p ? siCampo('Situação', '<select data-k="ativo"><option value="true">Ativo</option><option value="false"' + (p.ativo ? '' : ' selected') + '>Inativo</option></select>') : '');
   };
-  const bloco = function (titulo, lista, papel, texto) { return '<h3 style="font-size:15px;margin:18px 0 4px">' + titulo + '</h3><div class="small muted" style="margin-bottom:10px">' + texto + '</div><div class="si-rola"><table class="tbl"><thead><tr><th>Nome</th><th>Colaborador (login)</th><th>Situação</th><th></th></tr></thead><tbody>' + lista.map(function (p) { return linha(p, papel); }).join('') + linha(null, papel) + '</tbody></table></div>'; };
   siGaveta('Head e líderes', 'A hierarquia é cadastrada aqui — não está fixa no sistema.',
-    bloco('Head de Operações', d.heads, 'head', 'Vê a operação inteira, valida os líderes e fecha a semana.') + bloco('Líderes', d.lideres, 'lider', 'Cada líder vê e valida só os gestores da própria equipe. Depois de cadastrar, escolha o líder de cada gestor no botão "Editar" do cartão.'));
-  document.querySelectorAll('#g-corpo [data-salva]').forEach(function (b) {
-    b.addEventListener('click', async function () {
-      const tr = b.closest('tr');
-      const r = await siEnvia(b, 'op_equipe_salvar', { id: b.dataset.id || undefined, papel: b.dataset.salva, nome: tr.querySelector('[data-nome]').value, collaborator_id: tr.querySelector('[data-colab]').value, ativo: tr.querySelector('[data-ativo]').value === 'true' }, 'Salvo');
-      if (r) { await opBase(true); OPG = await apiOp('op_gestores'); desenhaOpGestores(); opEquipe(); }
+    '<div class="si-caixa" id="eq-nova" style="margin-top:0"><b>Adicionar pessoa</b><div class="small muted" style="margin-top:4px">Escolha a função: a <b>Head</b> vê a operação inteira; o <b>líder</b> vê e valida só os gestores da equipe dele.</div>' +
+      '<div class="si-form" style="margin-top:12px">' + campos(null, 'eq-') + '</div><button type="button" class="btn btn-sm" id="eq-add" style="margin-top:14px">Adicionar</button></div>' +
+    '<h3 style="font-size:15px;margin:22px 0 4px">Pessoas cadastradas <span class="small muted" style="font-weight:400">(' + pessoas.length + ')</span></h3>' +
+    (pessoas.length ? '<div class="small muted" style="margin-bottom:10px">Para corrigir, troque a função e clique em Salvar.</div>' + pessoas.map(function (p) {
+      const n = d.gestores.filter(function (g) { return g.lider_id === p.id; }).length;
+      return '<div class="si-caixa" data-pessoa="' + esc(p.id) + '"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><b>' + esc(p.nome) + '</b><span>' + siPino(p.papel === 'head' ? 'roxo' : 'azul', p.papel === 'head' ? 'Head de Operações' : 'Líder de equipe') +
+        (p.papel === 'lider' ? ' <span class="small muted">' + n + (n === 1 ? ' gestor' : ' gestores') + '</span>' : '') + (p.ativo ? '' : ' ' + siPino('', 'Inativo')) + '</span></div>' +
+        '<div class="si-form" style="margin-top:12px">' + campos(p, 'eq-' + p.id + '-') + '</div>' +
+        '<div class="row row-wrap" style="gap:8px;margin-top:14px"><button type="button" class="btn btn-sm" data-eq-salva>Salvar</button><button type="button" class="btn btn-sm btn-ghost" data-eq-remove style="color:var(--red)">Remover</button></div></div>';
+    }).join('') : '<div class="small muted">Ninguém cadastrado ainda.</div>') +
+    '<h3 style="font-size:15px;margin:22px 0 4px">Quem lidera cada gestor</h3>' +
+    (lideres.length ? '<div class="small muted" style="margin-bottom:10px">Escolha o líder e pronto: salva na hora. Vale daqui para frente — o histórico continua na conta do líder anterior.</div>' +
+      (d.gestores.length ? d.gestores.map(function (g) {
+        return '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap"><span style="flex:1;min-width:140px"><i class="si-bola" style="background:' + opCor(g.cor) + ';margin-right:8px"></i>' + esc(g.nome) + (g.ativo ? '' : ' <span class="small muted">(inativo)</span>') + '</span>' +
+          '<select data-eq-gestor="' + esc(g.id) + '" aria-label="Líder de ' + esc(g.nome) + '" style="flex:1;min-width:180px;margin:0">' + siOpcoes(lideres, g.lider_id, 'Sem líder') + '</select></div>';
+      }).join('') : '<div class="small muted">Nenhum gestor cadastrado.</div>') :
+      '<div class="small muted">Cadastre pelo menos um líder acima (função "Líder de equipe") para distribuir os gestores.</div>'));
+  const corpo = document.getElementById('g-corpo'), le = function (raiz, k) { const e = raiz.querySelector('[data-k="' + k + '"]'); return e ? e.value : ''; };
+  const refaz = async function () { await opBase(true); OPG = await apiOp('op_gestores'); desenhaOpGestores(); OPL = null; opEquipe(); };
+  document.getElementById('eq-add').addEventListener('click', async function () {
+    const cx = document.getElementById('eq-nova');
+    if (!le(cx, 'nome').trim()) { toast('Escreva o nome da pessoa', true); return; }
+    const r = await siEnvia(this, 'op_equipe_salvar', { papel: le(cx, 'papel'), nome: le(cx, 'nome'), collaborator_id: le(cx, 'colab'), ativo: true }, le(cx, 'papel') === 'head' ? 'Head adicionada' : 'Líder adicionado');
+    if (r) refaz();
+  });
+  corpo.querySelectorAll('[data-pessoa]').forEach(function (cx) {
+    const id = cx.dataset.pessoa;
+    cx.querySelector('[data-eq-salva]').addEventListener('click', async function () {
+      const r = await siEnvia(this, 'op_equipe_salvar', { id: id, papel: le(cx, 'papel'), nome: le(cx, 'nome'), collaborator_id: le(cx, 'colab'), ativo: le(cx, 'ativo') === 'true' }, 'Salvo');
+      if (r) refaz();
+    });
+    cx.querySelector('[data-eq-remove]').addEventListener('click', async function () {
+      if (!confirm('Remover "' + le(cx, 'nome') + '" da hierarquia?')) return;
+      const r = await siEnvia(this, 'op_equipe_excluir', { id: id }, 'Removido');
+      if (r) refaz();
+    });
+  });
+  corpo.querySelectorAll('[data-eq-gestor]').forEach(function (s) {
+    s.addEventListener('change', async function () {
+      const g = d.gestores.filter(function (x) { return x.id === s.dataset.eqGestor; })[0];
+      const r = await siEnvia(null, 'op_gestor_salvar', { id: g.id, nome: g.nome, cor: g.cor, ativo: g.ativo, collaborator_id: g.collaborator_id, capacidade: g.capacidade, lider_id: s.value }, s.value ? 'Líder definido' : 'Gestor ficou sem líder');
+      if (r) refaz(); else s.value = g.lider_id || '';
     });
   });
 }
@@ -728,7 +861,7 @@ function desenhaOpLider() {
   alvo.innerHTML = '<div class="op">' +
     '<div class="op-cab"><div><div class="small muted">O resultado de cada equipe no período: base, capacidade, renovações, churn e o que falta fechar na semana.</div><div class="small" style="margin-top:4px"><b>' + esc(d.periodo.rotulo) + '</b> · ' + siData(d.periodo.de) + ' a ' + siData(d.periodo.ate) + '</div></div></div>' +
     siFiltros(['periodo']) +
-    (d.sem_lider.length ? '<div class="si-aviso">' + d.sem_lider.length + (d.sem_lider.length === 1 ? ' gestor está' : ' gestores estão') + ' sem líder: ' + esc(d.sem_lider.map(function (g) { return g.nome; }).join(', ')) + '. Defina em Gestores de tráfego → Editar.</div>' : '') +
+    (d.sem_lider.length ? '<div class="si-aviso">' + d.sem_lider.length + (d.sem_lider.length === 1 ? ' gestor está' : ' gestores estão') + ' sem líder: ' + esc(d.sem_lider.map(function (g) { return g.nome; }).join(', ')) + '. Defina em Gestores de tráfego → Head e líderes.</div>' : '') +
     (d.lideres.length ? '<div class="si-dois">' + d.lideres.map(function (l) {
       const fx = l.ocupacao === null ? 'sem' : (l.ocupacao > 100 ? 'sobrecarga' : (l.ocupacao >= 85 ? 'limite' : (l.ocupacao >= 60 ? 'saudavel' : 'ociosa')));
       return '<div class="card si-sec" style="margin:0"><h3>' + esc(l.nome) + '</h3><div class="sub">' + l.gestores + (l.gestores === 1 ? ' gestor' : ' gestores') + ' de ' + d.lider_capacidade + ' que um líder comporta</div>' +
