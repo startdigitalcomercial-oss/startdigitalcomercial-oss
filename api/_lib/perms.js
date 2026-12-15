@@ -78,6 +78,9 @@ const ACOES = {
   pq_iniciar: 'enviar', pq_reenviar: 'enviar', pq_assumir: 'enviar', pq_enviar: 'enviar',
   pq_revisar: 'enviar', pq_encerrar: 'enviar', pq_entrevista_salvar: 'enviar',
   pq_vaga_salvar: 'ajustes', pq_config_salvar: 'ajustes', pq_whats_salvar: 'ajustes', pq_whats_conectar: 'ajustes',
+  // recrutadores, jornada do candidato, Mídia Kit e Google Calendar (quem configura é o Dono: conferido em _lib/vg-recrutadores.js)
+  pq_rec_lista: 'ver', pq_jornada: 'ver', pq_rec_salvar: 'ajustes', pq_rec_agenda: 'ajustes', pq_jornada_salvar: 'ajustes',
+  pq_kit_enviar: 'ajustes', pq_kit_link: 'ajustes', pq_kit_ok: 'ajustes', pq_kit_remover: 'ajustes', pq_google_link: 'ajustes', pq_google_desligar: 'ajustes',
 
   // --- correcao do quiz: o avaliador pode ---
   grade_attempt: 'quiz_nota',
@@ -215,7 +218,7 @@ const ACOES = {
    ============================================================ */
 const MODULOS = [
   { chave: 'vagas', nome: 'Vagas', grupo: 'principal',
-    abas: ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda'] },
+    abas: ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'vgrecrut'] },
   { chave: 'automacao', nome: 'Automação', grupo: 'automacao',
     abas: ['prequalificacao', 'aurea', 'preonboarding'] },
   { chave: 'colaboradores', nome: 'Colaboradores', grupo: 'time',
@@ -403,23 +406,23 @@ function recado(papel, acao) {
 // mas quem realmente barra e o servidor.
 function menuDoPapel(papel) {
   if (papel === 'dono') {
-    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'prequalificacao', 'aurea', 'preonboarding',
+    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'vgrecrut', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda',
       'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes', 'usuarios'];
   }
   if (papel === 'rh') {
-    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'prequalificacao', 'aurea', 'preonboarding',
+    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'vgrecrut', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda',
       'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes'];
   }
   if (papel === 'avaliador') {
-    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'quiz', 'conteudo'];
+    return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'vgrecrut', 'quiz', 'conteudo'];
   }
-  return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'colaboradores', 'conteudo', 'quiz'];
+  return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'vgrecrut', 'colaboradores', 'conteudo', 'quiz'];
 }
 
 module.exports = {
