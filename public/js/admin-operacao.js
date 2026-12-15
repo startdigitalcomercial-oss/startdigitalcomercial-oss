@@ -134,7 +134,10 @@ function opAnima(painel) {
     '.si-linha-tempo{list-style:none;margin:0;padding:0}.si-linha-tempo li{padding:10px 0 10px 16px;border-left:2px solid var(--hairline);position:relative;font-size:13.5px}',
     '.si-linha-tempo li::before{content:"";position:absolute;left:-5px;top:15px;width:8px;height:8px;border-radius:50%;background:var(--label-3)}',
     '.si-linha-tempo .q{font-size:12px;color:var(--label-3)}',
-    '.si-marca{display:flex;flex-wrap:wrap;gap:6px 14px}.si-marca label{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:400;margin:0;cursor:pointer}.si-marca input{width:auto;margin:0}',
+    '.si-marca{display:flex;flex-wrap:wrap;gap:6px 14px}.si-marca label{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:400;margin:0;cursor:pointer}.si-marca input{margin:0}',
+    '.im-linha{cursor:pointer}.im-linha.fora{display:none}.im-linha.marcada td{background:var(--fill-1)}.im-linha td:first-child{width:44px}',
+    '.si-tres{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}.si-tres div{background:var(--fill-1);border-radius:10px;padding:10px 10px 9px;min-width:0}.si-tres b{display:block;font-size:19px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;color:var(--label)}.si-tres span{display:block;font-size:11.5px;line-height:1.3;color:var(--label-2);margin-top:2px}',
+    '.si-gacoes{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}.si-link{background:none;border:0;padding:0;font:inherit;color:var(--accent);cursor:pointer;text-decoration:underline}',
     '.si-aviso{background:var(--orange-tint);border-radius:12px;padding:12px 14px;font-size:13.5px;margin-bottom:14px}',
     '.si-vazio{text-align:center;padding:40px 20px;color:var(--label-3);font-size:14px}',
     '.si-dois{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);margin-bottom:14px}.si-dois>*{min-width:0}.si-dois>.card{margin:0}@media(min-width:960px){.si-dois{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}',
@@ -646,38 +649,39 @@ async function carregaOpGestores() {
 function desenhaOpGestores() {
   const alvo = document.getElementById('painel-opgestores'), d = OPG, eu = OPB.eu;
   const lista = d.gestores.filter(function (g) { return (!OPG_LIDER || g.lider_id === OPG_LIDER) && (!OPG_ST || g.faixa === OPG_ST) && (!OPG_BUSCA || opChave(g.nome).indexOf(opChave(OPG_BUSCA)) >= 0); });
-  const mini = function (rot, n) { return '<div><span>' + rot + '</span><b>' + siNum(n) + '</b></div>'; };
-  const FECH_COR = { aprovado: 'verde', finalizado: 'verde', enviado: 'azul', correcao: 'laranja', preenchendo: '', nao_iniciado: '' };
+  const mini = function (rot, n) { return '<div><b>' + siNum(n) + '</b><span>' + rot + '</span></div>'; };
   alvo.innerHTML = '<div class="op">' +
     '<div class="op-cab"><div><div class="small muted">A carteira de cada gestor: quantos clientes atende, quanto ainda cabe e o que aconteceu na semana.</div></div>' +
       '<div class="row row-wrap" style="gap:8px">' +
         (eu.mexer && eu.nivel !== 'gestor' ? '<button type="button" class="btn btn-sm" id="og-trazer">Trazer clientes do Financeiro</button><button type="button" class="btn btn-sm btn-ghost" id="og-cliente">+ Cliente</button>' : '') +
-        (eu.configurar ? '<button type="button" class="btn btn-sm btn-ghost" id="og-novo">+ Gestor</button><button type="button" class="btn btn-sm btn-ghost" id="og-equipe">Head e líderes</button>' : '') + '</div></div>' +
+        (eu.configurar ? '<button type="button" class="btn btn-sm btn-ghost" id="og-novo">+ Gestor</button><button type="button" class="btn btn-sm btn-ghost" id="og-equipe">Líderes e Head</button>' : '') + '</div></div>' +
     (d.sem_gestor ? '<div class="si-aviso">' + d.sem_gestor + (d.sem_gestor === 1 ? ' cliente está' : ' clientes estão') + ' sem gestor responsável.</div>' : '') +
     (eu.nivel === 'tudo' && !d.lideres.length ? '<div class="si-aviso">' + (d.heads.length
-      ? 'Há ' + d.heads.length + (d.heads.length === 1 ? ' pessoa cadastrada' : ' pessoas cadastradas') + ' como Head de Operações e nenhuma como líder de equipe. Se alguma delas é líder, abra "Head e líderes", troque a função para "Líder de equipe" e salve.'
-      : 'Ainda não há Head nem líderes cadastrados. Cadastre em "Head e líderes" e depois escolha o líder de cada gestor — é isso que define quem enxerga o quê.') +
-      (eu.configurar ? ' <button type="button" class="btn btn-sm" id="og-equipe2" style="margin-left:8px">Abrir Head e líderes</button>' : '') + '</div>' : '') +
+      ? 'Há ' + d.heads.length + (d.heads.length === 1 ? ' pessoa cadastrada' : ' pessoas cadastradas') + ' como Head de Operações e nenhuma como líder de equipe. Para dar um líder a um gestor, abra "Líderes e Head" e escolha a pessoa ao lado do nome do gestor — quem estiver como Head passa a ser líder na hora.'
+      : 'Ainda não há Head nem líderes cadastrados. Abra "Líderes e Head", cadastre as pessoas e escolha o líder de cada gestor — é isso que define quem enxerga o quê.') +
+      (eu.configurar ? ' <button type="button" class="btn btn-sm" id="og-equipe2" style="margin-left:8px">Escolher os líderes</button>' : '') + '</div>' : '') +
     '<div class="op-filtros" style="margin-bottom:16px">' + buscaHtml('og-busca', 'Buscar gestor…', OPG_BUSCA) +
       (d.lideres.length && eu.nivel === 'tudo' ? '<select id="og-lider" aria-label="Líder">' + siOpcoes(d.lideres, OPG_LIDER, 'Todos os líderes') + '</select>' : '') +
       '<select id="og-st" aria-label="Ocupação">' + siOpcoes([{ id: 'sobrecarga', nome: 'Sobrecarga' }, { id: 'limite', nome: 'Ideal / no limite' }, { id: 'saudavel', nome: 'Ocupação saudável' }, { id: 'ociosa', nome: 'Com espaço' }], OPG_ST, 'Toda ocupação') + '</select></div>' +
     (lista.length ? '<div class="si-grade">' + lista.map(function (g) {
       return '<div class="si-gcard" role="button" tabindex="0" data-g="' + esc(g.id) + '"' + (g.ativo ? '' : ' style="opacity:.6"') + '>' +
         (eu.configurar ? '<button type="button" class="btn btn-sm btn-ghost" data-editar="' + esc(g.id) + '" style="position:absolute;top:10px;right:10px;height:28px;padding:0 10px">Editar</button>' : '') +
-        '<div class="topo"><i class="si-bola" style="background:' + opCor(g.cor) + '"></i><div><b>' + esc(g.nome) + '</b><div class="small muted">' + (g.lider ? 'Líder: ' + esc(g.lider) : 'Sem líder definido') + (g.ativo ? '' : ' · inativo') + '</div></div></div>' +
+        '<div class="topo"><i class="si-bola" style="background:' + opCor(g.cor) + '"></i><div><b>' + esc(g.nome) + '</b><div class="small muted">' + (g.lider ? 'Líder: ' + esc(g.lider) : 'Sem líder definido' + (eu.configurar ? ' <button type="button" class="si-link" data-lider="' + esc(g.id) + '">escolher</button>' : '')) + (g.ativo ? '' : ' · inativo') + '</div></div></div>' +
         '<div class="si-gnum">' + siNum(g.ativos) + '<span>de ' + siNum(g.capacidade) + ' clientes ativos</span></div>' +
         siOcupacao(g.ocupacao, g.faixa, g.faixa_nome, g.disponibilidade === null ? '' : (g.disponibilidade + (g.disponibilidade === 1 ? ' vaga' : ' vagas'))) +
-        '<div class="si-mini">' + mini('Entraram na semana', g.novos_semana) + mini('Em onboarding', g.onboarding) + mini('Churn na semana', g.churn_semana) + mini('Churn no mês', g.churn_mes) + mini('Renovações a tratar', g.renovacoes_pendentes) + mini('Em risco', g.em_risco) + '</div>' +
-        (g.mrr_centavos !== undefined ? '<div class="small muted" style="margin-top:10px">Receita recorrente da carteira: <b style="color:var(--label)">' + siBRL(g.mrr_centavos) + '</b>' + (g.mrr_sem_valor ? ' (' + g.mrr_sem_valor + ' sem cobrança)' : '') + '</div>' : '') +
-        '<div style="margin-top:12px"><span class="small muted">Fechamento da semana: </span>' + siPino(FECH_COR[g.fechamento] || '', g.fechamento_nome) + '</div></div>';
+        '<div class="si-tres">' + mini('Em onboarding', g.onboarding) + mini('Churn no mês', g.churn_mes) + mini('Renovações a vencer', g.renovacoes_pendentes) + '</div>' +
+        (eu.mexer && eu.nivel !== 'gestor' && g.ativo ? '<div class="si-gacoes"><button type="button" class="btn btn-sm btn-ghost" data-mais="' + esc(g.id) + '">+ Clientes</button></div>' : '') + '</div>';
     }).join('') + '</div>' : '<div class="card si-vazio">' + (d.gestores.length ? 'Nenhum gestor com esses filtros.' : 'Nenhum gestor cadastrado ainda.') + '</div>') + '</div>';
   alvo.querySelectorAll('.si-gcard').forEach(function (el) {
-    const abre = function (ev) { if (ev.target.closest('[data-editar]')) return; OPG_ABERTO = el.dataset.g; OPG_DET = null; carregaOpGestores(); };
+    const abre = function (ev) { if (ev.target.closest('[data-editar],[data-mais],[data-lider]')) return; OPG_ABERTO = el.dataset.g; OPG_DET = null; carregaOpGestores(); };
     el.addEventListener('click', abre); el.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') abre(ev); });
   });
-  alvo.querySelectorAll('[data-editar]').forEach(function (b) { b.addEventListener('click', function () { opFormGestor(d.gestores.filter(function (g) { return g.id === b.dataset.editar; })[0]); }); });
+  const oGestor = function (id) { return d.gestores.filter(function (g) { return g.id === id; })[0]; };
+  alvo.querySelectorAll('[data-editar]').forEach(function (b) { b.addEventListener('click', function () { opFormGestor(oGestor(b.dataset.editar)); }); });
+  alvo.querySelectorAll('[data-lider]').forEach(function (b) { b.addEventListener('click', function () { opFormGestor(oGestor(b.dataset.lider)); }); });
+  alvo.querySelectorAll('[data-mais]').forEach(function (b) { b.addEventListener('click', function () { opImportar(b.dataset.mais); }); });
   const liga = function (id, fn, evento) { const e = document.getElementById(id); if (e) e.addEventListener(evento || 'click', fn); };
-  liga('og-trazer', opImportar); liga('og-cliente', function () { opFormCliente(); }); liga('og-novo', function () { opFormGestor(null); }); liga('og-equipe', opEquipe); liga('og-equipe2', opEquipe);
+  liga('og-trazer', function () { opImportar(); }); liga('og-cliente', function () { opFormCliente(); }); liga('og-novo', function () { opFormGestor(null); }); liga('og-equipe', opEquipe); liga('og-equipe2', opEquipe);
   liga('og-busca', function () { OPG_BUSCA = this.value; desenhaOpGestores(); const b = document.getElementById('og-busca'); b.focus(); b.setSelectionRange(b.value.length, b.value.length); }, 'input');
   liga('og-lider', function () { OPG_LIDER = this.value; desenhaOpGestores(); }, 'change'); liga('og-st', function () { OPG_ST = this.value; desenhaOpGestores(); }, 'change');
   opAnima('painel-opgestores');
@@ -688,70 +692,110 @@ function desenhaOpGestor() {
   const tile = function (nome, valor, nota) { return '<div class="si-kpi parado"><div class="rot">' + nome + '</div><div class="num">' + valor + '</div>' + (nota ? '<div class="pe">' + nota + '</div>' : '') + '</div>'; };
   const clientes = d.clientes.filter(function (c) { return (!OPG_CST || c.status === OPG_CST) && (!OPG_CBUSCA || opChave(c.nome).indexOf(opChave(OPG_CBUSCA)) >= 0); });
   const temValor = d.clientes.some(function (c) { return c.mensalidade_centavos !== undefined; });
+  const podePor = OPB.eu.mexer && OPB.eu.nivel !== 'gestor';          // quem distribui clientes é o líder, a Head ou o Dono
   alvo.innerHTML = '<div class="op">' +
-    '<div class="op-cab"><div><button type="button" class="btn btn-sm btn-ghost" id="og-voltar">← Todos os gestores</button><h2 style="margin-top:12px"><i class="si-bola" style="background:' + opCor(g.cor) + ';margin-right:8px"></i>' + esc(g.nome) + '</h2><div class="small muted">' + (g.lider ? 'Líder: ' + esc(g.lider) : 'Sem líder definido') + '</div></div></div>' +
+    '<div class="op-cab"><div><button type="button" class="btn btn-sm btn-ghost" id="og-voltar">← Todos os gestores</button><h2 style="margin-top:12px"><i class="si-bola" style="background:' + opCor(g.cor) + ';margin-right:8px"></i>' + esc(g.nome) + '</h2><div class="small muted">' + (g.lider ? 'Líder: ' + esc(g.lider) : 'Sem líder definido') + '</div></div>' +
+      (podePor ? '<div class="row row-wrap" style="gap:8px"><button type="button" class="btn btn-sm" id="og-mais">Adicionar clientes a esta carteira</button><button type="button" class="btn btn-sm btn-ghost" id="og-cnovo">+ Cliente novo</button></div>' : '') + '</div>' +
     '<div class="si-kpis">' + tile('Clientes ativos', siNum(g.ativos), 'de ' + siNum(g.capacidade) + ' de capacidade') + tile('Ocupação', siPct(g.ocupacao)) +
       (f ? tile('Receita recorrente', siBRL(f.mrr_centavos), f.sem_valor ? f.sem_valor + ' sem cobrança recente' : '') + tile('Ticket médio', siBRL(f.ticket_centavos)) + tile('Receita em risco', siBRL(f.em_risco_centavos)) + tile('Receita perdida (30 dias)', siBRL(f.perdido_30d_centavos)) : '') + '</div>' +
     '<div class="card si-sec"><h3>Carteira</h3><div class="op-filtros" style="margin:10px 0 14px">' + buscaHtml('og-cbusca', 'Buscar cliente…', OPG_CBUSCA) +
       '<select id="og-cst" aria-label="Situação">' + siOpcoes(Object.keys(OPB.status_nome).map(function (k) { return { id: k, nome: OPB.status_nome[k] }; }), OPG_CST, 'Todas as situações') + '</select></div>' +
       (clientes.length ? '<div class="si-rola"><table class="tbl"><thead><tr><th>Cliente</th><th>Situação</th><th>Saúde</th><th>Tempo de casa</th><th>Renovação</th>' + (temValor ? '<th>Mensalidade</th>' : '') + '</tr></thead><tbody>' +
         clientes.map(function (c) { return '<tr class="si-clic" data-c="' + esc(c.id) + '"><td><b style="font-weight:500">' + esc(c.nome) + '</b><div class="small muted">' + esc(siProdutos(c.produtos)) + '</div></td><td>' + siStatus(c) + '</td><td>' + siSaude(c) + '</td><td>' + siTempo(c.permanencia_dias) + '</td><td>' + (c.renovacao_em ? siData(c.renovacao_em) : '—') + '</td>' + (temValor ? '<td>' + siBRL(c.mensalidade_centavos) + '</td>' : '') + '</tr>'; }).join('') +
-        '</tbody></table></div>' : '<div class="si-vazio">' + (d.clientes.length ? 'Nenhum cliente com esses filtros.' : 'Carteira vazia.') + '</div>') + '</div>' +
+        '</tbody></table></div>' : '<div class="si-vazio">' + (d.clientes.length ? 'Nenhum cliente com esses filtros.' : 'Carteira vazia.' + (podePor ? '<div style="margin-top:14px"><button type="button" class="btn" id="og-mais2">Adicionar clientes a esta carteira</button></div>' : '')) + '</div>') + '</div>' +
     '<div class="card si-sec"><h3>Últimas 8 semanas</h3><div class="sub">Base no início + entradas + recebidos − transferidos − churn = base no fim.</div><div class="si-rola"><table class="tbl"><thead><tr><th>Semana de</th><th>Início</th><th>Entraram</th><th>Recebidos</th><th>Transferidos</th><th>Churn</th><th>Fim</th></tr></thead><tbody>' +
       d.semanas.slice().reverse().map(function (s) { return '<tr><td>' + esc(s.rotulo) + '</td><td>' + s.base_ini + '</td><td>' + s.novos + '</td><td>' + s.recebidos + '</td><td>' + s.transferidos + '</td><td>' + s.churn + '</td><td><b>' + s.base_fim + '</b></td></tr>'; }).join('') + '</tbody></table></div></div>' +
     '<div class="card si-sec"><h3>Movimentações recentes</h3>' + (d.movimentos.length ? '<ul class="si-linha-tempo" style="margin-top:10px">' + d.movimentos.slice(0, 30).map(function (e) {
       return '<li><b style="font-weight:500">' + esc(e.cliente) + '</b> — ' + esc(e.titulo) + (e.detalhe ? ' (' + esc(e.detalhe) + ')' : '') + '<div class="q">' + siData(e.dia) + (e.quem ? ' · ' + esc(e.quem) : '') + '</div></li>'; }).join('') + '</ul>' : '<div class="si-vazio">Nenhuma movimentação ainda.</div>') + '</div></div>';
   document.getElementById('og-voltar').addEventListener('click', function () { OPG_ABERTO = null; OPG_CBUSCA = OPG_CST = ''; carregaOpGestores(); });
+  ['og-mais', 'og-mais2'].forEach(function (id) { const e = document.getElementById(id); if (e) e.addEventListener('click', function () { opImportar(g.id); }); });
+  const cn = document.getElementById('og-cnovo'); if (cn) cn.addEventListener('click', function () { opFormCliente(g.id); });
   document.getElementById('og-cbusca').addEventListener('input', function () { OPG_CBUSCA = this.value; desenhaOpGestor(); const b = document.getElementById('og-cbusca'); b.focus(); b.setSelectionRange(b.value.length, b.value.length); });
   document.getElementById('og-cst').addEventListener('change', function () { OPG_CST = this.value; desenhaOpGestor(); });
   alvo.querySelectorAll('tr[data-c]').forEach(function (tr) { tr.addEventListener('click', function () { opFicha(tr.dataset.c); }); });
+}
+/* Quem pode liderar um gestor: os líderes, quem está no cadastro como Head (vira líder ao escolher) e,
+   no formulário do gestor, um nome novo. Assim o campo "Líder" nunca aparece vazio. */
+function opLiderOpcoes(d, atual, comNovo) {
+  const lideres = (d.lideres || []).filter(function (l) { return l.ativo || l.id === atual; }), heads = (d.heads || []).filter(function (h) { return h.ativo; });
+  return '<option value="">Sem líder</option>' + siOpcoes(lideres, atual) +
+    (heads.length ? '<optgroup label="Hoje como Head (vira líder ao escolher)">' + heads.map(function (h) { return '<option value="head:' + esc(h.id) + '">' + esc(h.nome) + '</option>'; }).join('') + '</optgroup>' : '') +
+    (comNovo ? '<option value="novo">+ Cadastrar um líder novo…</option>' : '');
+}
+// Devolve o id do líder escolhido ('' = sem líder; null = desistiu ou deu erro). Quem está como Head troca de função antes, com confirmação.
+async function opResolveLider(valor, nomeNovo, d) {
+  if (!valor) return '';
+  const promove = async function (h) {
+    if (!confirm(h.nome + ' está no cadastro como Head de Operações.\n\nPara liderar gestores, a função passa a ser "Líder de equipe": quem é líder vê e valida só a própria equipe (a Head vê a operação inteira).\n\nTrocar a função de ' + h.nome + ' para Líder de equipe?')) return null;
+    const r = await siEnvia(null, 'op_equipe_salvar', { id: h.id, papel: 'lider', nome: h.nome, collaborator_id: h.collaborator_id, ativo: true });
+    return r ? h.id : null;
+  };
+  if (valor === 'novo') {
+    const nome = String(nomeNovo || '').trim();
+    if (!nome) { toast('Escreva o nome do novo líder', true); return null; }
+    const igual = function (p) { return opChave(p.nome) === opChave(nome); };
+    const ja = (d.lideres || []).filter(igual)[0]; if (ja) return ja.id;
+    const h = (d.heads || []).filter(igual)[0]; if (h) return promove(h);
+    const r = await siEnvia(null, 'op_equipe_salvar', { papel: 'lider', nome: nome, ativo: true });
+    return r && r.pessoa ? r.pessoa.id : null;
+  }
+  if (valor.indexOf('head:') === 0) { const h = (d.heads || []).filter(function (x) { return x.id === valor.slice(5); })[0]; return h ? promove(h) : null; }
+  return valor;
 }
 function opFormGestor(g) {
   const d = OPG || {}, cores = d.cores || Object.keys(OP_CORES);
   siGaveta(g ? 'Editar gestor' : 'Novo gestor', '', '<div class="si-form">' +
     siCampo('Nome', '<input type="text" id="fg-nome" value="' + esc(g ? g.nome : '') + '">', 'toda') +
-    siCampo('Líder', '<select id="fg-lider">' + siOpcoes((d.lideres || []).filter(function (l) { return l.ativo; }), g ? g.lider_id : '', 'Sem líder') + '</select>') +
+    siCampo('Líder', '<select id="fg-lider">' + opLiderOpcoes(d, g ? g.lider_id : '', true) + '</select><input type="text" id="fg-lider-novo" placeholder="Nome do novo líder" style="display:none;margin-top:8px"><div class="small muted" style="margin-top:6px">Abra a lista e escolha a pessoa. Se ela não estiver lá, escolha "+ Cadastrar um líder novo".</div>') +
     siCampo('Capacidade (clientes)', '<input type="number" id="fg-cap" min="1" max="300" value="' + (g ? g.capacidade : 20) + '">') +
     siCampo('Colaborador (liga ao login dele)', '<select id="fg-colab">' + siOpcoes((d.colaboradores || []).map(function (c) { return { id: c.id, nome: c.name + (c.role_title ? ' — ' + c.role_title : '') }; }), g ? g.collaborator_id : '', 'Nenhum') + '</select>') +
     siCampo('Cor nos gráficos', '<select id="fg-cor">' + cores.map(function (c) { return '<option value="' + c + '"' + (g && g.cor === c ? ' selected' : '') + '>' + c + '</option>'; }).join('') + '</select>') +
     siCampo('Situação', '<select id="fg-ativo"><option value="true">Ativo</option><option value="false"' + (g && !g.ativo ? ' selected' : '') + '>Inativo</option></select>') +
     '</div><div class="small muted" style="margin-top:12px">O colaborador vinculado, quando entrar no painel, vê só a própria carteira. Mudar o líder vale daqui para frente: o histórico continua na conta do líder anterior.</div>' +
     '<div class="row" style="gap:10px;margin-top:18px"><button type="button" class="btn" id="fg-ok">Salvar</button></div>');
+  document.getElementById('fg-lider').addEventListener('change', function () {
+    const n = document.getElementById('fg-lider-novo'); n.style.display = this.value === 'novo' ? '' : 'none'; if (this.value === 'novo') n.focus();
+  });
   document.getElementById('fg-ok').addEventListener('click', async function () {
-    const r = await siEnvia(this, 'op_gestor_salvar', { id: g ? g.id : undefined, nome: siV('fg-nome'), lider_id: siV('fg-lider'), capacidade: siV('fg-cap'), collaborator_id: siV('fg-colab'), cor: siV('fg-cor'), ativo: siV('fg-ativo') === 'true' }, 'Gestor salvo');
-    if (r) { siFecha(); await opBase(true); OPG = null; carregaOpGestores(); }
+    if (!siV('fg-nome').trim()) { toast('Escreva o nome do gestor', true); return; }
+    const lider = await opResolveLider(siV('fg-lider'), siV('fg-lider-novo'), d);
+    if (lider === null) return;
+    const r = await siEnvia(this, 'op_gestor_salvar', { id: g ? g.id : undefined, nome: siV('fg-nome'), lider_id: lider, capacidade: siV('fg-cap'), collaborator_id: siV('fg-colab'), cor: siV('fg-cor'), ativo: siV('fg-ativo') === 'true' }, 'Gestor salvo');
+    if (r) siFecha();
+    await opBase(true); OPG = null; OPL = null; carregaOpGestores();          // recarrega mesmo se falhou: a função de alguém pode ter mudado
   });
 }
-/* A HIERARQUIA: quem é Head, quem é líder e qual líder cuida de cada gestor — tudo numa tela só.
+/* A HIERARQUIA: qual líder cuida de cada gestor (primeiro, porque é o que mais se faz), quem é Head e quem é líder.
    A função de cada pessoa é um campo (dá para trocar de Head para Líder sem apagar nada). */
 function opEquipe() {
   const d = OPG, pessoas = d.heads.map(function (p) { return Object.assign({ papel: 'head' }, p); }).concat(d.lideres.map(function (p) { return Object.assign({ papel: 'lider' }, p); }));
   const colabs = (d.colaboradores || []).map(function (c) { return { id: c.id, nome: c.name + (c.role_title ? ' — ' + c.role_title : '') }; });
-  const FUNCOES = [{ id: 'lider', nome: 'Líder de equipe' }, { id: 'head', nome: 'Head de Operações' }], lideres = d.lideres.filter(function (l) { return l.ativo; });
+  const FUNCOES = [{ id: 'lider', nome: 'Líder de equipe' }, { id: 'head', nome: 'Head de Operações' }], temGente = pessoas.some(function (p) { return p.ativo; });
   const campos = function (p, pre) {
     return siCampo('Nome', '<input type="text" data-k="nome" id="' + pre + 'nome" value="' + esc(p ? p.nome : '') + '" placeholder="Nome da pessoa">') +
       siCampo('Função', '<select data-k="papel">' + siOpcoes(FUNCOES, p ? p.papel : 'lider') + '</select>') +
       siCampo('Login dela no painel (opcional)', '<select data-k="colab">' + siOpcoes(colabs, p ? p.collaborator_id : '', 'Sem login vinculado') + '</select>') +
       (p ? siCampo('Situação', '<select data-k="ativo"><option value="true">Ativo</option><option value="false"' + (p.ativo ? '' : ' selected') + '>Inativo</option></select>') : '');
   };
-  siGaveta('Head e líderes', 'A hierarquia é cadastrada aqui — não está fixa no sistema.',
-    '<div class="si-caixa" id="eq-nova" style="margin-top:0"><b>Adicionar pessoa</b><div class="small muted" style="margin-top:4px">Escolha a função: a <b>Head</b> vê a operação inteira; o <b>líder</b> vê e valida só os gestores da equipe dele.</div>' +
-      '<div class="si-form" style="margin-top:12px">' + campos(null, 'eq-') + '</div><button type="button" class="btn btn-sm" id="eq-add" style="margin-top:14px">Adicionar</button></div>' +
+  siGaveta('Líderes e Head de Operações', 'A hierarquia é cadastrada aqui — não está fixa no sistema.',
+    '<h3 style="font-size:15px;margin:0 0 4px">Quem lidera cada gestor</h3>' +
+    (d.gestores.length ? (temGente
+      ? '<div class="small muted" style="margin-bottom:10px">Escolha o líder ao lado de cada gestor: salva na hora. Vale daqui para frente — o histórico continua na conta do líder anterior.</div>'
+      : '<div class="small muted" style="margin-bottom:10px">Cadastre a primeira pessoa logo abaixo, em "Adicionar pessoa". Depois é só escolher o nome dela ao lado de cada gestor.</div>') +
+      d.gestores.map(function (g) {
+        return '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap"><span style="flex:1;min-width:140px"><i class="si-bola" style="background:' + opCor(g.cor) + ';margin-right:8px"></i>' + esc(g.nome) + (g.ativo ? '' : ' <span class="small muted">(inativo)</span>') + '</span>' +
+          '<select data-eq-gestor="' + esc(g.id) + '" aria-label="Líder de ' + esc(g.nome) + '" style="flex:1;min-width:180px;margin:0">' + opLiderOpcoes(d, g.lider_id) + '</select></div>';
+      }).join('') : '<div class="small muted">Nenhum gestor cadastrado. Use o botão "+ Gestor" na tela de Gestores.</div>') +
     '<h3 style="font-size:15px;margin:22px 0 4px">Pessoas cadastradas <span class="small muted" style="font-weight:400">(' + pessoas.length + ')</span></h3>' +
-    (pessoas.length ? '<div class="small muted" style="margin-bottom:10px">Para corrigir, troque a função e clique em Salvar.</div>' + pessoas.map(function (p) {
+    (pessoas.length ? '<div class="small muted" style="margin-bottom:10px">A <b>Head</b> vê a operação inteira; o <b>líder</b> vê e valida só os gestores da equipe dele. Trocar a função salva na hora.</div>' + pessoas.map(function (p) {
       const n = d.gestores.filter(function (g) { return g.lider_id === p.id; }).length;
       return '<div class="si-caixa" data-pessoa="' + esc(p.id) + '"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><b>' + esc(p.nome) + '</b><span>' + siPino(p.papel === 'head' ? 'roxo' : 'azul', p.papel === 'head' ? 'Head de Operações' : 'Líder de equipe') +
         (p.papel === 'lider' ? ' <span class="small muted">' + n + (n === 1 ? ' gestor' : ' gestores') + '</span>' : '') + (p.ativo ? '' : ' ' + siPino('', 'Inativo')) + '</span></div>' +
         '<div class="si-form" style="margin-top:12px">' + campos(p, 'eq-' + p.id + '-') + '</div>' +
         '<div class="row row-wrap" style="gap:8px;margin-top:14px"><button type="button" class="btn btn-sm" data-eq-salva>Salvar</button><button type="button" class="btn btn-sm btn-ghost" data-eq-remove style="color:var(--red)">Remover</button></div></div>';
     }).join('') : '<div class="small muted">Ninguém cadastrado ainda.</div>') +
-    '<h3 style="font-size:15px;margin:22px 0 4px">Quem lidera cada gestor</h3>' +
-    (lideres.length ? '<div class="small muted" style="margin-bottom:10px">Escolha o líder e pronto: salva na hora. Vale daqui para frente — o histórico continua na conta do líder anterior.</div>' +
-      (d.gestores.length ? d.gestores.map(function (g) {
-        return '<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap"><span style="flex:1;min-width:140px"><i class="si-bola" style="background:' + opCor(g.cor) + ';margin-right:8px"></i>' + esc(g.nome) + (g.ativo ? '' : ' <span class="small muted">(inativo)</span>') + '</span>' +
-          '<select data-eq-gestor="' + esc(g.id) + '" aria-label="Líder de ' + esc(g.nome) + '" style="flex:1;min-width:180px;margin:0">' + siOpcoes(lideres, g.lider_id, 'Sem líder') + '</select></div>';
-      }).join('') : '<div class="small muted">Nenhum gestor cadastrado.</div>') :
-      '<div class="small muted">Cadastre pelo menos um líder acima (função "Líder de equipe") para distribuir os gestores.</div>'));
+    '<div class="si-caixa" id="eq-nova" style="margin-top:22px"><b>Adicionar pessoa</b><div class="small muted" style="margin-top:4px">Escolha a função: a <b>Head</b> vê a operação inteira; o <b>líder</b> vê e valida só os gestores da equipe dele.</div>' +
+      '<div class="si-form" style="margin-top:12px">' + campos(null, 'eq-') + '</div><button type="button" class="btn btn-sm" id="eq-add" style="margin-top:14px">Adicionar</button></div>');
   const corpo = document.getElementById('g-corpo'), le = function (raiz, k) { const e = raiz.querySelector('[data-k="' + k + '"]'); return e ? e.value : ''; };
   const refaz = async function () { await opBase(true); OPG = await apiOp('op_gestores'); desenhaOpGestores(); OPL = null; opEquipe(); };
   document.getElementById('eq-add').addEventListener('click', async function () {
@@ -761,11 +805,12 @@ function opEquipe() {
     if (r) refaz();
   });
   corpo.querySelectorAll('[data-pessoa]').forEach(function (cx) {
-    const id = cx.dataset.pessoa;
-    cx.querySelector('[data-eq-salva]').addEventListener('click', async function () {
-      const r = await siEnvia(this, 'op_equipe_salvar', { id: id, papel: le(cx, 'papel'), nome: le(cx, 'nome'), collaborator_id: le(cx, 'colab'), ativo: le(cx, 'ativo') === 'true' }, 'Salvo');
-      if (r) refaz();
-    });
+    const id = cx.dataset.pessoa, salva = async function (botao, certo) {
+      const r = await siEnvia(botao, 'op_equipe_salvar', { id: id, papel: le(cx, 'papel'), nome: le(cx, 'nome'), collaborator_id: le(cx, 'colab'), ativo: le(cx, 'ativo') === 'true' }, certo);
+      refaz(); return r;                                                       // redesenha sempre: se o servidor recusou, a tela volta ao que está gravado
+    };
+    cx.querySelector('[data-eq-salva]').addEventListener('click', function () { salva(this, 'Salvo'); });
+    cx.querySelector('[data-k="papel"]').addEventListener('change', function () { salva(null, this.value === 'head' ? 'Agora é Head de Operações' : 'Agora é Líder de equipe'); });
     cx.querySelector('[data-eq-remove]').addEventListener('click', async function () {
       if (!confirm('Remover "' + le(cx, 'nome') + '" da hierarquia?')) return;
       const r = await siEnvia(this, 'op_equipe_excluir', { id: id }, 'Removido');
@@ -775,16 +820,18 @@ function opEquipe() {
   corpo.querySelectorAll('[data-eq-gestor]').forEach(function (s) {
     s.addEventListener('change', async function () {
       const g = d.gestores.filter(function (x) { return x.id === s.dataset.eqGestor; })[0];
-      const r = await siEnvia(null, 'op_gestor_salvar', { id: g.id, nome: g.nome, cor: g.cor, ativo: g.ativo, collaborator_id: g.collaborator_id, capacidade: g.capacidade, lider_id: s.value }, s.value ? 'Líder definido' : 'Gestor ficou sem líder');
-      if (r) refaz(); else s.value = g.lider_id || '';
+      const lider = await opResolveLider(s.value, '', d);
+      if (lider === null) { s.value = g.lider_id || ''; return; }
+      await siEnvia(null, 'op_gestor_salvar', { id: g.id, nome: g.nome, cor: g.cor, ativo: g.ativo, collaborator_id: g.collaborator_id, capacidade: g.capacidade, lider_id: lider }, lider ? 'Líder definido' : 'Gestor ficou sem líder');
+      refaz();
     });
   });
 }
-function opFormCliente() {
+function opFormCliente(gestorId) {
   const hoje = opHoje();
   siGaveta('Novo cliente na operação', 'Para cliente que já está no Financeiro, prefira "Trazer clientes do Financeiro".', '<div class="si-form">' +
     siCampo('Nome do cliente', '<input type="text" id="fc-nome">', 'toda') +
-    siCampo('Gestor responsável', '<select id="fc-gestor">' + siOpcoes(OPB.gestores.filter(function (g) { return g.ativo; }), '', 'Escolha…') + '</select>') +
+    siCampo('Gestor responsável', '<select id="fc-gestor">' + siOpcoes(OPB.gestores.filter(function (g) { return g.ativo; }), gestorId || '', 'Escolha…') + '</select>') +
     siCampo('Situação', '<select id="fc-st"><option value="onboarding">Venda nova — em onboarding</option><option value="ativo">Já está ativo</option></select>') +
     siCampo('Data de entrada', '<input type="date" id="fc-data" value="' + hoje + '" max="' + hoje + '">') + siCampo('Nicho', '<input type="text" id="fc-nicho">') +
     siCampo('Produtos contratados', '<div class="si-marca">' + OPB.produtos.map(function (p) { return '<label><input type="checkbox" name="fc-prod" value="' + esc(p.chave) + '">' + esc(p.nome) + '</label>'; }).join('') + '</div>', 'toda') +
@@ -799,47 +846,80 @@ function opFormCliente() {
     if (r) { siFecha(); OPG = null; opRecarregaAtual(); }
   });
 }
-// Trazer do Financeiro os clientes que ainda não estão na operação (sem redigitar e sem duplicar)
-async function opImportar() {
+// Trazer do Financeiro os clientes que ainda não estão na operação (sem redigitar e sem duplicar).
+// Com um gestor informado, a gaveta já abre para a carteira dele: é só clicar nos clientes e adicionar.
+async function opImportar(gestorId) {
+  gestorId = typeof gestorId === 'string' ? gestorId : '';
   siGaveta('Trazer clientes do Financeiro', '', '<div class="spinner"></div>');
+  const corpo = document.getElementById('g-corpo');
   try {
     await opBase();
     const d = await apiOp('op_disponiveis'), lista = d.disponiveis, gestores = OPB.gestores.filter(function (g) { return g.ativo; });
-    if (!lista.length) { document.getElementById('g-corpo').innerHTML = '<div class="si-vazio">Todos os clientes do Financeiro já estão na operação.</div>'; return; }
-    if (!gestores.length) { document.getElementById('g-corpo').innerHTML = '<div class="si-vazio">Cadastre pelo menos um gestor antes de distribuir os clientes.</div>'; return; }
-    document.getElementById('g-sub').textContent = lista.length + ' clientes do Financeiro ainda não estão em nenhuma carteira';
-    document.getElementById('g-corpo').innerHTML =
-      '<div class="small muted" style="margin-bottom:12px">Marque os clientes, escolha o gestor de cada um e clique em trazer. A data de entrada de quem já é cliente é o mês da primeira cobrança no Financeiro — assim a carteira antiga não aparece como "cliente novo". "Sem cobrança recente" costuma ser cliente que já saiu.</div>' +
-      '<div class="si-caixa" style="margin-top:0"><div class="si-form">' + siCampo('Gestor para os marcados', '<select id="im-gestor">' + siOpcoes(gestores, '', 'Escolha…') + '</select>') +
+    const alvo = gestores.filter(function (g) { return g.id === gestorId; })[0] || null;
+    if (alvo) document.getElementById('g-nome').textContent = 'Adicionar clientes à carteira de ' + alvo.nome;
+    if (!lista.length) { corpo.innerHTML = '<div class="si-vazio">Todos os clientes do Financeiro já estão na operação. Para um cliente que ainda não está no Financeiro, use o botão "+ Cliente".</div>'; return; }
+    if (!gestores.length) { corpo.innerHTML = '<div class="si-vazio">Cadastre pelo menos um gestor antes de distribuir os clientes.</div>'; return; }
+    const temValor = lista.some(function (x) { return x.mensalidade_centavos !== undefined; });
+    document.getElementById('g-sub').textContent = lista.length + (lista.length === 1 ? ' cliente do Financeiro ainda não está' : ' clientes do Financeiro ainda não estão') + ' em nenhuma carteira';
+    corpo.innerHTML =
+      '<div class="small muted" style="margin-bottom:12px">' + (alvo ? 'Clique nos clientes que são de <b>' + esc(alvo.nome) + '</b> e depois no botão azul lá embaixo.' : '<b>1.</b> Escolha o gestor. <b>2.</b> Clique nos clientes dele. <b>3.</b> Clique em "Trazer os marcados". Depois repita para o próximo gestor.') +
+        ' A data de entrada de quem já é cliente é o mês da primeira cobrança no Financeiro — assim a carteira antiga não aparece como "cliente novo". "Sem cobrança recente" costuma ser cliente que já saiu.</div>' +
+      '<div class="si-caixa" style="margin-top:0"><div class="si-form">' + siCampo('Gestor que vai receber', '<select id="im-gestor">' + siOpcoes(gestores, alvo ? alvo.id : '', 'Escolha…') + '</select>') +
         siCampo('Situação', '<select id="im-st"><option value="ativo">Já são clientes ativos</option><option value="onboarding">Vendas novas — em onboarding</option></select>') + '</div>' +
-        '<div class="row row-wrap" style="gap:8px;margin-top:12px"><button type="button" class="btn btn-sm btn-ghost" id="im-rec">Marcar os que têm cobrança recente</button><button type="button" class="btn btn-sm btn-ghost" id="im-nada">Desmarcar todos</button><button type="button" class="btn btn-sm btn-ghost" id="im-aplica">Aplicar gestor aos marcados</button></div></div>' +
-      '<div class="si-rola"><table class="tbl"><thead><tr><th></th><th>Cliente</th><th>Cliente desde</th>' + (lista.some(function (x) { return x.mensalidade_centavos !== undefined; }) ? '<th>Mensalidade</th>' : '') + '<th>Gestor</th></tr></thead><tbody>' +
+        '<div style="margin-top:12px">' + buscaHtml('im-busca', 'Buscar cliente pelo nome…', '') + '</div>' +
+        '<div class="row row-wrap" style="gap:8px;margin-top:12px"><button type="button" class="btn btn-sm btn-ghost" id="im-rec">Marcar os que têm cobrança recente</button><button type="button" class="btn btn-sm btn-ghost" id="im-todos">Marcar todos da lista</button><button type="button" class="btn btn-sm btn-ghost" id="im-nada">Desmarcar todos</button></div></div>' +
+      '<div class="si-rola"><table class="tbl"><thead><tr><th></th><th>Cliente</th><th>Cliente desde</th>' + (temValor ? '<th>Mensalidade</th>' : '') + (alvo ? '' : '<th>Outro gestor</th>') + '</tr></thead><tbody>' +
       lista.map(function (x) {
-        return '<tr data-id="' + esc(x.id) + '" data-rec="' + (x.cobranca_recente ? '1' : '') + '"><td><input type="checkbox" class="im-ck" aria-label="Trazer ' + esc(x.nome) + '" style="width:auto"></td><td><b style="font-weight:500">' + esc(x.nome) + '</b>' + (x.cobranca_recente ? '' : '<div class="small muted">sem cobrança recente</div>') + '</td>' +
-          '<td>' + (x.desde ? esc(x.desde.slice(5, 7) + '/' + x.desde.slice(0, 4)) : '—') + '</td>' + (lista.some(function (y) { return y.mensalidade_centavos !== undefined; }) ? '<td>' + (x.mensalidade_centavos === undefined ? '—' : siBRL(x.mensalidade_centavos)) + '</td>' : '') +
-          '<td><select class="im-g" aria-label="Gestor de ' + esc(x.nome) + '">' + siOpcoes(gestores, '', '—') + '</select></td></tr>';
-      }).join('') + '</tbody></table></div>' +
-      '<div class="row" style="gap:10px;margin-top:18px;align-items:center"><button type="button" class="btn" id="im-ok">Trazer os marcados</button><span class="small muted" id="im-conta"></span></div><div id="im-saida"></div>';
-    const linhas = Array.prototype.slice.call(document.querySelectorAll('#g-corpo tr[data-id]'));
-    const conta = function () { const n = linhas.filter(function (tr) { return tr.querySelector('.im-ck').checked; }).length; document.getElementById('im-conta').textContent = n + (n === 1 ? ' marcado' : ' marcados'); };
-    linhas.forEach(function (tr) { tr.querySelector('.im-ck').addEventListener('change', conta); tr.querySelector('.im-g').addEventListener('change', function () { if (this.value) { tr.querySelector('.im-ck').checked = true; conta(); } }); });
-    document.getElementById('im-rec').addEventListener('click', function () { linhas.forEach(function (tr) { tr.querySelector('.im-ck').checked = !!tr.dataset.rec; }); conta(); });
-    document.getElementById('im-nada').addEventListener('click', function () { linhas.forEach(function (tr) { tr.querySelector('.im-ck').checked = false; }); conta(); });
-    document.getElementById('im-aplica').addEventListener('click', function () { const g = siV('im-gestor'); if (!g) return toast('Escolha o gestor', true); linhas.forEach(function (tr) { if (tr.querySelector('.im-ck').checked) tr.querySelector('.im-g').value = g; }); });
+        return '<tr class="im-linha" data-id="' + esc(x.id) + '" data-rec="' + (x.cobranca_recente ? '1' : '') + '" data-nome="' + esc(opChave(x.nome)) + '"><td><input type="checkbox" class="im-ck" aria-label="Trazer ' + esc(x.nome) + '"></td><td><b style="font-weight:500">' + esc(x.nome) + '</b>' + (x.cobranca_recente ? '' : '<div class="small muted">sem cobrança recente</div>') + '</td>' +
+          '<td>' + (x.desde ? esc(x.desde.slice(5, 7) + '/' + x.desde.slice(0, 4)) : '—') + '</td>' + (temValor ? '<td>' + (x.mensalidade_centavos === undefined ? '—' : siBRL(x.mensalidade_centavos)) + '</td>' : '') +
+          (alvo ? '' : '<td><select class="im-g" aria-label="Gestor de ' + esc(x.nome) + '">' + siOpcoes(gestores, '', 'o de cima') + '</select></td>') + '</tr>';
+      }).join('') + '</tbody></table></div><div class="si-vazio" id="im-nenhum" style="display:none">Nenhum cliente com esse nome.</div>' +
+      '<div id="im-saida"></div>' +
+      '<div class="row" style="gap:12px;align-items:center;position:sticky;bottom:-48px;margin:18px -26px -48px;padding:14px 24px 20px;background:var(--canvas);border-top:1px solid var(--hairline);z-index:2"><button type="button" class="btn" id="im-ok">' + (alvo ? 'Adicionar à carteira de ' + esc(alvo.nome) : 'Trazer os marcados') + '</button><span class="small muted" id="im-conta"></span></div>';
+    const linhas = Array.prototype.slice.call(corpo.querySelectorAll('tr.im-linha')), ck = function (tr) { return tr.querySelector('.im-ck'); };
+    const conta = function () {
+      let n = 0; linhas.forEach(function (tr) { const m = ck(tr).checked; if (m) n++; tr.classList.toggle('marcada', m); });
+      document.getElementById('im-conta').textContent = n + (n === 1 ? ' marcado' : ' marcados');
+    };
+    linhas.forEach(function (tr) {
+      // a linha inteira marca e desmarca (a caixinha continua funcionando sozinha)
+      tr.addEventListener('click', function (ev) { if (ev.target.closest('select,input')) return; ck(tr).checked = !ck(tr).checked; conta(); });
+      ck(tr).addEventListener('change', conta);
+      const g = tr.querySelector('.im-g'); if (g) g.addEventListener('change', function () { if (this.value) { ck(tr).checked = true; conta(); } });
+    });
+    const visiveis = function () { return linhas.filter(function (tr) { return !tr.classList.contains('fora'); }); };
+    ligaBusca('im-busca', function () {
+      const q = opChave(siV('im-busca')); let n = 0;
+      linhas.forEach(function (tr) { const some = !!q && tr.dataset.nome.indexOf(q) < 0; tr.classList.toggle('fora', some); if (!some) n++; });
+      document.getElementById('im-nenhum').style.display = n ? 'none' : '';
+    }, 0);
+    document.getElementById('im-rec').addEventListener('click', function () { linhas.forEach(function (tr) { ck(tr).checked = !!tr.dataset.rec; }); conta(); });
+    document.getElementById('im-todos').addEventListener('click', function () { visiveis().forEach(function (tr) { ck(tr).checked = true; }); conta(); });
+    document.getElementById('im-nada').addEventListener('click', function () { linhas.forEach(function (tr) { ck(tr).checked = false; }); conta(); });
     conta();
     document.getElementById('im-ok').addEventListener('click', async function () {
-      const marcados = linhas.filter(function (tr) { return tr.querySelector('.im-ck').checked; });
-      if (!marcados.length) return toast('Marque pelo menos um cliente', true);
-      const semG = marcados.filter(function (tr) { return !tr.querySelector('.im-g').value; });
-      if (semG.length) return toast(semG.length + (semG.length === 1 ? ' cliente marcado está' : ' clientes marcados estão') + ' sem gestor', true);
-      const r = await siEnvia(this, 'op_importar', { itens: marcados.map(function (tr) { return { customer_id: tr.dataset.id, gestor_id: tr.querySelector('.im-g').value, status: siV('im-st') }; }) });
-      if (!r) return;
-      toast(r.importados.length + (r.importados.length === 1 ? ' cliente trazido' : ' clientes trazidos'));
+      const marcados = linhas.filter(function (tr) { return ck(tr).checked; }), topo = siV('im-gestor'), botao = this;
+      if (!marcados.length) return toast('Marque pelo menos um cliente (é só clicar no nome dele)', true);
+      const itens = marcados.map(function (tr) { const g = tr.querySelector('.im-g'); return { customer_id: tr.dataset.id, gestor_id: (g && g.value) || topo, status: siV('im-st') }; });
+      if (itens.some(function (i) { return !i.gestor_id; })) { document.getElementById('im-gestor').focus(); return toast('Escolha o gestor que vai receber os clientes', true); }
+      // de 10 em 10, para a lista grande não estourar o tempo do servidor — e mostrando o andamento
+      const feitos = [], pulados = []; let erro = '';
+      botao.disabled = true;
+      for (let i = 0; i < itens.length && !erro; i += 10) {
+        if (itens.length > 10) document.getElementById('im-conta').textContent = 'Trazendo… ' + i + ' de ' + itens.length;
+        try { const r = await apiOp('op_importar', { body: { itens: itens.slice(i, i + 10) } }); feitos.push.apply(feitos, r.importados || []); pulados.push.apply(pulados, r.pulados || []); }
+        catch (e) { erro = e.message || 'erro'; }
+      }
+      botao.disabled = false;
+      if (feitos.length) toast(feitos.length + (feitos.length === 1 ? ' cliente trazido' : ' clientes trazidos'));
       OPG = null; OP = null; opRecarregaAtual();
-      if (r.pulados.length) document.getElementById('im-saida').innerHTML = '<div class="si-aviso" style="margin-top:14px"><b>' + r.pulados.length + ' não entraram:</b><br>' + r.pulados.map(function (p) { return esc((p.nome || 'cliente') + ' — ' + p.motivo); }).join('<br>') + '</div>';
-      else opImportar();
+      if (!erro && !pulados.length) { if (alvo) siFecha(); else opImportar(); return; }
+      await opImportar(gestorId);                                              // a lista volta só com quem ainda falta
+      const saida = document.getElementById('im-saida');
+      if (saida) saida.innerHTML = '<div class="si-aviso" style="margin-top:14px">' + (erro ? '<b>Parou no meio:</b> ' + esc(erro) + '. ' + feitos.length + (feitos.length === 1 ? ' cliente já entrou' : ' clientes já entraram') + ' e ' + (feitos.length === 1 ? 'está salvo' : 'estão salvos') + '; marque os que faltam e clique de novo.' : '') +
+        (pulados.length ? (erro ? '<br>' : '') + '<b>' + pulados.length + (pulados.length === 1 ? ' não entrou:' : ' não entraram:') + '</b><br>' + pulados.map(function (p) { return esc((p.nome || 'cliente') + ' — ' + p.motivo); }).join('<br>') : '') + '</div>';
     });
-  } catch (e) { document.getElementById('g-corpo').innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
+  } catch (e) { corpo.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; }
 }
 
 /* ============================================================
