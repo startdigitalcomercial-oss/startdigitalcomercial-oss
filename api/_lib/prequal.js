@@ -31,6 +31,7 @@ const aurea = require('./aurea');
 const vagas = require('./vagas');
 const base = require('./prequal-base');
 const audio = require('./prequal-audio');
+const vg = require('./vg-recrutadores');                    // recrutadores, agenda de cada um e a jornada do candidato
 const { DIAS, PROTEGIDAS, ABERTAS, agora, limpa, um, pesoDe, ehDuplicado, anota, config, salvaConfig, roteiroDaVaga, listaVagas, vagaConfig, salvaVaga,
   partesSP, rotuloDoHorario, horariosLivres, escolheOpcoes, escolhaSimples, agenda, salvaEntrevista, whatsRecrutamento, salvaWhatsRecrutamento, registraLog, monitor } = base;
 
@@ -235,6 +236,12 @@ const FERRAMENTA_AVALIACAO = {
     resumo: { type: 'string', description: 'Até 4 linhas, só com o que o candidato disse.' },
     pontos_fortes: { type: 'array', items: { type: 'string' } },
     pontos_aprofundar: { type: 'array', items: { type: 'string' }, description: 'O que vale explorar na entrevista.' },
+    ficha: { type: 'object', description: 'Dados objetivos para o recrutador, tirados SÓ do currículo e das respostas. O que não foi dito fica "Não informado". Nunca deduza.', properties: {
+      cidade: { type: 'string' }, empregado: { type: 'string', enum: ['sim', 'nao', 'nao_informado'], description: 'Está trabalhando atualmente?' },
+      pretensao_salarial: { type: 'string', description: 'Como ele disse (ex.: "R$ 3.500,00"). "Não informado" se não disse.' },
+      tempo_experiencia: { type: 'string', description: 'Tempo de experiência NA FUNÇÃO da vaga (ex.: "2 anos na área comercial").' },
+      principais_experiencias: { type: 'array', items: { type: 'string' }, description: 'Até 3 experiências profissionais, uma linha cada.' },
+      disponibilidade_inicio: { type: 'string', description: 'Quando pode começar (ex.: "imediata", "15 dias").' } } },
     impeditivo: { type: ['string', 'null'], description: 'Um impeditivo OBJETIVO e profissional que o próprio candidato declarou para um requisito essencial da vaga (ex.: a vaga é presencial e ele disse que não pode comparecer). Uma frase. null se não houver. Nunca uma característica pessoal.' }
   }, required: ['criterios', 'resumo'] }
 };
@@ -789,9 +796,10 @@ async function avaliar(sessao, candidato, cfgA) {
         'Se algum critério envolver comunicação, avalie só o que importa para a função: se ele respondeu ao que foi perguntado, com clareza mínima e coerência. ' +
         'Nunca avalie sotaque, origem, jeito regional de falar nem gramática perfeita. ' +
         'Em "impeditivo", só registre um requisito essencial e objetivo da vaga que o PRÓPRIO candidato declarou não atender; na dúvida, deixe null. ' +
+        'Em "ficha", copie só dados objetivos que estão no currículo ou nas respostas (cidade, se está trabalhando, pretensão salarial, tempo de experiência na função, principais experiências e quando pode começar); o que não aparecer é "Não informado". ' +
         'A nota é interna: o candidato nunca fica sabendo. Seja direto e justo: a decisão final é de uma pessoa.' + (ctx.instrucoes ? '\n\nInstruções do recrutador para esta vaga:\n' + ctx.instrucoes : ''),
       messages: [{ role: 'user', content: 'Vaga: ' + ctx.vaga_titulo + (ctx.vaga_ficha ? '\n' + ctx.vaga_ficha : '') + (ctx.situacao ? '\n\nSituação profissional atual (contexto, sem nota): ' + ctx.situacao : '') +
-        '\n\nPERGUNTAS, CRITÉRIOS E RESPOSTAS:\n' + itens + (ctx.curriculo ? '\n\nCurrículo (só contexto):\n' + ctx.curriculo : '') }] });
+        '\n\nPERGUNTAS, CRITÉRIOS E RESPOSTAS:\n' + itens + (ctx.ficha ? '\n\nFicha do candidato (formulário, só contexto):\n' + ctx.ficha : '') + (ctx.curriculo ? '\n\nCurrículo (só contexto):\n' + ctx.curriculo : '') }] });
   } catch (e) { falha = e.message; }
 
   // A NOTA FINAL é conta nossa: média das notas pelos pesos de cada pergunta.
@@ -827,6 +835,9 @@ async function avaliar(sessao, candidato, cfgA) {
   await db.update('prequal_sessions', { score: notaFinal, resultado: recomendado ? 'recomendado' : 'revisao', recommendation: recomendado ? 'avancar' : 'talvez',
     summary: avaliacao.resumo, avaliacao: avaliacao, error: falha ? 'IA (avaliação): ' + falha : null }, { id: 'eq.' + sessao.id });
   sessao.score = notaFinal; sessao.avaliacao = avaliacao;
+  // O RESUMO PARA O RECRUTADOR: curto e só com o que o candidato informou (o resto fica "Não informado")
+  sessao.resumo = vg.resumoDe(sessao, candidato, avaliacao, r && r.ficha);
+  try { await db.update('prequal_sessions', { resumo: sessao.resumo }, { id: 'eq.' + sessao.id }); } catch (e) { /* coluna ainda não criada: o resumo segue só nesta conversa */ }
   await db.update('candidates', { updated_at: agora() }, { id: 'eq.' + candidato.id });
 
   if (bloqueios.length) await registraLog('agendamento_bloqueado', sessao, { motivos: bloqueios });
@@ -855,8 +866,13 @@ const AVANCAR = 'Perfeito. Quero avançar seu perfil para uma entrevista com nos
 async function oferecerHorarios(sessao, candidato, cfgA, motivo) {
   const cfg = await config(), ctx = sessao.contexto || {};
   // os horários saem SEMPRE da agenda real, pelas regras do servidor (nunca no mesmo dia, só dia útil, sem data bloqueada)
-  const opcoes = escolheOpcoes(await horariosLivres(cfg), cfg.opcoes, motivo === 'ocupado' ? [] : ctx.oferecidos);
-  await registraLog('agendamento_tentativa', sessao, { motivo: motivo, opcoes: opcoes.length });
+  // de quem é a agenda: do recrutador responsável pela vaga (a agenda interna dele e o Google Calendar, se conectou)
+  const dono = await vg.agendaPara(sessao.job_id, cfg, { sessao_id: sessao.id });
+  const recusados = ctx.recusados || [];
+  if (recusados.length) dono.livres = dono.livres.filter(function (h) { return recusados.indexOf(h) < 0; });
+  const opcoes = escolheOpcoes(dono.livres, cfg.opcoes, motivo === 'ocupado' ? [] : ctx.oferecidos);
+  ctx.recrutador_id = dono.rec ? dono.rec.id : null;
+  await registraLog('agendamento_tentativa', sessao, { motivo: motivo, opcoes: opcoes.length, recrutador: dono.rec ? dono.rec.nome : null, falha: dono.falha || undefined });
   // "não insistir": depois de 3 rodadas de horários sem acerto, uma pessoa assume
   if (!opcoes.length || (motivo !== 'ocupado' && (Number(ctx.rodadas) || 0) >= 3)) {
     // sem horário livre (ou já tentamos três vezes): uma pessoa combina
@@ -913,24 +929,42 @@ async function turnoDeAgenda(sessao, candidato, cfgA, texto) {
 async function marcar(sessao, candidato, cfgA, inicio) {
   const cfg = await config();
   // confere de novo na hora H, pelas MESMAS regras: o horário ainda está livre e continua permitido?
-  const livre = (await horariosLivres(cfg, { todos: true })).indexOf(new Date(inicio).toISOString()) >= 0;
+  const ctx0 = sessao.contexto || {};
+  const dono = await vg.agendaPara(sessao.job_id, cfg, { todos: true, recrutador_id: ctx0.recrutador_id || undefined, sessao_id: sessao.id });
+  const livre = dono.livres.indexOf(new Date(inicio).toISOString()) >= 0;
   let evento = null;
   if (livre) {
-    try {
-      evento = await db.insert('vg_entrevistas', { candidate_id: candidato.id, job_id: sessao.job_id, session_id: sessao.id, inicio: new Date(inicio).toISOString(), duracao_min: cfg.duracao,
-        status: 'agendada', nota: sessao.score, origem: 'ia', criado_por: nomeDaIA(cfgA), responsavel_nome: sessao.iniciada_por || null });
-    } catch (e) { if (!ehDuplicado(e)) throw e; }      // o banco recusou: alguém pegou primeiro
+    const linha = { candidate_id: candidato.id, job_id: sessao.job_id, session_id: sessao.id, inicio: new Date(inicio).toISOString(), duracao_min: dono.cfg.duracao,
+      status: 'agendada', nota: sessao.score, origem: 'ia', criado_por: nomeDaIA(cfgA), responsavel_nome: dono.rec ? dono.rec.nome : (sessao.iniciada_por || null) };
+    if (dono.rec) linha.recrutador_id = dono.rec.id;
+    if (sessao.resumo) linha.resumo = sessao.resumo;
+    try { evento = await db.insert('vg_entrevistas', linha); }
+    catch (e) { if (!ehDuplicado(e)) throw e; }      // o banco recusou: alguém pegou primeiro
   }
-  if (!evento) { await registraLog('agendamento_conflito', sessao, { inicio: new Date(inicio).toISOString() }); return await oferecerHorarios(sessao, candidato, cfgA, 'ocupado'); }
+  if (!evento) {
+    // parecia livre e o banco recusou (outra pessoa pegou no mesmo segundo): esse horário não volta a ser oferecido a ele
+    if (livre) { ctx0.recusados = (ctx0.recusados || []).concat([new Date(inicio).toISOString()]).slice(-20); sessao.contexto = ctx0; }
+    await registraLog('agendamento_conflito', sessao, { inicio: new Date(inicio).toISOString(), banco: livre || undefined });
+    return await oferecerHorarios(sessao, candidato, cfgA, 'ocupado');
+  }
   // só daqui para baixo a entrevista EXISTE na agenda — a confirmação ao candidato vem depois de gravar
   await registraLog('entrevista_confirmada', sessao, { inicio: evento.inicio, entrevista_id: evento.id });
   const p = partesSP(inicio), hora = p.hm.slice(3) === '00' ? Number(p.hm.slice(0, 2)) + 'h' : Number(p.hm.slice(0, 2)) + 'h' + p.hm.slice(3);
   const ctx = sessao.contexto || {};
-  // confirmação em duas mensagens curtas, e pronto: não segue conversando sem necessidade
-  const diaSemana = (DIAS[p.dia] + (p.dia >= 1 && p.dia <= 5 ? '-feira' : '')).toLowerCase();
-  await falaEmDuas(sessao, candidato, 'Perfeito. Sua entrevista ficou agendada para ' + diaSemana + ', ' + p.ymd.slice(8, 10) + '/' + p.ymd.slice(5, 7) + ', às ' + hora + '.',
-    'Vaga: ' + ctx.vaga_titulo + '.' + (cfg.local ? ' Local: ' + String(cfg.local).replace(/[.\s]+$/, '') + '.' : '') + ' Qualquer imprevisto, pode falar comigo por aqui.', cfgA, { semEspera: true });
+  // a entrevista vai para a agenda do recrutador no Google e ele é avisado (nada disso segura a conversa se falhar)
+  try { await vg.aposAgendar(evento, candidato); } catch (e) { console.error('[vagas/aposAgendar]', e.message); }
   await db.update('prequal_sessions', { status: 'concluida', fase: 'agendada', finished_at: agora() }, { id: 'eq.' + sessao.id });
+  // A JORNADA DO CANDIDATO: confirmação, cultura, Instagram, Mídia Kit e orientações — uma mensagem por vez
+  const jor = await vg.jornada();
+  let viagem = { ok: true };
+  if (jor.passos.confirmacao.ativo) viagem = await jornada(sessao, candidato, cfgA, evento, sessao._ritmo ? sessao._ritmo.prazo + 9000 : 0, true);
+  else {
+    // confirmação curta (a mensagem de confirmação da jornada foi desligada nas configurações)
+    const diaSemana = (DIAS[p.dia] + (p.dia >= 1 && p.dia <= 5 ? '-feira' : '')).toLowerCase();
+    await falaEmDuas(sessao, candidato, 'Perfeito. Sua entrevista ficou agendada para ' + diaSemana + ', ' + p.ymd.slice(8, 10) + '/' + p.ymd.slice(5, 7) + ', às ' + hora + '.',
+      'Vaga: ' + ctx.vaga_titulo + '.' + (cfg.local ? ' Local: ' + String(cfg.local).replace(/[.\s]+$/, '') + '.' : '') + ' Qualquer imprevisto, pode falar comigo por aqui.', cfgA, { semEspera: true });
+    viagem = await jornada(sessao, candidato, cfgA, evento, sessao._ritmo ? sessao._ritmo.prazo + 9000 : 0, true);
+  }
   // o funil anda sozinho: Triagem → Entrevista (a etapa que já existia)
   const etapa = await db.selectOne('stages', { key: 'eq.entrevista', select: 'key' });
   if (etapa && candidato.stage_key === 'triagem') {
@@ -938,15 +972,83 @@ async function marcar(sessao, candidato, cfgA, inicio) {
     await db.insert('stage_history', { candidate_id: candidato.id, from_stage: 'triagem', to_stage: 'entrevista', note: 'Entrevista agendada pela ' + nomeDaIA(cfgA) + ' para ' + rotuloDoHorario(inicio, true) });
   } else await anota(candidato, 'Entrevista agendada para ' + rotuloDoHorario(inicio, true));
   await promoveFila(sessao.fone);
-  return { ok: true, agendou: evento.inicio, entrevista_id: evento.id };
+  // o candidato escreveu no meio da jornada: responde a dúvida e retoma o que falta (sem repetir o que já foi)
+  return { ok: true, agendou: evento.inicio, entrevista_id: evento.id, refazer: !!viagem.interrompida, cancelada: !!viagem.cancelada };
+}
+/* ---------------- A JORNADA DO CANDIDATO (depois de agendar) ----------------
+   Cada passo é UMA mensagem, com o seu "digitando…". Cada passo tem uma ficha única:
+   o que já foi entregue não sai de novo. Se o candidato escrever no meio, a jornada
+   para; a dúvida é respondida e só o que ainda falta é retomado.               */
+async function jornada(sessao, candidato, cfgA, entrevista, prazo, comeco) {
+  // Só continua uma jornada que ESTA versão começou. Entrevista marcada antes (que já recebeu a confirmação
+  // antiga) não tem a marca — e por isso nunca recebe nada repetido quando o candidato volta a escrever.
+  if (comeco) await vg.marcaJornada(entrevista.id);
+  else if (!(await vg.jornadaComecou(entrevista.id))) return { ok: true, enviadas: 0, completa: true };
+  const j = await vg.jornada(), cfg = await config();
+  const passos = vg.passosDaJornada(j, entrevista, candidato, sessao, cfg);
+  // remarcou (quando isso é permitido): a confirmação sai com a data nova, mas os materiais que ele já recebeu não se repetem
+  const jaRecebeu = await vg.materiaisJaEnviados(sessao.id, entrevista.id);
+  let saiu = 0;
+  for (const p of passos) {
+    const chave = 'jor:' + entrevista.id + ':' + p.chave;
+    if (p.chave !== 'confirmacao' && jaRecebeu[p.chave]) continue;
+    if (await vg.jaSaiu(chave)) continue;
+    if (prazo && Date.now() > prazo) return { ok: true, faltou: true, enviadas: saiu };          // o tempo do servidor acabou: o agendador continua
+    const viva = await db.selectOne('prequal_sessions', { id: 'eq.' + sessao.id, select: 'modo' });
+    if (viva && viva.modo === 'manual') return { ok: true, cancelada: true, enviadas: saiu };
+    // um "digitando…" curto antes de cada mensagem (com as pausas zeradas nas configurações, sai direto)
+    const pausa = (Number(cfg.fragmento_ate) || 0) > 0 ? { espera: saiu ? 900 : 0, digita: 2300 } : 0;
+    if (!(await digita(sessao, candidato, cfgA, pausa))) return { ok: true, interrompida: true, enviadas: saiu };
+    const r = await vg.umaVez(chave, 'jornada', { entrevista_id: entrevista.id }, async function () {
+      const t = await fala(Object.assign({}, sessao, { _ritmo: null }), candidato, p.texto, cfgA, { pausa: 0, semEspera: true });
+      if (!t.ok) return { ok: false, erro: t.erro };
+      if (p.arquivo) {
+        const d = await vg.mandaDocumento(candidato.phone, p.arquivo.url, p.arquivo.nome);
+        if (!d.ok) return d;
+        await registra(sessao.id, 'aurea', '[Arquivo enviado: ' + p.arquivo.nome + ']', { tipo: 'arquivo' });
+      }
+      return { ok: true };
+    });
+    if (r.status === 'enviado' && !r.repetido) saiu++;
+  }
+  return { ok: true, enviadas: saiu, completa: true };
+}
+// O agendador chama: jornada que ficou pela metade continua de onde parou (uma conversa por vez, nunca por cima de uma pessoa).
+async function continuaJornada(entrevista) {
+  const s = await db.selectOne('prequal_sessions', { id: 'eq.' + entrevista.session_id, select: '*' });
+  if (!s || s.modo === 'manual' || s.fase !== 'agendada' || (s.contexto && s.contexto.pendente_desde)) return { enviadas: 0 };
+  const ult = await ultimaMensagem(s.id);
+  if (ult && ult.role === 'candidato') return { enviadas: 0 };                                     // ele está esperando resposta: quem responde é a conversa
+  const candidato = await db.selectOne('candidates', { id: 'eq.' + s.candidate_id, select: '*' });
+  if (!candidato || !(await pegaAVez(s.id))) return { enviadas: 0 };
+  try { return await jornada(s, candidato, await aurea.config(), entrevista, Date.now() + 40000); }
+  finally { await db.update('prequal_sessions', { travada_ate: null }, { id: 'eq.' + s.id }); }
+}
+// Uma mensagem do sistema para o candidato (lembrete da entrevista). Fica registrada na conversa dele.
+async function avisaCandidato(sessaoId, candidato, texto) {
+  const r = await send.sendWhatsApp({ to: candidato.phone, text: texto, instance: await aurea.instancia(await aurea.config()) });
+  const deu = !!r && r.status === 'enviado';
+  if (sessaoId) { try { await registra(sessaoId, 'aurea', texto, deu ? null : { meta: { falhou: true } }); } catch (e) { /* o lembrete saiu; o registro é só histórico */ } }
+  return deu ? { ok: true } : { ok: false, erro: (r && r.error) || 'não enviado' };
 }
 // A conversa já terminou (agendada, em revisão, sem interesse…) e a pessoa escreveu.
 async function depoisDeEncerrada(sessao, candidato, cfgA, texto) {
   const ativa = sessao.fase === 'agendada' ? (await db.select('vg_entrevistas', { session_id: 'eq.' + sessao.id, select: '*', order: 'inicio.desc' })).filter(function (e) { return e.status === 'agendada' && new Date(e.inicio).getTime() > Date.now(); })[0] : null;
   if (ativa) {
     const ia = await interpreta(cfgA, texto, [], 'A entrevista dele JÁ está agendada para ' + rotuloDoHorario(ativa.inicio, true) + '. Ele pode querer remarcar, cancelar, confirmar ou tirar uma dúvida.');
+    const jor = await vg.jornada();
+    if (ia && (ia.intencao === 'remarcar' || ia.intencao === 'outros_horarios') && !jor.reagendar_automatico) {
+      // POLÍTICA DE NÃO REAGENDAMENTO: a IA não troca o horário. Explica, registra e passa para uma pessoa decidir.
+      await fala(sessao, candidato, vg.preenche(jor.reagendamento, { primeiro_nome: u.firstName(candidato.name) || '' }), cfgA, { semEspera: true });
+      try { await db.update('vg_entrevistas', { pedido_reagendar_em: agora(), updated_at: agora() }, { id: 'eq.' + ativa.id }); } catch (e) { /* coluna ainda não criada */ }
+      await db.update('prequal_sessions', { error: 'O candidato pediu para reagendar a entrevista — a decisão é do recrutador.' }, { id: 'eq.' + sessao.id });
+      await anota(candidato, 'Candidato pediu para reagendar a entrevista de ' + rotuloDoHorario(ativa.inicio, true) + ' — a IA não reagenda sozinha: decisão do recrutador');
+      await registraLog('reagendamento_pedido', sessao, { entrevista_id: ativa.id });
+      return { ok: true, pediu_reagendar: true };
+    }
     if (ia && (ia.intencao === 'remarcar' || ia.intencao === 'outros_horarios')) {
       await db.update('vg_entrevistas', { status: 'remarcada', updated_at: agora() }, { id: 'eq.' + ativa.id });
+      try { await vg.aposMudar(ativa, Object.assign({}, ativa, { status: 'remarcada' })); } catch (e) { /* o Google acompanha no próximo ajuste */ }
       await anota(candidato, 'Candidato pediu para remarcar a entrevista de ' + rotuloDoHorario(ativa.inicio, true));
       const ctx = sessao.contexto || {}; ctx.rodadas = 0; ctx.oferecidos = [new Date(ativa.inicio).toISOString()];
       await db.update('prequal_sessions', { contexto: ctx }, { id: 'eq.' + sessao.id }); sessao.contexto = ctx;
@@ -954,13 +1056,16 @@ async function depoisDeEncerrada(sessao, candidato, cfgA, texto) {
     }
     if (ia && ia.intencao === 'cancelar') {
       await db.update('vg_entrevistas', { status: 'cancelada', updated_at: agora() }, { id: 'eq.' + ativa.id });
+      try { await vg.aposMudar(ativa, Object.assign({}, ativa, { status: 'cancelada' })); } catch (e) { /* o Google acompanha no próximo ajuste */ }
       await db.update('prequal_sessions', { fase: 'revisao' }, { id: 'eq.' + sessao.id });
       await fala(sessao, candidato, 'Tudo bem, ' + (u.firstName(candidato.name) || '') + '. Cancelei a entrevista e avisei o time. Obrigada pelo retorno.', cfgA, { semEspera: true });
       await anota(candidato, 'Candidato cancelou a entrevista de ' + rotuloDoHorario(ativa.inicio, true) + ' — revisão do recrutador');
       return { ok: true, cancelou: true };
     }
     await fala(sessao, candidato, (ia && enxuga(ia.mensagem)) || 'Certo. Sua entrevista segue marcada para ' + rotuloDoHorario(ativa.inicio, true) + '.', cfgA, { semEspera: true });
-    return { ok: true, confirmou: true };
+    // a dúvida chegou no meio da jornada: depois de responder, retoma só o que ainda não foi enviado
+    const resto = await jornada(sessao, candidato, cfgA, ativa, sessao._ritmo ? sessao._ritmo.prazo + 9000 : 0);
+    return { ok: true, confirmou: true, refazer: !!resto.interrompida, cancelada: !!resto.cancelada };
   }
   // sem entrevista futura: não reabre nada sozinha. Avisa uma vez e deixa para o time.
   const ctx = sessao.contexto || {};
@@ -1027,7 +1132,8 @@ async function tique(forca) {
       const lembrete = s.fase === 'agendamento' ? 'Olá, ' + (u.firstName(candidato.name) || '') + '. Algum dos horários funciona para você?'
         : 'Olá, ' + (u.firstName(candidato.name) || '') + '. Conseguiu ver minha mensagem?';
       // só manda quem conseguir "carimbar" o lembrete no banco — dois painéis abertos não mandam dois
-      const meu = await db.update('prequal_sessions', { followups: (Number(s.followups) || 0) + 1 }, { id: 'eq.' + s.id, followups: 'eq.' + (Number(s.followups) || 0), status: 'eq.em_andamento' });
+      // (o relógio da espera recomeça no MESMO carimbo: outra conferência rodando junto não pode ler "já lembrei" com a espera antiga e encerrar a conversa)
+      const meu = await db.update('prequal_sessions', { followups: (Number(s.followups) || 0) + 1, aguardando_desde: agora() }, { id: 'eq.' + s.id, followups: 'eq.' + (Number(s.followups) || 0), status: 'eq.em_andamento' });
       if (!meu) continue;
       await fala(s, candidato, lembrete, cfgA, { pausa: 0 });
       lembretes++;
@@ -1147,7 +1253,7 @@ async function detalhe(params) {
     db.select('vg_entrevistas', { session_id: 'eq.' + s.id, select: '*', order: 'inicio.desc' }), db.selectOne('candidates', { id: 'eq.' + s.candidate_id, select: 'id,name,phone,role_applied,stage_key' })]);
   const ev = evs.filter(function (e) { return e.status === 'agendada'; })[0] || null, st = situacao(s, ev), ctx = s.contexto || {}, et = etapasDe(s);
   return { sessao: { etapas: et.etapas, progresso: { feitas: et.feitas, total: et.total, obrigatorias_pendentes: et.obrigatorias_pendentes }, id: s.id, candidato: candidato, vaga: ctx.vaga_titulo || (candidato && candidato.role_applied) || '', situacao: st[0], rotulo: st[1], modo: s.modo || 'ia', assumida_por: s.assumida_por || null,
-    nota: s.score == null ? null : Number(s.score), nota_minima: Number(ctx.nota_minima == null ? 7 : ctx.nota_minima), resultado: s.resultado || null, avaliacao: s.avaliacao || null,
+    nota: s.score == null ? null : Number(s.score), nota_minima: Number(ctx.nota_minima == null ? 7 : ctx.nota_minima), resultado: s.resultado || null, avaliacao: s.avaliacao || null, resumo: s.resumo || null,
     respondidas: Object.keys(ctx.respostas || {}).length, perguntas: (ctx.perguntas || []).length, iniciada_por: s.iniciada_por || '', iniciada_em: s.started_at, erro: s.error || null,
     entrevista: ev ? { id: ev.id, inicio: ev.inicio, rotulo: rotuloDoHorario(ev.inicio, true), status: ev.status } : null, pode_revisar: s.fase === 'revisao', pode_reenviar: s.status === 'erro' || (!!s.error && /^WhatsApp/.test(s.error)) },
     mensagens: msgs.map(function (m) { return { id: m.id, quem: m.role, texto: m.text, em: m.created_at, tipo: m.tipo || 'texto', audio: m.tipo === 'audio' ? { estado: (m.meta && m.meta.estado) || 'ok', segundos: (m.meta && m.meta.segundos) || null, erro: (m.meta && m.meta.erro) || null } : undefined }; }) };
@@ -1161,7 +1267,8 @@ async function rota(action, c) {
   const diz = function (r) { if (r && r.erro) return u2.fail(res, r.status || 400, r.erro); return u2.ok(res, r || {}); };
   // Quem OPERA (iniciar, assumir, agendar) é o RH. Quem CONFIGURA (perguntas, nota de corte, agenda, número) é o Dono.
   if (CONFIGURAR.indexOf(action) >= 0 && c.papel !== 'dono') return u2.fail(res, 403, 'Só o Dono (administrador) pode mudar a configuração da pré-qualificação.');
-  if (action === 'pq_painel') { try { await tique(params.conferir === '1'); } catch (e) { /* o lembrete nunca derruba a tela */ } return diz(await painel(params)); }
+  if (action === 'pq_painel') { try { await tique(params.conferir === '1'); await vg.agendador(); await vg.tique(); } catch (e) { /* o lembrete nunca derruba a tela */ } return diz(await painel(params)); }
+  if (/^pq_(rec_|jornada|kit_|google_)/.test(action)) { const feito = await vg.rota(action, c); if (feito !== null) return feito; }
   if (action === 'pq_sessao') return diz(await detalhe(params));
   if (action === 'pq_iniciar') return diz(await iniciar((await corpo()).candidate_id, autor));
   if (action === 'pq_reenviar') return diz(await tentarDeNovo((await corpo()).id));
@@ -1187,13 +1294,14 @@ async function rota(action, c) {
     const wh = await send.waWebhook(nome, u2.appUrl() + '/api/webhook?k=' + c.chaveWebhook());
     return u2.ok(res, { base64: r.base64, pairingCode: r.pairingCode, ja_conectada: !!r.ja_conectada, webhook_ok: wh.ok, webhook_erro: wh.error || null });
   }
-  if (action === 'pq_agenda') return diz(await agenda(params));
-  if (action === 'pq_entrevista_salvar') return diz(await salvaEntrevista(await corpo(), autor));
+  const quem = { papel: c.papel, uid: c.uid || null, email: c.email || '' };
+  if (action === 'pq_agenda') return diz(await vg.agendaTela(params, quem));
+  if (action === 'pq_entrevista_salvar') return diz(await vg.salvaEntrevista(await corpo(), autor, quem));
   return u2.fail(res, 404, 'Acao desconhecida: ' + action);
 }
 
 module.exports = {
   PADRAO: base.PADRAO, config, salvaConfig, roteiroDaVaga, listaVagas, vagaConfig, salvaVaga, horariosLivres, escolheOpcoes, escolhaSimples, rotuloDoHorario, partesSP,
   iniciar, abre, tentarDeNovo, sessaoDoTelefone, receber, receberSemTexto, receberAudio, processa, etapasDe, temEvidencia, jaDisse, emPartes, enxuga, pausaDaVez, novoRitmo, avaliar, oferecerHorarios, marcar, tique, promoveFila, assumir, enviarManual, revisar, encerrar,
-  painel, detalhe, agenda, salvaEntrevista, whatsRecrutamento, salvaWhatsRecrutamento, rota, situacao
+  painel, detalhe, agenda, salvaEntrevista, whatsRecrutamento, salvaWhatsRecrutamento, rota, situacao, jornada, continuaJornada, avisaCandidato
 };
