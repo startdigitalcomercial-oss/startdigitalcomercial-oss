@@ -67,6 +67,11 @@ function pqDiaLongo(iso) {
     '.pq-topo{display:flex;align-items:center;gap:16px;flex-wrap:wrap}.pq-nota{font-size:40px;font-weight:700;letter-spacing:-.03em;line-height:1;font-variant-numeric:tabular-nums;color:var(--label)}' +
     '.pq-nota small{font-size:15px;font-weight:500;color:var(--label-3);letter-spacing:0}' +
     '.pq-crit{padding:11px 0;border-top:1px solid var(--hairline)}.pq-crit:first-child{border-top:0}' +
+    '.pq-prog{height:8px;border-radius:999px;background:var(--fill-1);overflow:hidden;margin:10px 0 4px}.pq-prog i{display:block;height:100%;border-radius:999px;background:var(--accent);transition:width .4s}' +
+    '.pq-etapa{display:flex;gap:10px;align-items:flex-start;justify-content:space-between;padding:9px 0;border-top:1px solid var(--hairline);font-size:13.5px}.pq-etapa:first-of-type{border-top:0}.pq-etapa .t{min-width:0}.pq-etapa .t small{display:block;color:var(--label-3);font-size:12px;margin-top:2px}.pq-etapa .tag{flex:0 0 auto}' +
+    '.pq-liga{display:grid;gap:10px;font-size:14px}.pq-liga label{display:flex;gap:10px;align-items:flex-start;cursor:pointer}.pq-liga input{accent-color:var(--accent);width:16px;height:16px;margin-top:2px;flex:0 0 auto}.pq-liga small{display:block;color:var(--label-3);font-size:12.5px}' +
+    '.pq-bloq{display:grid;grid-template-columns:150px 1fr auto;gap:8px;align-items:center;margin-bottom:8px}@media(max-width:560px){.pq-bloq{grid-template-columns:1fr auto}.pq-bloq input[type=text]{grid-column:1/-1}}' +
+    '.pq-mon{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px}.pq-mon div{background:var(--fill-1);border-radius:10px;padding:10px 12px;font-size:12.5px;color:var(--label-2)}.pq-mon b{display:block;font-size:20px;color:var(--label);font-variant-numeric:tabular-nums}' +
     '.pq-crit-cab{display:flex;gap:10px;align-items:baseline}.pq-crit-cab b{flex:1;font-size:14px;font-weight:600;line-height:1.35}' +
     '.pq-crit-nota{flex:none;font-weight:650;font-variant-numeric:tabular-nums;font-size:14px}.pq-crit p{margin:4px 0 0;font-size:13px;line-height:1.45;color:var(--label-2)}' +
     '.pq-lista{margin:6px 0 0;padding-left:18px;font-size:14px;line-height:1.5}' +
@@ -313,7 +318,8 @@ function pqGvHtml(d) {
     (s.entrevista ? '<div style="margin-top:6px;font-size:14px"><strong>Entrevista:</strong> ' + esc(s.entrevista.rotulo) + '</div>' : '') +
     (s.modo === 'manual' && s.assumida_por ? '<div class="small muted" style="margin-top:4px">Assumida por ' + esc(s.assumida_por) + '</div>' : '') +
     '</div></div>';
-  if (s.nota !== null) h += '<p class="small muted" style="margin:10px 0 0">' + (s.resultado === 'recomendado' ? 'Recomendado para entrevista.' : (a && a.impeditivo ? 'Encaminhado para a sua análise por um ponto de atenção: ' + esc(a.impeditivo) + ' Nenhuma reprovação foi enviada.' : 'Abaixo da nota mínima: a decisão é do recrutador. Nenhuma reprovação foi enviada.')) + '</p>';
+  if (s.nota !== null && a && (a.bloqueios || []).length && !a.impeditivo) h += '<p class="small muted" style="margin:10px 0 0">' + (s.resultado === 'recomendado' ? 'Recomendado para entrevista. ' : 'Encaminhado para a sua análise: ') + esc(a.bloqueios.join(' ')) + ' Nenhuma reprovação foi enviada.</p>';
+  else if (s.nota !== null) h += '<p class="small muted" style="margin:10px 0 0">' + (s.resultado === 'recomendado' ? 'Recomendado para entrevista.' : (a && a.impeditivo ? 'Encaminhado para a sua análise por um ponto de atenção: ' + esc(a.impeditivo) + ' Nenhuma reprovação foi enviada.' : 'Abaixo da nota mínima: a decisão é do recrutador. Nenhuma reprovação foi enviada.')) + '</p>';
   if (s.erro) h += '<div class="alert alert-aviso" style="margin-top:12px">' + esc(s.erro) + '</div>';
   if (pode.operar) {
     h += '<div class="pq-acoes">';
@@ -327,6 +333,7 @@ function pqGvHtml(d) {
     h += '</div>';
   }
   h += '</div>';
+  h += pqEtapasHtml(s);
   if (a && (a.resumo || (a.criterios || []).length)) {
     h += '<div class="card"><h2>Resumo da IA</h2>' + (a.resumo ? '<p style="margin:0;font-size:14px;line-height:1.55">' + esc(a.resumo) + '</p>' : '');
     if ((a.pontos_fortes || []).length) h += '<h2 style="margin-top:16px">Pontos fortes</h2><ul class="pq-lista">' + a.pontos_fortes.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
@@ -341,7 +348,9 @@ function pqGvHtml(d) {
   h += '<details class="pq-conv"' + (s.modo === 'manual' ? ' open' : '') + '><summary>Conversa completa (' + d.mensagens.length + ' mensagen' + (d.mensagens.length === 1 ? 'm' : 's') + ')</summary><div class="pq-msgs" id="pq-msgs">' +
     (d.mensagens.length ? d.mensagens.map(function (m) {
       const quem = m.quem === 'candidato' ? 'Candidato' : (m.quem === 'humano' ? 'Recrutador' : 'Áurea (IA)');
-      return '<div class="pq-msg' + (m.quem === 'candidato' ? '' : ' nossa') + '">' + esc(m.texto) + '<small>' + quem + ' · ' + pqDia(m.em) + ' ' + pqHora(m.em) + '</small></div>';
+      const au = m.tipo === 'audio' && m.audio ? m.audio : null, dur = au && au.segundos ? ' de ' + Math.floor(au.segundos / 60) + ':' + String(au.segundos % 60).padStart(2, '0') : '';
+      const rot = au ? (au.estado === 'ok' ? 'Áudio' + dur + ' — transcrição' : (au.estado === 'transcrevendo' ? 'Áudio' + dur + ' — transcrevendo…' : 'Áudio' + dur + ' — não foi possível transcrever' + (au.erro ? ' (' + au.erro + ')' : ''))) : '';
+      return '<div class="pq-msg' + (m.quem === 'candidato' ? '' : ' nossa') + '">' + (au ? '<small style="margin:0 0 4px">' + esc(rot) + '</small>' : '') + esc(m.texto) + '<small>' + quem + ' · ' + pqDia(m.em) + ' ' + pqHora(m.em) + '</small></div>';
     }).join('') : '<p class="small muted" style="margin:6px 2px">Nenhuma mensagem ainda.</p>') + '</div>' +
     (s.modo === 'manual' && pode.operar ? '<div class="pq-escreve"><textarea id="pq-texto" placeholder="Escreva para o candidato… (sai pelo WhatsApp de recrutamento)" maxlength="1500"></textarea><button class="btn btn-sm" id="pq-enviar">Enviar</button></div>' : '') +
     '</details>' +
@@ -507,6 +516,20 @@ function pqListaLe() {
 }
 
 /* ---- configurações ---- */
+// O PROGRESSO da pré-qualificação: em que etapa o candidato está (atualiza sozinho, junto com a ficha).
+const PQ_ETAPA = { concluida: ['Concluída', 'tag-verde'], respondida: ['Respondida', 'tag-azul'], aguardando: ['Aguardando resposta', 'tag-ambar'], esclarecer: ['Precisa esclarecer', 'tag-ambar'], pendente: ['Pendente', 'pq-neutra'] };
+function pqEtapasHtml(s) {
+  if (!s.etapas || !s.progresso) return '';
+  const g = s.progresso, pct = g.total ? Math.round(g.feitas / g.total * 100) : 0;
+  return '<div class="card" id="pq-etapas"><h2>Pré-qualificação: ' + g.feitas + ' de ' + g.total + ' etapas concluídas</h2>' +
+    '<div class="pq-prog" role="img" aria-label="' + pct + '% das etapas concluídas"><i style="width:' + pct + '%"></i></div>' +
+    (g.obrigatorias_pendentes ? '<p class="small muted" style="margin:0 0 6px">' + g.obrigatorias_pendentes + (g.obrigatorias_pendentes === 1 ? ' pergunta obrigatória ainda sem resposta' : ' perguntas obrigatórias ainda sem resposta') + '. A entrevista só é agendada sozinha com todas respondidas.</p>' : '') +
+    s.etapas.map(function (e) {
+      const st = e.dispensada ? ['Não foi preciso', 'pq-neutra'] : (PQ_ETAPA[e.status] || PQ_ETAPA.pendente);
+      return '<div class="pq-etapa"><div class="t">' + esc(e.titulo) + (e.obrigatoria ? '' : ' <span style="color:var(--label-3)">(opcional)</span>') +
+        (e.resposta ? '<small>' + esc(e.resposta) + (e.nota !== null && e.nota !== undefined ? ' · nota ' + pqNota(e.nota) : '') + '</small>' : '') + '</div><span class="tag ' + st[1] + '">' + st[0] + '</span></div>';
+    }).join('') + '</div>';
+}
 async function pqConfig() {
   const corpo = document.getElementById('pq-corpo');
   let d;
@@ -523,22 +546,49 @@ async function pqConfig() {
     (pode ? '<div class="row row-wrap" style="margin-top:12px;align-items:flex-end"><div class="field" style="margin:0;flex:1;min-width:200px"><label for="pq-inst">Nome da conexão</label><input type="text" id="pq-inst" maxlength="40" value="' + esc(w.instancia || 'start-vagas') + '" placeholder="start-vagas"></div>' +
       '<button class="btn btn-sm" id="pq-conectar">' + (w.propria ? 'Gerar QR Code de novo' : 'Conectar número de recrutamento') + '</button>' +
       (w.propria ? '<button class="btn btn-sm btn-ghost" id="pq-principal">Voltar a usar o principal</button>' : '') + '</div>' : '') + '</div>' +
-    '<div class="card"><h2>Disponibilidade para entrevistas</h2><p class="sub">A IA só oferece horários dentro destes períodos e que estejam livres na Agenda. Horário de Brasília.</p><div class="pq-disp">' +
-    [1, 2, 3, 4, 5, 6, 0].map(function (dia) {
+    '<div class="card" id="pq-agendamento"><h2>Agendamento</h2><p class="sub">A IA só oferece horários dentro destes períodos, que estejam livres na Agenda e que respeitem as regras abaixo. Ela <strong>nunca</strong> marca para o mesmo dia, nem para sábado, domingo ou data bloqueada. Horário de Brasília.</p><div class="pq-disp">' +
+    [1, 2, 3, 4, 5].map(function (dia) {
       const f = (c.disponibilidade || {})[dia] || [], on = f.length > 0, f1 = f[0] || ['09:00', '12:00'], f2 = f[1] || ['', ''];
       return '<label><input type="checkbox" data-dia="' + dia + '"' + (on ? ' checked' : '') + tr + '> ' + PQ_DIAS[dia] + '</label><div class="faixas" data-faixas="' + dia + '">' +
         '<span><input type="time" data-f="0a" value="' + f1[0] + '"' + tr + ' aria-label="Início"> até <input type="time" data-f="0b" value="' + f1[1] + '"' + tr + ' aria-label="Fim"></span>' +
         '<span>e <input type="time" data-f="1a" value="' + f2[0] + '"' + tr + ' aria-label="Início do segundo período"> até <input type="time" data-f="1b" value="' + f2[1] + '"' + tr + ' aria-label="Fim do segundo período"></span></div>';
     }).join('') + '</div>' +
     '<div class="pq-grade" style="margin-top:18px"><div class="field" style="margin:0"><label for="pq-dur">Duração da entrevista</label><select id="pq-dur"' + tr + '>' +
-    [15, 20, 30, 45, 60, 90].map(function (m) { return '<option value="' + m + '"' + (m === c.duracao ? ' selected' : '') + '>' + m + ' minutos</option>'; }).join('') + '</select></div>' +
-    num('pq-opcoes', 'Horários oferecidos por vez', c.opcoes, 2, 5) + num('pq-antec', 'Antecedência mínima (horas)', c.antecedencia_horas, 0, 72) + num('pq-dias', 'Agendar até quantos dias à frente', c.dias_a_frente, 1, 45) + '</div>' +
+    [15, 30, 45, 60].concat([15, 30, 45, 60].indexOf(c.duracao) < 0 ? [c.duracao] : []).map(function (m) { return '<option value="' + m + '"' + (m === c.duracao ? ' selected' : '') + '>' + m + ' minutos</option>'; }).join('') + '</select></div>' +
+    '<div class="field" style="margin:0"><label for="pq-antec">Antecedência mínima</label><select id="pq-antec"' + tr + '>' + [1, 2, 3, 4, 5].map(function (n) { return '<option value="' + n + '"' + (n === c.antecedencia_dias_uteis ? ' selected' : '') + '>A partir de ' + n + (n === 1 ? ' dia útil' : ' dias úteis') + '</option>'; }).join('') + '</select><div class="hint">Mesmo dia não existe: sexta + 1 dia útil = segunda.</div></div>' +
+    '<div class="field" style="margin:0"><label for="pq-folga">Intervalo entre entrevistas</label><select id="pq-folga"' + tr + '>' + [0, 5, 10, 15, 20, 30, 45, 60].concat([0, 5, 10, 15, 20, 30, 45, 60].indexOf(c.intervalo_min) < 0 ? [c.intervalo_min] : []).map(function (n) { return '<option value="' + n + '"' + (n === c.intervalo_min ? ' selected' : '') + '>' + (n ? n + ' minutos' : 'Sem intervalo') + '</option>'; }).join('') + '</select></div>' +
+    num('pq-opcoes', 'Horários oferecidos por vez', c.opcoes, 2, 5) + num('pq-dias', 'Agendar até quantos dias à frente', c.dias_a_frente, 1, 45) + '</div>' +
+    '<h2 style="margin-top:20px">Datas bloqueadas</h2><p class="sub">Feriados, recessos, confraternizações, reuniões internas. Nesses dias a IA não oferece horário — e eles não contam como dia útil.</p>' +
+    '<div id="pq-bloqs">' + (c.datas_bloqueadas || []).map(function (b) { return pqBloqHtml(b, tr); }).join('') + '</div>' +
+    (pode ? '<button type="button" class="btn btn-sm btn-ghost" id="pq-bloq-mais">+ Bloquear uma data</button>' : ((c.datas_bloqueadas || []).length ? '' : '<p class="small muted" style="margin:0">Nenhuma data bloqueada.</p>')) +
     '<div class="field" style="margin:14px 0 0"><label for="pq-local">Onde é a entrevista <span style="font-weight:400;color:var(--label-3)">(vai na mensagem de confirmação)</span></label><input type="text" id="pq-local" maxlength="300" value="' + esc(c.local) + '" placeholder="Ex.: presencial, na Start Digital — Av. Exemplo, 100, Praia Grande"' + tr + '></div></div>' +
     '<div class="card"><h2>Quando o candidato não responde</h2><p class="sub">A IA manda um lembrete e, se o silêncio continuar, marca “Sem resposta”. Ela nunca fica insistindo.</p><div class="pq-grade">' +
     num('pq-fup', 'Lembrete depois de (horas)', c.followup_horas, 1, 168) + num('pq-fupn', 'Quantos lembretes', c.followups, 0, 2, '0 = nenhum') + num('pq-sem', '“Sem resposta” depois de mais (horas)', c.sem_resposta_horas, 1, 336) +
     num('pq-de', 'Lembretes a partir das (hora)', c.falar_de, 0, 23) + num('pq-ate', 'Lembretes até as (hora)', c.falar_ate, 1, 24) + '</div>' +
-    (pode ? '<div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn btn-sm" id="pq-cfg-salvar">Salvar configurações</button></div>' : '') + '</div>';
+    '</div>' +
+    '<div class="card" id="pq-comportamento"><h2>Comportamento da IA</h2><p class="sub">Quem controla o tempo e as travas é o sistema, não o texto da IA. Depois que o candidato escreve, ela espera em silêncio, mostra “digitando…” e só então responde.</p><div class="pq-grade">' +
+    num('pq-et', 'Texto: espera antes de digitar (s)', c.espera_texto, 0, 60) + num('pq-dt', 'Texto: tempo “digitando…” (s)', c.digitacao_texto, 0, 30, 'A resposta sai aos <strong id="pq-soma-t">' + (c.espera_texto + c.digitacao_texto) + '</strong> segundos.') +
+    num('pq-ea', 'Áudio: espera antes de digitar (s)', c.espera_audio, 0, 60) + num('pq-da', 'Áudio: tempo “digitando…” (s)', c.digitacao_audio, 0, 30, 'A resposta sai perto dos <strong id="pq-soma-a">' + (c.espera_audio + c.digitacao_audio) + '</strong> segundos.') +
+    num('pq-fd', 'Entre mensagens: de (s)', c.fragmento_de, 0, 30) + num('pq-fa', 'Entre mensagens: até (s)', c.fragmento_ate, 0, 30, 'Sorteado a cada mensagem.') +
+    '<div class="field" style="margin:0"><label for="pq-frag">Mensagens por resposta</label><select id="pq-frag"' + tr + '>' + [[1, 'Sempre uma só (sem fragmentar)'], [2, 'Até 2 mensagens curtas'], [3, 'Até 3 mensagens curtas']].map(function (o) { const at = c.fragmentar === false ? 1 : c.max_fragmentos; return '<option value="' + o[0] + '"' + (o[0] === at ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select><div class="hint">A IA decide quando vale a pena dividir.</div></div></div>' +
+    '<div class="pq-liga" style="margin-top:18px">' +
+      pqLiga('pq-l-audio', c.audio, tr, 'Interpretar áudios', d.transcricao && d.transcricao.pronta ? 'A IA ouve o áudio (transcrição por ' + esc(d.transcricao.servico === 'personalizado' ? 'serviço próprio' : d.transcricao.servico) + ') e responde ao conteúdo. O arquivo de áudio não é guardado: só a transcrição.' : '<span style="color:var(--red)">Falta configurar a chave do serviço de transcrição (variável TRANSCRICAO_API_KEY na Vercel).</span> Enquanto isso, a IA pede que o candidato escreva.') +
+      pqLiga('pq-l-dup', c.anti_duplicadas, tr, 'Proteção contra mensagens duplicadas', 'A mesma mensagem recebida duas vezes é processada uma só, e a mesma frase não é enviada de novo por falha.') +
+      pqLiga('pq-l-auto', c.agendamento_automatico, tr, 'Agendamento automático', 'Com todas as etapas obrigatórias respondidas, interesse confirmado e nota no mínimo, a IA oferece os horários. Desligado, quem combina é o recrutador.') +
+      pqLiga('pq-l-obr', c.exigir_obrigatorias, tr, 'Exigir todas as etapas obrigatórias', 'Sem todas respondidas, ninguém é agendado sozinho: vai para a revisão do recrutador.') +
+      '<label style="cursor:default"><input type="checkbox" checked disabled><span>Agendamento no mesmo dia: bloqueado<small>Regra fixa do sistema.</small></span></label>' +
+      '<label style="cursor:default"><input type="checkbox" checked disabled><span>Agendamento em sábado e domingo: bloqueado<small>Regra fixa do sistema.</small></span></label>' +
+    '</div>' +
+    (pode ? '<div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn btn-sm" id="pq-cfg-salvar">Salvar configurações</button></div>' : '') + '</div>' +
+    '<div class="card" id="pq-monitor"><div class="row row-wrap" style="justify-content:space-between;align-items:center;gap:10px"><h2 style="margin:0">Monitoramento</h2><button type="button" class="btn btn-sm btn-ghost" id="pq-mon-atualiza">Atualizar</button></div><p class="sub">O que aconteceu nos últimos 7 dias, para achar gargalo sem abrir conversa por conversa.</p><div id="pq-mon-corpo"><div class="loading-page">Carregando…</div></div></div>';
+  pqMonitor();
+  document.getElementById('pq-mon-atualiza').addEventListener('click', pqMonitor);
   if (!pode) return;
+  const soma = function () { const v = function (id) { return Number(document.getElementById(id).value) || 0; }; document.getElementById('pq-soma-t').textContent = v('pq-et') + v('pq-dt'); document.getElementById('pq-soma-a').textContent = v('pq-ea') + v('pq-da'); };
+  ['pq-et', 'pq-dt', 'pq-ea', 'pq-da'].forEach(function (id) { document.getElementById(id).addEventListener('input', soma); });
+  const ligaBloq = function () { document.querySelectorAll('#pq-bloqs [data-bloq-x]').forEach(function (b) { b.onclick = function () { b.closest('.pq-bloq').remove(); }; }); };
+  ligaBloq();
+  document.getElementById('pq-bloq-mais').addEventListener('click', function () { document.getElementById('pq-bloqs').insertAdjacentHTML('beforeend', pqBloqHtml({ data: '', motivo: '' }, '')); ligaBloq(); });
   document.getElementById('pq-cfg-salvar').addEventListener('click', async function () {
     const disp = {};
     document.querySelectorAll('.pq-disp input[data-dia]').forEach(function (cx) {
@@ -552,8 +602,12 @@ async function pqConfig() {
     const n = function (id) { return Number(document.getElementById(id).value); };
     this.disabled = true;
     try {
-      await api('pq_config_salvar', { body: { disponibilidade: disp, duracao: n('pq-dur'), opcoes: n('pq-opcoes'), antecedencia_horas: n('pq-antec'), dias_a_frente: n('pq-dias'), local: document.getElementById('pq-local').value,
-        followup_horas: n('pq-fup'), followups: n('pq-fupn'), sem_resposta_horas: n('pq-sem'), falar_de: n('pq-de'), falar_ate: n('pq-ate') } });
+      const ligado = function (id) { return document.getElementById(id).checked; }, frag = n('pq-frag');
+      const bloqs = Array.prototype.map.call(document.querySelectorAll('#pq-bloqs .pq-bloq'), function (l) { return { data: l.querySelector('input[type=date]').value, motivo: l.querySelector('input[type=text]').value }; }).filter(function (b) { return b.data; });
+      await api('pq_config_salvar', { body: { disponibilidade: disp, duracao: n('pq-dur'), opcoes: n('pq-opcoes'), antecedencia_dias_uteis: n('pq-antec'), intervalo_min: n('pq-folga'), datas_bloqueadas: bloqs, dias_a_frente: n('pq-dias'), local: document.getElementById('pq-local').value,
+        followup_horas: n('pq-fup'), followups: n('pq-fupn'), sem_resposta_horas: n('pq-sem'), falar_de: n('pq-de'), falar_ate: n('pq-ate'),
+        espera_texto: n('pq-et'), digitacao_texto: n('pq-dt'), espera_audio: n('pq-ea'), digitacao_audio: n('pq-da'), fragmento_de: n('pq-fd'), fragmento_ate: n('pq-fa'), fragmentar: frag > 1, max_fragmentos: Math.max(1, frag),
+        audio: ligado('pq-l-audio'), anti_duplicadas: ligado('pq-l-dup'), agendamento_automatico: ligado('pq-l-auto'), exigir_obrigatorias: ligado('pq-l-obr') } });
       toast('Configurações salvas');
     } catch (e) { toast(e.message, true); }
     this.disabled = false;
@@ -577,6 +631,26 @@ async function pqConfig() {
     if (!confirm('Voltar a usar o WhatsApp principal do sistema para falar com os candidatos?')) return;
     try { await api('pq_whats_salvar', { body: { instancia: '' } }); toast('Usando o WhatsApp principal'); pqConfig(); } catch (e) { toast(e.message, true); }
   });
+}
+
+function pqLiga(id, ligado, tr, titulo, texto) { return '<label><input type="checkbox" id="' + id + '"' + (ligado ? ' checked' : '') + tr + '><span>' + titulo + '<small>' + texto + '</small></span></label>'; }
+function pqBloqHtml(b, tr) {
+  return '<div class="pq-bloq"><input type="date" value="' + esc(b.data || '') + '" aria-label="Data bloqueada"' + tr + '><input type="text" maxlength="80" value="' + esc(b.motivo || '') + '" placeholder="Motivo (feriado, recesso, reunião interna…)" aria-label="Motivo"' + tr + '>' +
+    (tr ? '' : '<button type="button" class="btn btn-sm btn-ghost" data-bloq-x aria-label="Remover esta data">Remover</button>') + '</div>';
+}
+// O diário técnico: quantas vezes cada coisa aconteceu e as ocorrências mais recentes.
+async function pqMonitor() {
+  const alvo = document.getElementById('pq-mon-corpo');
+  if (!alvo) return;
+  let d;
+  try { d = await api('pq_monitor'); } catch (e) { alvo.innerHTML = '<div class="alert alert-erro">' + esc(e.message) + '</div>'; return; }
+  if (!document.getElementById('pq-mon-corpo')) return;
+  if (d.indisponivel) { alvo.innerHTML = '<p class="small muted" style="margin:0">O diário técnico ainda não está disponível neste servidor.</p>'; return; }
+  const det = function (x) { const o = x.detalhe || {}; return Object.keys(o).filter(function (k) { return o[k] !== null && o[k] !== '' && typeof o[k] !== 'object'; }).map(function (k) { return k.replace(/_/g, ' ') + ': ' + o[k]; }).concat(Array.isArray(o.motivos) ? o.motivos : []).join(' · '); };
+  alvo.innerHTML = '<div class="pq-mon">' + d.contagem.map(function (c) { return '<div><b>' + c.quantidade + '</b>' + esc(c.nome) + '</div>'; }).join('') + '</div>' +
+    (d.recentes.length ? '<details style="margin-top:14px"><summary style="cursor:pointer;font-weight:500;font-size:14px">Ver as ' + d.recentes.length + ' ocorrências mais recentes</summary><div style="overflow-x:auto;margin-top:10px"><table class="tbl" style="min-width:520px"><thead><tr><th>Quando</th><th>O quê</th><th>Candidato</th><th>Detalhe</th></tr></thead><tbody>' +
+      d.recentes.map(function (x) { return '<tr><td style="white-space:nowrap">' + pqDia(x.em) + ' ' + pqHora(x.em) + '</td><td>' + esc(x.nome) + '</td><td>' + esc(x.candidato || '—') + '</td><td class="small muted">' + esc(det(x)) + '</td></tr>'; }).join('') + '</tbody></table></div></details>'
+      : '<p class="small muted" style="margin:12px 0 0">Nenhuma ocorrência registrada nos últimos 7 dias.</p>');
 }
 
 /* ============================================================
