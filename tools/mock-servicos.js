@@ -176,7 +176,11 @@ const server = http.createServer(async function (req, res) {
         return m;
       });
       global.__avaliacao = { texto: texto, system: sys };
-      return json({ content: [{ type: 'tool_use', name: tool.name, input: { criterios: criterios, resumo: 'Resumo da conversa (teste).',
+      // a ficha objetiva: so o que esta escrito na conversa (o que nao esta, "Nao informado")
+      const ficha = { cidade: (texto.match(/Cidade: ([^\n]+)/) || [])[1] || 'Não informado', empregado: /\[empregado\]/.test(texto) ? 'sim' : (/\[desempregado\]/.test(texto) ? 'nao' : 'nao_informado'),
+        pretensao_salarial: (texto.match(/R\$ ?[\d.]+,\d\d/) || ['Não informado'])[0], tempo_experiencia: (texto.match(/\d+ anos? [^\n.,]{0,30}/) || ['Não informado'])[0].trim(),
+        principais_experiencias: /Empresa Exemplo/.test(texto) ? ['SDR na Empresa Exemplo'] : [], disponibilidade_inicio: /começar já/.test(texto) ? 'imediata' : 'Não informado' };
+      return json({ content: [{ type: 'tool_use', name: tool.name, input: { ficha: ficha, criterios: criterios, resumo: 'Resumo da conversa (teste).',
         pontos_fortes: ['Comunicação clara'], pontos_aprofundar: ['Confirmar resultados em entrevista'],
         impeditivo: /s[oó] consigo remoto/i.test(texto) ? 'A vaga é presencial e ele só consegue trabalhar remoto.' : null } }] });
     }
@@ -379,11 +383,48 @@ const server = http.createServer(async function (req, res) {
   // ---------------- Evolution ----------------
   if (url.pathname === '/__ultimo-zap') return json(global.__zap || {});
   if (url.pathname === '/__ultima-midia') return json(global.__zapMidia || {});
+  if (url.pathname === '/__midias') { if (url.searchParams.get('limpar')) global.__midias = []; return json(global.__midias || []); }
+  // ---------- GOOGLE CALENDAR DE MENTIRA (para os testes das Vagas) ----------
+  // Guarda os compromissos na memoria. O mesmo numero de compromisso duas vezes da 409, como o Google de verdade.
+  if (url.pathname === '/__google') {
+    const g = global.__google = global.__google || { eventos: {}, busy: [], falha: '', pedidos: [] };
+    if (url.searchParams.get('limpar')) { g.eventos = {}; g.busy = []; g.falha = ''; g.pedidos = []; }
+    if (req.method === 'POST') { if (body.busy) g.busy = body.busy; if (body.falha !== undefined) g.falha = body.falha; }
+    return json(g);
+  }
+  if (url.pathname.indexOf('/google/') === 0) {
+    const g = global.__google = global.__google || { eventos: {}, busy: [], falha: '', pedidos: [] };
+    const rota = url.pathname.replace('/google', '');
+    g.pedidos.push(req.method + ' ' + rota);
+    if (rota === '/token') {
+      if (g.falha === 'token') { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'invalid_grant' })); }
+      const forma = new URLSearchParams(req._cru || '');
+      return json({ access_token: 'acesso-' + Date.now(), refresh_token: forma.get('grant_type') === 'authorization_code' ? 'renovacao-de-teste' : undefined, expires_in: 3600, scope: 'calendar.events calendar.freebusy' });
+    }
+    if (rota === '/userinfo') return json({ email: 'recrutador@exemplo.test' });
+    if (rota === '/revoke') return json({});
+    if (g.falha === 'api') { res.writeHead(500, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'fora do ar' } })); }
+    if (rota === '/calendar/v3/freeBusy') return json({ calendars: { primary: { busy: g.busy } } });
+    const base = '/calendar/v3/calendars/primary/events';
+    if (rota === base && req.method === 'POST') {
+      if (g.eventos[body.id]) { res.writeHead(409, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'The requested identifier already exists.' } })); }
+      g.eventos[body.id] = body; return json(body);
+    }
+    if (rota.indexOf(base + '/') === 0) {
+      const id = rota.slice(base.length + 1);
+      if (!g.eventos[id]) { res.writeHead(req.method === 'DELETE' ? 410 : 404, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'nao existe' } })); }
+      if (req.method === 'DELETE') { delete g.eventos[id]; res.writeHead(204); return res.end(); }
+      g.eventos[id] = Object.assign({}, g.eventos[id], body); return json(g.eventos[id]);
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' }); return res.end('{}');
+  }
   if (url.pathname.indexOf('/message/sendMedia/') === 0) {
     global.__zapMidia = {
       instancia: decodeURIComponent(url.pathname.split('/message/sendMedia/')[1] || ''),
-      number: body.number, mediatype: body.mediatype, media: body.media, caption: body.caption
+      number: body.number, mediatype: body.mediatype, media: body.media, caption: body.caption, fileName: body.fileName, em: Date.now()
     };
+    (global.__midias = global.__midias || []).push(global.__zapMidia);
+    if (global.__midias.length > 100) global.__midias.shift();
     return json({ key: { id: 'mock-midia-' + Math.random().toString(36).slice(2, 9) } });
   }
   if (url.pathname.indexOf('/message/sendText/') === 0) {
