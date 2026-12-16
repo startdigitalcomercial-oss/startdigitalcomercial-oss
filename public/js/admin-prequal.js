@@ -334,6 +334,7 @@ function pqGvHtml(d) {
   }
   h += '</div>';
   h += pqEtapasHtml(s);
+  if (typeof vrResumoHtml === 'function') h += vrResumoHtml(s);            // o resumo objetivo (cidade, pretensão, experiência…)
   if (a && (a.resumo || (a.criterios || []).length)) {
     h += '<div class="card"><h2>Resumo da IA</h2>' + (a.resumo ? '<p style="margin:0;font-size:14px;line-height:1.55">' + esc(a.resumo) + '</p>' : '');
     if ((a.pontos_fortes || []).length) h += '<h2 style="margin-top:16px">Pontos fortes</h2><ul class="pq-lista">' + a.pontos_fortes.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>';
@@ -412,7 +413,8 @@ async function carregaVgPrequal() {
   const el = document.getElementById('pq-pagina');
   if (!el) return;
   el.innerHTML = '<div class="pq-inds" id="pq-inds"></div>' +
-    '<div class="segmented" style="margin-bottom:16px" id="pq-abas"><button data-pq-aba="perguntas">Perguntas por vaga</button><button data-pq-aba="config">Configurações</button></div>' +
+    '<div class="segmented" style="margin-bottom:16px" id="pq-abas"><button data-pq-aba="perguntas">Perguntas por vaga</button><button data-pq-aba="config">Configurações</button>' +
+    (typeof vrJornada === 'function' ? '<button data-pq-aba="jornada">Jornada do candidato</button><button data-pq-aba="integra">Integrações</button>' : '') + '</div>' +
     '<div id="pq-corpo"><div class="loading-page">Carregando…</div></div>';
   pqPintaInds(); pqLigaRelogio(); pqAtualiza(true);
   el.querySelectorAll('[data-pq-aba]').forEach(function (b) { b.addEventListener('click', function () { PQ.aba = b.dataset.pqAba; pqAbaDesenha(); }); });
@@ -420,6 +422,8 @@ async function carregaVgPrequal() {
 }
 function pqAbaDesenha() {
   document.querySelectorAll('#pq-abas button').forEach(function (b) { b.classList.toggle('on', b.dataset.pqAba === PQ.aba); });
+  if (PQ.aba === 'jornada' && typeof vrJornada === 'function') return vrJornada();
+  if (PQ.aba === 'integra' && typeof vrIntegracoes === 'function') return vrIntegracoes();
   if (PQ.aba === 'config') pqConfig(); else pqPerguntas();
 }
 const pqSoDono = '<div class="alert alert-info" style="margin-bottom:14px">Você pode consultar. Só o Dono (administrador) altera estas configurações.</div>';
@@ -657,64 +661,7 @@ async function pqMonitor() {
    4. PÁGINA AGENDA (entrevistas)
    ============================================================ */
 const PQ_ST = { agendada: ['Agendada', 'tag-verde'], realizada: ['Realizada', 'tag-azul'], nao_compareceu: ['Não compareceu', 'tag-vermelho'], cancelada: ['Cancelada', 'pq-neutra'], remarcada: ['Remarcada', 'pq-neutra'] };
-async function carregaVgAgenda() {
-  const el = document.getElementById('pq-agenda');
-  if (!el) return;
-  el.innerHTML = '<div class="row row-wrap" style="padding:18px 0 0;justify-content:space-between"><div class="segmented" id="pq-ag-f">' +
-    '<button data-f="proximas">Próximas</button><button data-f="passadas">Anteriores</button><button data-f="todas">Todas</button></div>' +
-    (pqPode().operar ? '<button class="btn btn-sm" id="pq-ag-novo">+ Agendar entrevista</button>' : '') + '</div>' +
-    '<div id="pq-ag-lista"><div class="loading-page">Carregando…</div></div>' +
-    '<p class="small muted" style="margin:18px 2px 40px">Esta é a agenda de entrevistas de candidatos. Ela já guarda o necessário para, no futuro, sincronizar com o Google Calendar — sem criar uma segunda agenda.</p>';
-  el.querySelectorAll('#pq-ag-f button').forEach(function (b) { b.addEventListener('click', function () { PQ.agFiltro = b.dataset.f; pqAgDesenha(); }); });
-  const novo = document.getElementById('pq-ag-novo');
-  if (novo) novo.addEventListener('click', function () { pqAgModal(null); });
-  pqLigaRelogio();
-  await pqAgCarrega(false);
-}
-async function pqAgCarrega(quieto) {
-  if (!document.getElementById('pq-ag-lista')) return;
-  try { PQ.agenda = await api('pq_agenda'); }
-  catch (e) { if (!quieto) document.getElementById('pq-ag-lista').innerHTML = '<div class="alert alert-erro" style="margin-top:16px">' + esc(e.message) + '</div>'; return; }
-  pqAgDesenha();
-}
-function pqAgDesenha() {
-  const alvo = document.getElementById('pq-ag-lista');
-  if (!alvo || !PQ.agenda) return;
-  document.querySelectorAll('#pq-ag-f button').forEach(function (b) { b.classList.toggle('on', b.dataset.f === PQ.agFiltro); });
-  const agora = Date.now() - 3600000, pode = pqPode().operar;
-  let evs = PQ.agenda.eventos.slice();
-  if (PQ.agFiltro === 'proximas') evs = evs.filter(function (e) { return new Date(e.inicio).getTime() >= agora && e.status === 'agendada'; });
-  if (PQ.agFiltro === 'passadas') evs = evs.filter(function (e) { return new Date(e.inicio).getTime() < agora || e.status !== 'agendada'; }).reverse();
-  if (!evs.length) {
-    alvo.innerHTML = '<div class="card" style="margin-top:16px"><p class="sub" style="margin:0">' + (PQ.agFiltro === 'proximas' ? 'Nenhuma entrevista marcada. Quando um candidato passa na pré-qualificação, a IA agenda aqui sozinha.' : 'Nada por aqui.') + '</p></div>';
-    return;
-  }
-  let dia = '', h = '';
-  evs.forEach(function (e) {
-    const d = pqYmd(e.inicio);
-    if (d !== dia) { dia = d; h += '<div class="pq-ag-dia">' + esc(pqDiaLongo(e.inicio)) + '</div>'; }
-    const st = PQ_ST[e.status] || [e.status, 'pq-neutra'], passou = new Date(e.inicio).getTime() < Date.now();
-    h += '<div class="pq-ev"><div class="pq-ev-h">' + pqHora(e.inicio) + '<small>' + e.duracao + ' min</small></div><div style="min-width:0">' +
-      '<button class="pq-ev-n" data-cand="' + e.candidate_id + '">' + esc(e.candidato) + '</button>' +
-      '<div class="pq-ev-s">' + esc(e.vaga || 'sem vaga') + (e.telefone ? ' · ' + esc(e.telefone) : '') + (e.responsavel ? ' · com ' + esc(e.responsavel) : '') + (e.origem === 'ia' ? ' · agendada pela IA' : '') + '</div>' +
-      (e.observacoes ? '<div class="pq-ev-s">' + esc(e.observacoes) + '</div>' : '') + '</div><div class="pq-ev-b">' +
-      (e.nota !== null ? '<span class="tag pq-neutra" title="Nota da pré-qualificação">Nota ' + pqNota(e.nota) + '</span>' : '') + '<span class="tag ' + st[1] + '">' + st[0] + '</span>' +
-      (pode && e.status === 'agendada' ? (passou ? '<button class="pq-mini" data-ev="' + e.id + '" data-st="realizada">Realizada</button><button class="pq-mini" data-ev="' + e.id + '" data-st="nao_compareceu">Não compareceu</button>' : '') +
-        '<button class="pq-mini" data-ev="' + e.id + '" data-editar>Alterar</button>' : '') + '</div></div>';
-  });
-  alvo.innerHTML = h;
-  alvo.querySelectorAll('[data-cand]').forEach(function (b) { b.addEventListener('click', function () { abreCandidato(b.dataset.cand); }); });
-  alvo.querySelectorAll('[data-st]').forEach(function (b) {
-    b.addEventListener('click', async function () {
-      b.disabled = true;
-      try { await api('pq_entrevista_salvar', { body: { id: b.dataset.ev, status: b.dataset.st } }); toast('Entrevista atualizada'); } catch (e) { toast(e.message, true); }
-      pqAgCarrega(true); pqAtualiza(true);
-    });
-  });
-  alvo.querySelectorAll('[data-editar]').forEach(function (b) {
-    b.addEventListener('click', function () { pqAgModal(PQ.agenda.eventos.find(function (e) { return e.id === b.dataset.ev; })); });
-  });
-}
+// A tela da Agenda (filtros, números, ficha resumida e ações rápidas) mora no admin-vagas-rec.js.
 // horários livres agrupados por dia, para o seletor
 function pqHorariosHtml(livres, atual) {
   const dias = {};
@@ -722,39 +669,4 @@ function pqHorariosHtml(livres, atual) {
   return '<option value="">' + (atual ? 'Manter ' + pqDia(atual) + ' às ' + pqHora(atual) : 'Escolha um horário livre…') + '</option>' + Object.keys(dias).sort().map(function (d) {
     return '<optgroup label="' + esc(pqDiaLongo(dias[d][0])) + '">' + dias[d].map(function (h) { return '<option value="' + h + '">' + pqHora(h) + '</option>'; }).join('') + '</optgroup>';
   }).join('');
-}
-async function pqAgModal(ev) {
-  const livres = (PQ.agenda && PQ.agenda.livres) || [];
-  let candidatos = '';
-  if (!ev) {
-    if (!(BOARD.candidates || []).length) { try { BOARD = await api('board'); } catch (e) { return toast(e.message, true); } }
-    candidatos = '<div class="field"><label for="pq-ev-cand">Candidato</label><select id="pq-ev-cand"><option value="">Escolha…</option>' +
-      BOARD.candidates.slice().sort(function (a, b) { return String(a.name).localeCompare(String(b.name)); }).map(function (c) {
-        return '<option value="' + c.id + '">' + esc(c.name) + (c.role_applied ? ' — ' + esc(c.role_applied) : '') + '</option>';
-      }).join('') + '</select></div>';
-  }
-  const f = pqModal('<h3>' + (ev ? 'Alterar entrevista' : 'Agendar entrevista') + '</h3><p class="sub">' + (ev ? esc(ev.candidato) + ' · ' + esc(ev.rotulo) : 'A duração é de ' + ((PQ.agenda && PQ.agenda.duracao) || 30) + ' minutos.') + '</p>' + candidatos +
-    '<div class="field"><label for="pq-ev-h">' + (ev ? 'Novo horário' : 'Horário') + '</label><select id="pq-ev-h">' + pqHorariosHtml(livres, ev && ev.inicio) + '</select>' +
-    (livres.length ? '' : '<div class="hint">Sem horário livre. Confira a disponibilidade em Pré-Qualificações → Configurações.</div>') + '</div>' +
-    '<div class="field"><label for="pq-ev-obs">Observações</label><textarea id="pq-ev-obs" rows="2" maxlength="1500">' + esc(ev ? ev.observacoes : '') + '</textarea></div>' +
-    (ev ? '<div class="alert alert-info">Ao mudar o horário por aqui, avise o candidato: o sistema não manda mensagem automática nesta alteração.</div>' : '') +
-    '<div class="pe">' + (ev ? '<button class="btn btn-sm btn-danger" id="pq-ev-cancelar" style="margin-right:auto">Cancelar entrevista</button>' : '') +
-    '<button class="btn btn-sm btn-ghost" data-fechar>Fechar</button><button class="btn btn-sm" id="pq-ev-ok">Salvar</button></div>');
-  const salva = async function (corpo, botao) {
-    botao.disabled = true;
-    try { await api('pq_entrevista_salvar', { body: corpo }); pqFechaModal(); toast('Agenda atualizada'); await pqAgCarrega(true); pqAtualiza(true); }
-    catch (e) { toast(e.message, true); botao.disabled = false; }
-  };
-  f.querySelector('#pq-ev-ok').addEventListener('click', function () {
-    const h = f.querySelector('#pq-ev-h').value, obs = f.querySelector('#pq-ev-obs').value;
-    if (ev) return salva(Object.assign({ id: ev.id, observacoes: obs }, h ? { inicio: h } : {}), this);
-    const cand = f.querySelector('#pq-ev-cand').value;
-    if (!cand) return toast('Escolha o candidato.', true);
-    if (!h) return toast('Escolha o horário.', true);
-    salva({ candidate_id: cand, inicio: h, observacoes: obs }, this);
-  });
-  const canc = f.querySelector('#pq-ev-cancelar');
-  if (canc) canc.addEventListener('click', function () {
-    if (confirm('Cancelar esta entrevista?\n\nO horário volta a ficar livre. Avise o candidato.')) salva({ id: ev.id, status: 'cancelada' }, this);
-  });
 }
