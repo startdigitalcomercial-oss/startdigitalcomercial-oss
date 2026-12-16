@@ -543,6 +543,7 @@ module.exports = async function handler(req, res) {
     // Agenda). O motor mora em _lib/prequal.js; aqui é só a porta.
     if (action.indexOf('pq_') === 0) {
       return await prequal.rota(action, { req: req, res: res, u: u, params: params, papel: papel,
+        uid: session.uid || null, email: session.email || '',
         autor: session.nome || 'Senha mestra', chaveWebhook: webhook.chaveWebhook });
     }
 
