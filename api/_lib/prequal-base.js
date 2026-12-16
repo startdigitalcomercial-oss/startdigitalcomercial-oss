@@ -252,8 +252,10 @@ async function horariosLivres(cfg, opts) {
   opts = opts || {};
   const agoraMs = opts.agora || Date.now(), dur = cfg.duracao * 60000, folga = (Number(cfg.intervalo_min) || 0) * 60000;
   const primeiro = primeiroDia(cfg, agoraMs);
-  const ocupadas = (await entrevistasEntre(agoraMs - 86400000, agoraMs + 90 * 86400000)).filter(function (e) { return e.status === 'agendada' && e.id !== opts.ignorar; })
-    .map(function (e) { const a = new Date(e.inicio).getTime(); return [a - folga, a + (Number(e.duracao_min) || cfg.duracao) * 60000 + folga]; });
+  // opts.de: de quem é a agenda (cada recrutador tem a sua). opts.ocupados: outros compromissos dele (Google Calendar), em [início, fim].
+  const ocupadas = (await entrevistasEntre(agoraMs - 86400000, agoraMs + 90 * 86400000)).filter(function (e) { return e.status === 'agendada' && e.id !== opts.ignorar && (!opts.de || opts.de(e)); })
+    .map(function (e) { const a = new Date(e.inicio).getTime(); return [a - folga, a + (Number(e.duracao_min) || cfg.duracao) * 60000 + folga]; })
+    .concat((opts.ocupados || []).map(function (o) { return [Number(o[0]) - folga, Number(o[1]) + folga]; }));
   const procura = function (dias) {
     const livres = [];
     for (let d = 0; d < dias; d++) {
@@ -277,7 +279,7 @@ async function horariosLivres(cfg, opts) {
 /* ---------------- diário técnico (para achar gargalo sem abrir conversa por conversa) ---------------- */
 const LOG_NOME = { duplicada_bloqueada: 'Mensagem duplicada barrada', resposta_cancelada: 'Resposta cancelada (o candidato escreveu de novo)', audio_recebido: 'Áudio recebido', transcricao_ok: 'Transcrição concluída',
   transcricao_erro: 'Erro de transcrição', etapas_pendentes: 'Encerrada com etapa obrigatória pendente', agendamento_bloqueado: 'Agendamento automático não liberado', agendamento_tentativa: 'Tentativa de agendamento',
-  agendamento_conflito: 'Conflito de horário', entrevista_confirmada: 'Entrevista confirmada', envio_falhou: 'Falha de envio pelo WhatsApp', resposta_sem_evidencia: 'Resposta não aceita (sem evidência na conversa)' };
+  agendamento_conflito: 'Conflito de horário', entrevista_confirmada: 'Entrevista confirmada', google_falhou: 'Google Calendar não respondeu', reagendamento_pedido: 'Candidato pediu para reagendar', envio_falhou: 'Falha de envio pelo WhatsApp', resposta_sem_evidencia: 'Resposta não aceita (sem evidência na conversa)' };
 async function registraLog(tipo, sessao, detalhe) {
   try { await db.insert('pq_log', { tipo: tipo, session_id: (sessao && sessao.id) || null, candidate_id: (sessao && sessao.candidate_id) || null, detalhe: detalhe || null }); }
   catch (e) { /* o diário nunca derruba a conversa (nem se a tabela ainda não existir) */ }
@@ -344,12 +346,14 @@ async function agenda(params) {
   const ate = params.ate && /^\d{4}-\d{2}-\d{2}$/.test(params.ate) ? new Date(params.ate + 'T23:59:59-03:00') : new Date(Date.now() + 45 * 86400000);
   const evs = await entrevistasEntre(de, ate);
   const ids = Array.from(new Set(evs.map(function (e) { return e.candidate_id; })));
-  const cands = ids.length ? await db.select('candidates', { id: 'in.(' + ids.join(',') + ')', select: 'id,name,phone,email,role_applied,job_id' }) : [];
+  const cands = ids.length ? await db.select('candidates', { id: 'in.(' + ids.join(',') + ')', select: 'id,name,phone,email,role_applied,job_id,curriculo_url' }) : [];
   const cfg = await config();
   return { eventos: evs.map(function (e) {
     const c = cands.filter(function (x) { return x.id === e.candidate_id; })[0] || {};
     return { id: e.id, candidate_id: e.candidate_id, candidato: c.name || '(candidato removido)', telefone: c.phone || '', email: c.email || '', vaga: c.role_applied || '', inicio: e.inicio,
-      rotulo: rotuloDoHorario(e.inicio, true), duracao: e.duracao_min, status: e.status, nota: e.nota == null ? null : Number(e.nota), responsavel: e.responsavel_nome || '', observacoes: e.observacoes || '', origem: e.origem };
+      rotulo: rotuloDoHorario(e.inicio, true), duracao: e.duracao_min, status: e.status, nota: e.nota == null ? null : Number(e.nota), responsavel: e.responsavel_nome || '', observacoes: e.observacoes || '', origem: e.origem,
+      recrutador_id: e.recrutador_id || null, session_id: e.session_id || null, job_id: e.job_id || c.job_id || null, resumo: e.resumo || null, compareceu: !!e.compareceu_em, pediu_reagendar: !!e.pedido_reagendar_em,
+      google: e.google ? { ok: !!e.google.id && !e.google.erro, erro: e.google.erro || '' } : null, tem_curriculo: !!c.curriculo_url };
   }), livres: await horariosLivres(cfg), duracao: cfg.duracao, local: cfg.local, primeiro_dia: primeiroDia(cfg), bloqueadas: cfg.datas_bloqueadas };
 }
 const STATUS_EV = ['agendada', 'realizada', 'nao_compareceu', 'cancelada', 'remarcada'];
@@ -362,6 +366,15 @@ async function salvaEntrevista(body, autor) {
   if (body.observacoes !== undefined) patch.observacoes = limpa(body.observacoes, 1500) || null;
   if (body.responsavel !== undefined) patch.responsavel_nome = limpa(body.responsavel, 120) || null;
   if (body.status !== undefined) { if (STATUS_EV.indexOf(body.status) < 0) return { erro: 'Status inválido.' }; patch.status = body.status; }
+  if (body.compareceu !== undefined) patch.compareceu_em = body.compareceu ? agora() : null;
+  if (body.resolver_reagendamento === true) patch.pedido_reagendar_em = null;
+  let rec = null;
+  if (body.recrutador_id !== undefined) {
+    const rid = limpa(body.recrutador_id, 60);
+    if (rid) { rec = await db.selectOne('vg_recrutadores', { id: 'eq.' + rid, select: 'id,nome,duracao_min' }); if (!rec) return { erro: 'Recrutador não encontrado.' }; }
+    patch.recrutador_id = rec ? rec.id : null;
+    if (rec) patch.responsavel_nome = rec.nome;
+  }
   if (body.inicio !== undefined) {
     const t = new Date(body.inicio);
     if (isNaN(t.getTime())) return { erro: 'Data ou horário inválido.' };
@@ -376,9 +389,12 @@ async function salvaEntrevista(body, autor) {
   // não deixa dois candidatos no mesmo horário (nem pela mão)
   const vaiFicarAgendada = (patch.status || (atual ? atual.status : 'agendada')) === 'agendada';
   if (vaiFicarAgendada && (patch.inicio || (atual && patch.status === 'agendada' && atual.status !== 'agendada'))) {
-    const ini = new Date(patch.inicio || atual.inicio).getTime(), dur = (atual ? Number(atual.duracao_min) : cfg.duracao) * 60000;
+    const ini = new Date(patch.inicio || atual.inicio).getTime(), dur = (atual ? Number(atual.duracao_min) : ((rec && Number(rec.duracao_min)) || cfg.duracao)) * 60000;
+    // o conflito é por recrutador: duas pessoas diferentes podem entrevistar na mesma hora
+    const dono = patch.recrutador_id !== undefined ? patch.recrutador_id : (atual ? atual.recrutador_id || null : null);
     const bate = (await entrevistasEntre(ini - 86400000, ini + 86400000)).some(function (e) {
       if (e.status !== 'agendada' || (atual && e.id === atual.id)) return false;
+      if (dono && e.recrutador_id && e.recrutador_id !== dono) return false;
       const a = new Date(e.inicio).getTime(); return ini < a + (Number(e.duracao_min) || cfg.duracao) * 60000 && a < ini + dur;
     });
     if (bate) return { erro: 'Já existe uma entrevista nesse horário.', status: 409 };
@@ -391,7 +407,7 @@ async function salvaEntrevista(body, autor) {
       return { id: linha.id };
     }
     const sessao = (await db.select('prequal_sessions', { candidate_id: 'eq.' + candidato.id, select: 'id,score,origem', order: 'started_at.desc' })).filter(function (x) { return x.origem === 'triagem'; })[0];
-    const nova = await db.insert('vg_entrevistas', Object.assign({ candidate_id: candidato.id, job_id: candidato.job_id || null, session_id: sessao ? sessao.id : null, duracao_min: cfg.duracao, status: 'agendada',
+    const nova = await db.insert('vg_entrevistas', Object.assign({ candidate_id: candidato.id, job_id: candidato.job_id || null, session_id: sessao ? sessao.id : null, duracao_min: (rec && Number(rec.duracao_min)) || cfg.duracao, status: 'agendada',
       nota: sessao ? sessao.score : null, origem: 'manual', criado_por: autor, responsavel_nome: autor }, patch));
     if (candidato.stage_key === 'triagem' && await db.selectOne('stages', { key: 'eq.entrevista', select: 'key' })) {
       await db.update('candidates', { stage_key: 'entrevista', updated_at: agora() }, { id: 'eq.' + candidato.id });
