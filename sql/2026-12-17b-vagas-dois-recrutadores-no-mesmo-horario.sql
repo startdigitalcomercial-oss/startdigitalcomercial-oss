@@ -1,0 +1,12 @@
+-- ============================================================
+-- VAGAS — libera dois recrutadores entrevistando NO MESMO HORÁRIO.
+--
+-- Antes existia uma trava "um candidato por horário na empresa
+-- inteira". O arquivo 2026-12-17 já criou a trava nova, que é
+-- "um candidato por horário POR RECRUTADOR". Este arquivo só
+-- aposenta a trava antiga. Não apaga nenhum dado: uma trava
+-- (índice) não guarda informação, só impede repetição.
+--
+-- Rode DEPOIS do arquivo 2026-12-17. Pode rodar mais de uma vez.
+-- ============================================================
+drop index if exists public.vg_entrevistas_horario_idx;
