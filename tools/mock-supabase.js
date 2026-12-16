@@ -273,6 +273,7 @@ const DB = {
   prequal_sessions: [],
   prequal_messages: [],
   vg_entrevistas: [],
+  vg_recrutadores: [], vg_google_contas: [], vg_envios: [],
   wa_recebidas: [], pq_log: [],
   candidates: [],
   stage_history: [],
@@ -353,7 +354,11 @@ const DEFAULTS = {
   prequal_questions: function () { return { id: uuid(), position: 1, required: true, weight: 1, objective: null, active: true }; },
   prequal_sessions: function () { return { id: uuid(), channel: 'whatsapp', status: 'aguardando', current_index: 0, answers: [], score: null, recommendation: null, summary: null, job_id: null, video_em: null, respostas_ok: false, last_message_at: null, started_at: agora(), finished_at: null, error: null, origem: null, modo: 'ia', fase: null, avaliacao: null, resultado: null, contexto: null, followups: 0, aguardando_desde: null, travada_ate: null, iniciada_por: null, assumida_por: null, assumida_em: null, fone: null }; },
   // AGENDA DE VAGAS: entrevistas com candidatos
-  vg_entrevistas: function () { return { id: uuid(), job_id: null, session_id: null, duracao_min: 30, status: 'agendada', responsavel_id: null, responsavel_nome: null, nota: null, observacoes: null, origem: 'ia', google_event_id: null, criado_por: null, created_at: agora(), updated_at: agora() }; },
+  vg_entrevistas: function () { return { id: uuid(), job_id: null, session_id: null, duracao_min: 30, status: 'agendada', responsavel_id: null, responsavel_nome: null, nota: null, observacoes: null, origem: 'ia', google_event_id: null, criado_por: null, recrutador_id: null, resumo: null, google: null, compareceu_em: null, pedido_reagendar_em: null, created_at: agora(), updated_at: agora() }; },
+  // RECRUTADORES, a conta Google de cada um e as fichas de envio (uma por mensagem automatica)
+  vg_recrutadores: function () { return { id: uuid(), collaborator_id: null, user_id: null, foto: null, whatsapp: null, email: null, setor: null, vagas: [], todas: false, disponibilidade: null, duracao_min: null, prioridade: 1, avisos: {}, ativo: true, created_at: agora(), updated_at: agora() }; },
+  vg_google_contas: function () { return { email: null, acesso: null, renovacao: null, expira_em: null, escopo: null, erro: null, conectado_em: agora(), updated_at: agora() }; },
+  vg_envios: function () { return { id: uuid(), entrevista_id: null, recrutador_id: null, status: 'enviando', tentativas: 1, erro: null, criado_em: agora(), atualizado_em: agora() }; },
   prequal_messages: function () { return { id: seq('prequal_messages'), tipo: 'texto', meta: null, created_at: agora() }; },
   // IA de recrutamento: mensagens ja recebidas do WhatsApp (uma vez so) e o diario tecnico
   wa_recebidas: function () { return { tipo: null, em: agora() }; },
@@ -632,6 +637,11 @@ function rtLiga(req, socket) {
 /* ---------------- servidor ---------------- */
 const server = http.createServer(function (req, res) {
   const url = new URL(req.url, 'http://localhost');
+  // como o depósito de arquivos de verdade: o navegador pode enviar um arquivo direto para cá (o Mídia Kit grande)
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] || '*');
+  if (req.method === 'OPTIONS') { res.statusCode = 204; return res.end(); }
   const m = url.pathname.match(/^\/rest\/v1\/([A-Za-z0-9_]+)$/);
   const responder = function (status, data, headers) {
     res.statusCode = status;
@@ -676,6 +686,14 @@ const server = http.createServer(function (req, res) {
   // ---------- Storage (curriculos) ----------
   // O espelho guarda o arquivo em memoria so para o teste conferir que
   // ele chegou inteiro e que o link temporario e gerado.
+  if (url.pathname.indexOf('/storage/v1/object/upload/sign/') === 0) {
+    const caminhoEnvio = url.pathname.replace('/storage/v1/object/upload/sign/', '');
+    if (req.method === 'POST') return responder(200, { url: '/object/upload/sign/' + caminhoEnvio + '?token=falso' });
+    let recebidos = 0;
+    req.on('data', function (c) { recebidos += c.length; });
+    req.on('end', function () { global.__arquivos = global.__arquivos || {}; global.__arquivos[caminhoEnvio] = { bytes: recebidos, tipo: req.headers['content-type'] }; responder(200, { Key: caminhoEnvio }); });
+    return;
+  }
   if (url.pathname.indexOf('/storage/v1/object/sign/') === 0) {
     const caminho = url.pathname.replace('/storage/v1/object/sign/', '');
     if (!global.__arquivos || !global.__arquivos[caminho]) {
@@ -695,6 +713,7 @@ const server = http.createServer(function (req, res) {
     return;
   }
   if (url.pathname === '/__arquivos') return responder(200, global.__arquivos || {});
+  if (url.pathname === '/__trava-antiga') { global.__travaAntiga = url.searchParams.get('ligada') === '1'; return responder(200, { ligada: global.__travaAntiga }); }
 
   if (!m) return responder(404, { message: 'rota nao suportada: ' + url.pathname });
 
@@ -781,7 +800,11 @@ const server = http.createServer(function (req, res) {
           if (r.origem !== 'triagem' || ['em_andamento', 'na_fila'].indexOf(String(r.status)) < 0) return null;
           return 'pqtri|' + r.candidate_id;
         },
-        vg_entrevistas: function (r) { return r.status === 'agendada' ? 'vgent|' + new Date(r.inicio).toISOString() : null; },
+        // um horario por RECRUTADOR (sem recrutador: um por horario, como sempre foi)
+        // (com /__trava-antiga?ligada=1 o espelho imita o banco ANTES do arquivo 2026-12-17b: um candidato por horário na empresa inteira)
+        vg_entrevistas: function (r) { return r.status === 'agendada' ? 'vgent|' + (global.__travaAntiga ? '*' : (r.recrutador_id || '-')) + '|' + new Date(r.inicio).toISOString() : null; },
+        vg_envios: function (r) { return 'vgenvio|' + r.chave; },
+        vg_google_contas: function (r) { return 'vggoogle|' + r.recrutador_id; },
         wa_recebidas: function (r) { return 'wa|' + r.id; },
         // um beneficio em aberto por colaborador
         benefit_releases: function (r) {
