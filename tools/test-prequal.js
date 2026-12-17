@@ -1101,6 +1101,51 @@ async function respondeTudo(c, notas) {
   check('e a entrevista é marcada no horário seguinte, com confirmação', (await sessaoDe(g6.id)).fase === 'agendada' && (await banco('vg_entrevistas', 'GET', 'candidate_id=eq.' + g6.id + '&status=eq.agendada')).length === 1);
   await fetch(BANCO.replace('/rest/v1/', '') + '/__trava-antiga?ligada=0');
   await adm('pq_rec_salvar', { id: rA.id, ativo: true }, T);
+
+  /* ------------------------------------------------------------ */
+  console.log('\n-- painel da pré-qualificação: todo número abre a lista de quem está nele --');
+  const dsh = await adm('pq_rec_dash', null, LEITOR), GR = (dsh.grupos || []).map(function (g) { return g.chave; });
+  const dentro = function (d, k) { return d.linhas.filter(function (l) { return l.grupos.indexOf(k) >= 0; }); };
+  check('quem só acompanha também abre o painel; sem entrar no sistema, não', dsh.ok === true && (await adm('pq_rec_dash', null, null))._status === 401);
+  check('dez números, na ordem da tela, cada um com nome', GR.join() === 'triagem,iniciadas,aguardando,andamento,pre_qualificados,revisao,agendadas,sem_resposta,desistiu,atencao' && dsh.grupos.every(function (g) { return g.rotulo && g.titulo; }), GR);
+  check('O NÚMERO É A LISTA: em todos os dez, o número mostrado é exatamente a quantidade de candidatos da lista', GR.every(function (k) { return dsh.indicadores[k] === dentro(dsh, k).length; }) && dsh.linhas.every(function (l) { return l.grupos.length > 0; }),
+    GR.map(function (k) { return k + '=' + dsh.indicadores[k] + '/' + dentro(dsh, k).length; }));
+  check('nenhum candidato aparece duas vezes na mesma lista, e o painel diz que está completo (não bateu no teto de registros)', new Set(dsh.linhas.map(function (l) { return l.id; })).size === dsh.linhas.length && dsh.cortado === false);
+  const pnl = (await adm('pq_painel', null, T)).indicadores;
+  check('mesma régua dos selos da Triagem: em andamento, pré-qualificados, revisão, agendadas e sem resposta batem com o painel que já existia', ['andamento', 'pre_qualificados', 'revisao', 'agendadas', 'sem_resposta'].every(function (k) { return dsh.indicadores[k] === pnl[k]; }),
+    [dsh.indicadores, pnl]);
+  const todasSessoes = await banco('prequal_sessions', 'GET', 'origem=eq.triagem&select=candidate_id');
+  check('"iniciadas" = um por candidato que já teve conversa (entrevista marcada só pela mão não conta como conversa)', dsh.indicadores.iniciadas === new Set(todasSessoes.map(function (x) { return x.candidate_id; })).size && dentro(dsh, 'iniciadas').every(function (l) { return !!l.sessao; }));
+  const lG1 = dsh.linhas.filter(function (l) { return l.id === g1.id; })[0] || {};
+  check('a linha traz nome, vaga, telefone, status, nota, última interação, entrevista e o recrutador responsável', lG1.nome === 'Daniel Teste' && lG1.vaga === tituloA && lG1.vaga_id === VAGA_A && String(lG1.telefone).slice(-8) === g1.fone.slice(-8) && lG1.rotulo === 'Entrevista agendada' && lG1.nota === 9 &&
+    !isNaN(new Date(lG1.ultima).getTime()) && lG1.entrevista === evG1.inicio && lG1.recrutador === 'Carlos Exemplo' && lG1.setor === 'Comercial' && lG1.grupos.indexOf('agendadas') >= 0 && lG1.grupos.indexOf('pre_qualificados') >= 0, lG1);
+  // quem acabou de se inscrever e ainda não conversou: está "em triagem" e em mais nenhum número
+  const novato = await candidato('Ícaro Teste', VAGA_B.id, VAGA_B.title);
+  const dsh2 = await adm('pq_rec_dash', null, T), lNov = dsh2.linhas.filter(function (l) { return l.id === novato.id; })[0] || {};
+  check('candidato novo, sem conversa: entra só em "candidatos em triagem", sem nota e sem entrevista', (lNov.grupos || []).join() === 'triagem' && lNov.situacao === 'triagem' && lNov.sessao === null && lNov.nota === null && lNov.entrevista === null && dsh2.indicadores.triagem === dsh.indicadores.triagem + 1 && dsh2.indicadores.iniciadas === dsh.indicadores.iniciadas, lNov);
+  check('tempo real: sem novidade o servidor responde "igual" (nada é redesenhado); com novidade, manda o painel novo', (await adm('pq_rec_dash', null, T, 'selo=' + dsh2.selo)).igual === true && dsh2.selo !== dsh.selo && (await adm('pq_rec_dash', null, T, 'selo=' + dsh.selo)).igual !== true);
+  await adm('pq_iniciar', { candidate_id: novato.id }, RH);
+  const dsh3 = await adm('pq_rec_dash', null, T), lNov3 = dsh3.linhas.filter(function (l) { return l.id === novato.id; })[0] || {};
+  check('a IA chamou o candidato: ele passa a contar em "iniciadas", "em andamento" e "aguardando resposta" — e os números acompanham', ['triagem', 'iniciadas', 'aguardando', 'andamento'].every(function (k) { return (lNov3.grupos || []).indexOf(k) >= 0; }) &&
+    dsh3.indicadores.iniciadas === dsh2.indicadores.iniciadas + 1 && dsh3.indicadores.aguardando === dsh2.indicadores.aguardando + 1 && dsh3.indicadores.andamento === dsh2.indicadores.andamento + 1, [lNov3.grupos, dsh3.indicadores]);
+  await chega(novato.fone, 'Não tenho mais interesse, obrigado');
+  const dsh3b = await adm('pq_rec_dash', null, T), lNov3b = dsh3b.linhas.filter(function (l) { return l.id === novato.id; })[0] || {};
+  check('ele respondeu que não quer: sai de "aguardando" e "em andamento" e entra em "não interessados"', (lNov3b.grupos || []).indexOf('desistiu') >= 0 && (lNov3b.grupos || []).indexOf('aguardando') < 0 && (lNov3b.grupos || []).indexOf('andamento') < 0 &&
+    dsh3b.indicadores.desistiu === dsh3.indicadores.desistiu + 1 && dsh3b.indicadores.aguardando === dsh3.indicadores.aguardando - 1, [lNov3b.grupos, lNov3b.rotulo]);
+  // FILTROS: valem para os números e para as listas, juntos
+  const dV = await adm('pq_rec_dash', null, T, 'vaga=' + VAGA_B.id);
+  check('filtro de vaga: só candidatos daquela vaga, e os números são recontados', dV.linhas.length > 0 && dV.linhas.length < dsh3b.linhas.length && dV.linhas.every(function (l) { return l.vaga_id === VAGA_B.id; }) && GR.every(function (k) { return dV.indicadores[k] === dentro(dV, k).length; }) && dV.filtros.vaga === VAGA_B.id, dV.indicadores);
+  const dR = await adm('pq_rec_dash', null, T, 'recrutador=' + rA.id), dS = await adm('pq_rec_dash', null, T, 'setor=' + encodeURIComponent('Mídia'));
+  check('filtro de recrutador e de setor: só os candidatos daquele responsável / daquele setor', dR.linhas.length > 0 && dR.linhas.every(function (l) { return l.recrutador_id === rA.id; }) && dR.linhas.some(function (l) { return l.id === g1.id; }) &&
+    dS.linhas.length > 0 && dS.linhas.every(function (l) { return l.setor === 'Mídia'; }) && GR.every(function (k) { return dR.indicadores[k] === dentro(dR, k).length && dS.indicadores[k] === dentro(dS, k).length; }), { rec: dR.linhas.length, setor: dS.linhas.length });
+  const dHoje = await adm('pq_rec_dash', null, T, 'periodo=hoje'), dPassado = await adm('pq_rec_dash', null, T, 'periodo=datas&de=2020-01-01&ate=2020-12-31'), dTroca = await adm('pq_rec_dash', null, T, 'periodo=datas&de=2020-12-31&ate=2020-01-01');
+  check('filtro de período: hoje traz o que começou hoje; um ano sem movimento zera todos os números (e a lista fica vazia); datas invertidas são arrumadas', dHoje.linhas.some(function (l) { return l.id === novato.id; }) && dHoje.filtros.de === dHoje.filtros.ate &&
+    dPassado.linhas.length === 0 && GR.every(function (k) { return dPassado.indicadores[k] === 0; }) && dTroca.filtros.de === '2020-01-01' && dTroca.filtros.ate === '2020-12-31', dPassado.indicadores);
+  const dJunto = await adm('pq_rec_dash', null, T, 'vaga=' + VAGA_A + '&recrutador=' + rA.id + '&periodo=30d');
+  check('filtros combinados continuam consistentes, e as opções dos filtros não somem ao filtrar', dJunto.linhas.every(function (l) { return l.vaga_id === VAGA_A && l.recrutador_id === rA.id; }) && GR.every(function (k) { return dJunto.indicadores[k] === dentro(dJunto, k).length; }) &&
+    dJunto.opcoes.vagas.length === dsh3b.opcoes.vagas.length && dJunto.opcoes.vagas.length >= 2 && dJunto.opcoes.recrutadores.length === dsh3b.opcoes.recrutadores.length && dJunto.opcoes.setores.indexOf('Mídia') >= 0, dJunto.opcoes);
+  check('filtro com valor estranho é ignorado (não derruba nem vaza nada)', (await adm('pq_rec_dash', null, T, 'vaga=' + encodeURIComponent("x' or 1=1") + '&recrutador=abc&periodo=sempre')).linhas.length === dsh3b.linhas.length);
+  check('o painel só lê: abrir os números não muda nenhuma conversa nem entrevista', JSON.stringify(await banco('vg_entrevistas', 'GET', 'select=id,status,inicio&order=id.asc')) === JSON.stringify(await (async function () { await adm('pq_rec_dash', null, T); return banco('vg_entrevistas', 'GET', 'select=id,status,inicio&order=id.asc'); })()));
   }
 
   // arruma a casa
