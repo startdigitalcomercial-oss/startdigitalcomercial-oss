@@ -79,7 +79,7 @@ const ACOES = {
   pq_revisar: 'enviar', pq_encerrar: 'enviar', pq_entrevista_salvar: 'enviar',
   pq_vaga_salvar: 'ajustes', pq_config_salvar: 'ajustes', pq_whats_salvar: 'ajustes', pq_whats_conectar: 'ajustes',
   // recrutadores, jornada do candidato, Mídia Kit e Google Calendar (quem configura é o Dono: conferido em _lib/vg-recrutadores.js)
-  pq_rec_lista: 'ver', pq_jornada: 'ver', pq_rec_salvar: 'ajustes', pq_rec_agenda: 'ajustes', pq_jornada_salvar: 'ajustes',
+  pq_rec_lista: 'ver', pq_rec_dash: 'ver', pq_jornada: 'ver', pq_rec_salvar: 'ajustes', pq_rec_agenda: 'ajustes', pq_jornada_salvar: 'ajustes',
   pq_kit_enviar: 'ajustes', pq_kit_link: 'ajustes', pq_kit_ok: 'ajustes', pq_kit_remover: 'ajustes', pq_google_link: 'ajustes', pq_google_desligar: 'ajustes',
 
   // --- correcao do quiz: o avaliador pode ---
