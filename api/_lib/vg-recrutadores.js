@@ -604,6 +604,8 @@ async function rota(action, c) {
   const diz = function (r) { if (r && r.erro) return u2.fail(res, r.status || 400, r.erro); return u2.ok(res, r || {}); };
   if (SO_DONO.indexOf(action) >= 0 && c.papel !== 'dono') return u2.fail(res, 403, 'Só o Dono (administrador) cadastra recrutadores e muda a jornada do candidato.');
   if (action === 'pq_rec_lista') { try { await agendador(); } catch (e) { /* o agendador nunca derruba a tela */ } return diz(Object.assign(await lista(), { pode_configurar: c.papel === 'dono' })); }
+  // o painel da pré-qualificação, número por número (cada número abre a lista de quem está nele): só leitura
+  if (action === 'pq_rec_dash') return diz(await require('./vg-dash').painel(c.params || {}));
   if (action === 'pq_rec_salvar') return diz(await salva(await corpo()));
   if (action === 'pq_rec_agenda') return diz(await enviaAgendaAgora(await corpo()));
   if (action === 'pq_jornada') return diz({ jornada: paraTelaJornada(await jornada()), pode_configurar: c.papel === 'dono' });
