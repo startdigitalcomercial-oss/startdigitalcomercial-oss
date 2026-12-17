@@ -96,6 +96,13 @@ function pqDiaLongo(iso) {
   document.head.appendChild(e);
 })();
 
+// O painel da pré-qualificação com números clicáveis fica num arquivo próprio, carregado daqui.
+(function pqCarregaPainel() {
+  if (document.getElementById('vd-js')) return;
+  const s = document.createElement('script'); s.id = 'vd-js'; s.src = '/js/admin-vagas-dash.js'; s.async = false;
+  document.head.appendChild(s);
+})();
+
 /* ---------------- modal simples ---------------- */
 function pqModal(html) {
   pqFechaModal();
@@ -403,6 +410,8 @@ function pqGvLiga(d, guardado) {
    3. PÁGINA PRÉ-QUALIFICAÇÕES
    ============================================================ */
 function pqPintaInds() {
+  // o painel novo (números clicáveis, com filtros e lista) mora no admin-vagas-dash.js; aqui fica só a reserva
+  if (typeof vdPinta === 'function') return vdPinta();
   const el = document.getElementById('pq-inds');
   if (!el) return;
   const i = PQ.ind || {};
@@ -417,6 +426,7 @@ async function carregaVgPrequal() {
     (typeof vrJornada === 'function' ? '<button data-pq-aba="jornada">Jornada do candidato</button><button data-pq-aba="integra">Integrações</button>' : '') + '</div>' +
     '<div id="pq-corpo"><div class="loading-page">Carregando…</div></div>';
   pqPintaInds(); pqLigaRelogio(); pqAtualiza(true);
+  if (typeof vdMonta === 'function') vdMonta();
   el.querySelectorAll('[data-pq-aba]').forEach(function (b) { b.addEventListener('click', function () { PQ.aba = b.dataset.pqAba; pqAbaDesenha(); }); });
   pqAbaDesenha();
 }
