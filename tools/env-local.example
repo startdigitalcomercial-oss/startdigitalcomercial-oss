@@ -1,0 +1,30 @@
+# ============================================================
+# AMBIENTE DE TESTE LOCAL — tudo aqui e de mentira.
+# Copie para .env (cp tools/env-local.example .env) e rode
+# sh tools/start-local.sh. Os enderecos apontam para os espelhos
+# locais (tools/mock-*.js): nada toca a producao.
+# NUNCA coloque chave de verdade neste arquivo.
+# ============================================================
+APP_URL=http://localhost:3000
+SUPABASE_URL=http://127.0.0.1:54321
+SUPABASE_SECRET_KEY=x
+ADMIN_PASSWORD=senha-de-teste-local
+APP_SECRET=segredo-so-de-teste-local-0123456789
+RESEND_API_KEY=chave-resend-teste
+RESEND_API_URL=http://127.0.0.1:54322
+MAIL_FROM=StartDigital <teste@start.test>
+EVOLUTION_API_URL=http://127.0.0.1:54322
+EVOLUTION_API_KEY=teste
+AUREA_API_URL=http://127.0.0.1:54322
+ANTHROPIC_API_KEY=teste
+COMTELE_API_KEY=chave-comtele-teste
+COMTELE_API_URL=http://127.0.0.1:54322
+CNPJ_API_URL=http://127.0.0.1:54322/api/cnpj/v1
+CNPJ_API_URL_2=http://127.0.0.1:54322/cnpj2
+TRANSCRICAO_API_KEY=teste-local
+TRANSCRICAO_URL=http://127.0.0.1:54322/transcricao
+CT_RELOGIO_TESTE=1
+CT_FONTES_URL=http://127.0.0.1:54322/fontes
+VG_RELOGIO_TESTE=1
+GOOGLE_API_URL=http://127.0.0.1:54322/google
+VG_GOOGLE_TESTE=1
