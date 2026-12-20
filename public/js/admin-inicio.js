@@ -21,6 +21,10 @@ async function iniciar() {
   // acompanha ou assina (closer, gestor do Comercial, signatario).
   if (typeof ctAjustaMenu === 'function') ctAjustaMenu();
 
+  // Prospecção: o grupo nasce escondido e só aparece para quem o Dono
+  // liberou alguma coisa lá dentro. (Quem tranca é o servidor.)
+  if (typeof prAjustaMenu === 'function') prAjustaMenu();
+
   // Quem tem módulos restritos e NÃO tem o Dashboard cai direto na
   // primeira tela que pode ver, em vez de num erro de "sem acesso".
   if (eu && Array.isArray(eu.modulos) && eu.menu.indexOf('dashboard') < 0) {
