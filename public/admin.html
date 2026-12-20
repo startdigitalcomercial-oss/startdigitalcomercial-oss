@@ -1314,6 +1314,12 @@
       <!-- CONTRATOS. Menu proprio (nao fica mais dentro do Comercial).
            Nasce escondido: so aparece para quem gera, acompanha ou
            assina contratos. -->
+      <div class="nav-grupo" data-grupo="prospeccao" style="display:none">
+      <button type="button" class="nav-cab">Prospecção<svg class="seta" width="12" height="12" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+      <div class="nav-itens"><div>
+      <button data-aba="prleads"><svg class="ico" width="17" height="17" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><circle cx="12" cy="12" r="4.4"/><circle cx="12" cy="12" r=".9"/></svg><span>Leads</span></button>
+      <button data-aba="prdisparos"><svg class="ico" width="17" height="17" viewBox="0 0 24 24"><path d="M20.4 3.6 3.6 10.4l6.6 2.6 2.6 6.6z"/><path d="m10.2 13 4.4-4.4"/></svg><span>Disparos</span></button>
+</div></div></div>
       <div class="nav-grupo" data-grupo="contratos" style="display:none">
       <button type="button" class="nav-cab">Contratos<svg class="seta" width="12" height="12" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
       <div class="nav-itens"><div>
@@ -1362,6 +1368,8 @@
     <section data-painel="meta" style="display:none"><div id="painel-meta"></div></section>
     <section data-painel="metagerente" style="display:none"><div id="painel-metagerente"></div></section>
     <section data-painel="contratos" style="display:none"><div id="painel-contratos"></div></section>
+    <section data-painel="prleads" style="display:none"><div id="pr-leads"></div></section>
+    <section data-painel="prdisparos" style="display:none"><div id="pr-disparos"></div></section>
 
     <!-- ---------- QUADRO ---------- -->
     <section data-painel="triagem" style="display:none">
@@ -1632,6 +1640,8 @@
 <script src="/js/gamificacao.js"></script>
 <script src="/js/admin-gamificacao.js"></script>
 <script src="/js/admin-contratos.js"></script>
+<script src="/js/admin-prospeccao.js"></script>
+<script src="/js/admin-prospeccao-listas.js"></script>
 <script src="/js/design.js"></script>
 <script src="/js/admin-inicio.js"></script>
 </body>
