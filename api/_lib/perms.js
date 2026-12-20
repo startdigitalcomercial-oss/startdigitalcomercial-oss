@@ -82,6 +82,13 @@ const ACOES = {
   pq_rec_lista: 'ver', pq_rec_dash: 'ver', pq_jornada: 'ver', pq_rec_salvar: 'ajustes', pq_rec_agenda: 'ajustes', pq_jornada_salvar: 'ajustes',
   pq_kit_enviar: 'ajustes', pq_kit_link: 'ajustes', pq_kit_ok: 'ajustes', pq_kit_remover: 'ajustes', pq_google_link: 'ajustes', pq_google_desligar: 'ajustes',
 
+  // --- PROSPECÇÃO: o nível (Dono, RH, Leitura…) só abre a porta. Quem pode o quê lá
+  //     dentro é marcado pessoa por pessoa e conferido em _lib/prospeccao.js, pedido por pedido.
+  pr_eu: 'ver', pr_leads: 'ver', pr_quadro: 'ver', pr_lead: 'ver', pr_listas: 'ver', pr_bloqueio: 'ver', pr_segmentos: 'ver',
+  pr_lead_salvar: 'ver', pr_lead_mover: 'ver', pr_lead_nota: 'ver', pr_bloquear: 'ver', pr_desbloquear: 'ver',
+  pr_lista_criar: 'ver', pr_lista_fechar: 'ver', pr_importar: 'ver', pr_reaproveitar: 'ver', pr_lista_apagar: 'ver', pr_lista_tirar: 'ver',
+  pr_segmento_salvar: 'ver', pr_exportar: 'ver', pr_acessos: 'ver', pr_acessos_salvar: 'ver',
+
   // --- correcao do quiz: o avaliador pode ---
   grade_attempt: 'quiz_nota',
   update_candidate: 'candidato_nota',
@@ -227,6 +234,8 @@ const MODULOS = [
     abas: ['opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda'] },
   { chave: 'comercial', nome: 'Comercial', grupo: 'comercial',
     abas: ['gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos'] },
+  { chave: 'prospeccao', nome: 'Prospecção', grupo: 'prospeccao',
+    abas: ['prleads', 'prdisparos'] },
   { chave: 'academy', nome: 'Start Academy', grupo: 'conteudo',
     abas: ['conteudo', 'quiz', 'mensagens'] },
   { chave: 'financeiro', nome: 'Financeiro', grupo: 'financeiro',
@@ -244,6 +253,7 @@ const PREFIXOS = [
   ['fin_', 'financeiro'], ['fc_', 'financeiro'], ['fg_', 'financeiro'],
   ['op_', 'operacao'], ['ob_', 'operacao'], ['ag_', 'operacao'],
   ['cm_', 'comercial'], ['mt_', 'comercial'], ['gm_', 'comercial'], ['ct_', 'comercial'],
+  ['pr_', 'prospeccao'],
   ['sp_', 'colaboradores'], ['pl_', 'colaboradores'],
   ['aurea', 'automacao'], ['prequal', 'automacao'],
   ['vaga', 'vagas'], ['pq_', 'vagas'], ['wa_', 'rh'], ['sms_', 'rh'],
@@ -409,14 +419,14 @@ function menuDoPapel(papel) {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'vgrecrut', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda',
-      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos',
+      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos', 'prleads', 'prdisparos',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes', 'usuarios'];
   }
   if (papel === 'rh') {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'vgrecrut', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda',
-      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos',
+      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos', 'prleads', 'prdisparos',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes'];
   }
   if (papel === 'avaliador') {
