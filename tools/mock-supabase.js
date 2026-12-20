@@ -395,6 +395,16 @@ const DEFAULTS = {
   }
 };
 
+// MODULOS NOVOS descrevem as proprias tabelas em arquivos pequenos (tools/mock-<modulo>.js):
+// o que a linha ganha ao nascer, o que o banco recusa repetir e as "visoes" (tabelas montadas na hora).
+const EXTENSOES = [require('./mock-prospeccao.js')];
+const UNICOS_EXTRA = {}, VISOES = {};
+EXTENSOES.forEach(function (e) {
+  Object.assign(DEFAULTS, e.padroes ? e.padroes(uuid, agora) : {});
+  Object.assign(UNICOS_EXTRA, e.unicos || {});
+  Object.assign(VISOES, e.visoes || {});
+});
+
 const contadores = {};
 function seq(t) {
   if (contadores[t] === undefined) {
@@ -728,10 +738,11 @@ const server = http.createServer(function (req, res) {
     if (corpo) { try { body = JSON.parse(corpo); } catch (e) { return responder(400, { message: 'json invalido' }); } }
 
     if (req.method === 'GET') {
-      const rows = aplica(DB[tabela], params);
+      const fonte = VISOES[tabela] ? VISOES[tabela](DB) : DB[tabela];
+      const rows = aplica(fonte, params);
       const prefer = req.headers['prefer'] || '';
       if (prefer.indexOf('count=exact') >= 0) {
-        const total = aplica(DB[tabela], Object.assign({}, params, { limit: undefined })).length;
+        const total = aplica(fonte, Object.assign({}, params, { limit: undefined, offset: undefined })).length;
         return responder(200, rows, { 'Content-Range': '0-' + Math.max(0, rows.length - 1) + '/' + total });
       }
       return responder(200, rows);
@@ -812,23 +823,22 @@ const server = http.createServer(function (req, res) {
           return 'aberto|' + r.collaborator_id;
         }
       };
+      Object.assign(UNICOS, UNICOS_EXTRA);
       if (!conflito && UNICOS[tabela]) {
-        const chaveDe = UNICOS[tabela];
+        // a regra devolve UMA chave ou VARIAS (tabela com mais de um indice unico)
+        const chavesDe = function (x) { return [].concat(UNICOS[tabela](x) || []).filter(Boolean); };
         const jaNoBanco = {};
-        DB[tabela].forEach(function (x) {
-          const k = chaveDe(x);
-          if (k) jaNoBanco[k] = true;
-        });
+        DB[tabela].forEach(function (x) { chavesDe(x).forEach(function (k) { jaNoBanco[k] = true; }); });
         for (const r of arr) {
-          const k = chaveDe(r);
-          if (k && jaNoBanco[k]) {
+          const ks = chavesDe(r), bateu = ks.filter(function (k) { return jaNoBanco[k]; })[0];
+          if (bateu) {
             return responder(409, {
               code: '23505',
               message: 'duplicate key value violates unique constraint',
-              details: 'Key ' + k + ' already exists.'
+              details: 'Key ' + bateu + ' already exists.'
             });
           }
-          if (k) jaNoBanco[k] = true;
+          ks.forEach(function (k) { jaNoBanco[k] = true; });
         }
       }
 
