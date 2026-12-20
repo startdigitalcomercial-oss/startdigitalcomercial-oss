@@ -349,6 +349,13 @@ module.exports = async function handler(req, res) {
     const aberta = await porta.abrir(req, res, action);
     if (!aberta) return;
 
+    // ---------------------------------------------- PROSPECÇÃO
+    // Listas, leads e lista de bloqueio. As regras (e quem pode o quê)
+    // moram em _lib/prospeccao.js; aqui é só a porta.
+    if (action.indexOf('pr_') === 0) {
+      return await require('./_lib/prospeccao').rota(action, { req: req, res: res, params: params, papel: aberta.papel, usuario: aberta.usuario, sessao: aberta.session });
+    }
+
     // ---------------------------------------------- CONTRATOS (PAINEL)
     // closer     = gera e acompanha os contratos DELA
     // gestor     = vê todos, cuida de modelos e signatários

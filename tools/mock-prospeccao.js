@@ -1,0 +1,47 @@
+'use strict';
+/* ============================================================
+   ESPELHO LOCAL — as tabelas da PROSPECÇÃO
+   ------------------------------------------------------------
+   O tools/mock-supabase.js carrega este arquivo. Aqui ficam, para
+   os testes, as mesmas regras que o banco de verdade tem para as
+   tabelas pr_*: o que cada linha ganha ao nascer, o que não pode
+   se repetir (índices únicos) e a "visão" que junta a lista com os
+   dados do contato.
+   Tabela nova da Prospecção entra AQUI, sem mexer no espelho grande.
+   ============================================================ */
+module.exports = {
+  padroes: function (uuid, agora) {
+    return {
+      pr_segmentos: function () { return { id: uuid(), nicho: null, descricao: null, ativo: true, criado_por: null, created_at: agora(), updated_at: agora() }; },
+      pr_contatos: function () {
+        return { id: uuid(), cnpj: null, telefone: null, nome_fantasia: null, razao_social: null, responsavel: null, email: null, site: null, instagram: null, cidade: null, uf: null,
+          cnae: null, cnae_descricao: null, capital_social: null, porte: null, origem: 'manual', origem_detalhe: null, segmento_id: null, etapa: 'novo', etapa_em: agora(), responsavel_id: null,
+          autorizacao: 'nao_verificada', autorizacao_obs: null, whatsapp: 'nao_verificado', cliente_start: false, observacoes: null, busca: null, ultimo_contato_em: null, criado_por: null,
+          created_at: agora(), updated_at: agora(), excluido_em: null };
+      },
+      pr_listas: function () { return { id: uuid(), nicho: null, origem: 'planilha', segmento_id: null, filtros: null, resumo: null, status: 'pronta', criado_por: null, created_at: agora(), updated_at: agora(), excluido_em: null }; },
+      pr_lista_contatos: function () { return { created_at: agora() }; },
+      pr_supressao: function () { return { id: uuid(), telefone: null, cnpj: null, nome: null, motivo: null, origem: 'manual', contato_id: null, criado_por: null, created_at: agora() }; },
+      pr_historico: function () { return { id: uuid(), texto: null, autor: null, dados: null, created_at: agora() }; }
+    };
+  },
+  // o que o banco recusa repetir (uma chave, ou várias quando a tabela tem mais de um índice único)
+  unicos: {
+    pr_segmentos: function (r) { return 'prseg|' + String(r.nome || '').trim().toLowerCase(); },
+    pr_contatos: function (r) {
+      if (r.excluido_em) return null;                                       // índices parciais: contato apagado libera o CNPJ e o telefone
+      return [r.cnpj ? 'prc|c|' + r.cnpj : null, r.telefone ? 'prc|t|' + r.telefone : null].filter(Boolean);
+    },
+    pr_lista_contatos: function (r) { return 'prlc|' + r.lista_id + '|' + r.contato_id; },
+    pr_supressao: function (r) { return [r.telefone ? 'prs|t|' + r.telefone : null, r.cnpj ? 'prs|c|' + r.cnpj : null].filter(Boolean); }
+  },
+  // a visão pr_lista_contatos_v: cada vínculo com os dados do contato ao lado (sem os apagados)
+  visoes: {
+    pr_lista_contatos_v: function (DB) {
+      const porId = {};
+      (DB.pr_contatos || []).forEach(function (c) { porId[c.id] = c; });
+      return (DB.pr_lista_contatos || []).filter(function (l) { return porId[l.contato_id] && !porId[l.contato_id].excluido_em; })
+        .map(function (l) { return Object.assign({}, porId[l.contato_id], { lista_id: l.lista_id, entrou_em: l.created_at }); });
+    }
+  }
+};
