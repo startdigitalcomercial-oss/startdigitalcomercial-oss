@@ -14,7 +14,10 @@
 //   5. telefone não é autorização: todo contato nasce "não verificada";
 //   6. leads: busca, filtros, quadro (Kanban), ficha, histórico;
 //   7. listas: números ao vivo, tirar contato, apagar sem perder dado;
-//   8. reaproveitar a base e exportar (com registro de quem exportou).
+//   8. reaproveitar a base e exportar (com registro de quem exportou);
+//   9. Meus WhatsApps: criar a conexão, QR code, estado que vem do servidor,
+//      mesmo telefone em duas conexões, limite do plano, remover — e a
+//      garantia de que este módulo nunca mexe na conexão de outra área.
 //
 // Uso:  node tools/test-prospeccao.js   (com a variável ADMIN_PASSWORD no terminal; veja o CLAUDE.md, parte 7)
 // ============================================================
@@ -59,7 +62,7 @@ function cnpj(i) {
   // ---------------------------------------------------------------
   console.log('\n-- o Dono enxerga o módulo --');
   const eu = await pr('pr_eu');
-  check('o Dono pode tudo', eu.ok === true && eu.dono === true && eu.capacidades.length === 5, eu);
+  check('o Dono pode tudo', eu.ok === true && eu.dono === true && eu.capacidades.length === 6, eu);
   check('o caminho do lead tem as 14 etapas pedidas', eu.etapas.length === 14 && eu.etapas[0].chave === 'novo' && eu.etapas[13].chave === 'perdido', eu.etapas);
   check('o menu do Dono tem Leads e Disparos da Prospecção', Array.isArray(entra.menu) && entra.menu.indexOf('prleads') >= 0 && entra.menu.indexOf('prdisparos') >= 0, entra.menu);
   const semCracha = await pr('pr_leads', null, null, '');
@@ -292,7 +295,7 @@ function cnpj(i) {
 
   const tela = await pr('pr_acessos');
   check('a tela de permissões lista quem tem o módulo (e não quem não tem)', tela.ok === true && tela.pessoas.some(function (p) { return p.id === U1; }) && !tela.pessoas.some(function (p) { return p.id === U2; }), tela.pessoas);
-  check('as 5 capacidades vêm do servidor, com explicação', tela.capacidades.length === 5 && tela.capacidades.every(function (c) { return c.nome && c.explica; }), tela.capacidades);
+  check('as 6 capacidades vêm do servidor, com explicação', tela.capacidades.length === 6 && tela.capacidades.every(function (c) { return c.nome && c.explica; }), tela.capacidades);
   const naoDono = await pr('pr_acessos_salvar', { usuario_id: U1, lista: ['ver_leads', 'exportar'] }, null, T1);
   check('ninguém além do Dono dá permissão (nem para si mesmo)', naoDono.ok === false && naoDono._status === 403, naoDono);
   const salva = await pr('pr_acessos_salvar', { usuario_id: U1, lista: ['ver_leads', 'inventada'] });
@@ -338,6 +341,125 @@ function cnpj(i) {
   check('ação de escrita por GET é recusada', leitura.ok === false && leitura._status === 405, leitura);
   const desconhecida = await pr('pr_nao_existe');
   check('ação que não existe é recusada', desconhecida.ok === false, desconhecida);
+
+  // ---------------------------------------------------------------
+  console.log('\n-- Meus WhatsApps --');
+  const ESPELHO = 'http://127.0.0.1:54322';
+  const zap = async function (caminho, metodo) { const r = await fetch(ESPELHO + caminho, { method: metodo || 'GET' }); return r.json().catch(function () { return {}; }); };
+  await zap('/__wa-inst?limpar=1');
+  await banco('pr_whatsapps', 'PATCH', 'excluido_em=is.null', { excluido_em: new Date().toISOString() });      // sobras de outra rodada do teste
+  const instDe = async function (id) { return (await banco('pr_whatsapps', 'GET', 'id=eq.' + id))[0].instancia; };
+
+  check('sem a permissão "Conectar WhatsApps", ninguém vê os números', (await pr('pr_wa_lista', null, null, T1))._status === 403);
+  await pr('pr_acessos_salvar', { usuario_id: U1, lista: ['ver_leads'] });
+  check('...nem quem só visualiza os leads', (await pr('pr_wa_lista', null, null, T1))._status === 403 && (await pr('pr_wa_criar', { apelido: 'Invasor' }, null, T1))._status === 403);
+  await pr('pr_acessos_salvar', { usuario_id: U1, lista: ['whatsapps'] });
+  const waVazia = await pr('pr_wa_lista', null, null, T1);
+  check('com a permissão, a pessoa vê a lista (vazia) e o estado do servidor', waVazia.ok === true && waVazia.numeros.length === 0 && waVazia.servidor.configurado === true && waVazia.servidor.ok === true && waVazia.servidor.total === 2, waVazia);
+  check('...mas continua sem ver os leads (cada permissão abre só a sua parte)', (await pr('pr_leads', null, null, T1))._status === 403);
+  check('a API Oficial aparece como não configurada (não finge que funciona)', waVazia.oficial.configurada === false);
+
+  const waSemNome = await pr('pr_wa_criar', { apelido: '  ' });
+  check('número sem nome é recusado', waSemNome.ok === false, waSemNome);
+  const waOficial = await pr('pr_wa_criar', { apelido: 'Oficial 01', tipo: 'oficial' });
+  check('criar número da API Oficial responde "ainda não configurada"', waOficial.ok === false && /ainda não está configurada/.test(waOficial.error) && Object.keys(await zap('/__wa-inst')).length === 0, waOficial);
+  const waRespFora = await pr('pr_wa_criar', { apelido: 'Com dono errado', responsavel_id: U2 });
+  check('responsável sem acesso à Prospecção é recusado (e nada é criado no servidor)', waRespFora.ok === false && Object.keys(await zap('/__wa-inst')).length === 0, waRespFora);
+
+  const wa1 = await pr('pr_wa_criar', { apelido: 'Prospecção 01', responsavel_id: U1 }, null, T1);
+  check('cria a conexão e devolve o QR code', wa1.ok === true && wa1.numero.estado === 'aguardando' && /^data:image/.test(wa1.qr) && !!wa1.codigo && wa1.numero.responsavel_id === U1, wa1);
+  check('a tela não recebe o nome interno da conexão', wa1.numero.instancia === undefined);
+  const I1 = await instDe(wa1.numero.id);
+  check('no servidor, a conexão nasce com o nome começando em "prosp-"', /^prosp-prospeccao-01-[0-9a-f]{6}$/.test(I1) && !!(await zap('/__wa-inst'))[I1], I1);
+  const waRepete = await pr('pr_wa_criar', { apelido: 'PROSPECCAO 01' });
+  check('dois números não têm o mesmo nome (maiúscula e acento não enganam)', waRepete.ok === false && waRepete._status === 409 && Object.keys(await zap('/__wa-inst')).length === 1, waRepete);
+
+  const est0 = await pr('pr_wa_estado', null, { id: wa1.numero.id });
+  check('antes de ler o QR code: aguardando, sem telefone', est0.numero.estado === 'aguardando' && est0.numero.numero === '', est0);
+  const FW1 = '5513' + '9' + N + '7';
+  await zap('/__wa-inst?nome=' + I1 + '&estado=open&numero=' + FW1);
+  const est1 = await pr('pr_wa_estado', null, { id: wa1.numero.id });
+  check('depois de ler: conectado, e o telefone vem do servidor (ninguém digitou)', est1.numero.estado === 'conectado' && est1.numero.numero === FW1 && !!est1.numero.conectado_em && !est1.numero.repetido_em, est1);
+  const qrDeNovo = await pr('pr_wa_qr', { id: wa1.numero.id });
+  check('pedir QR code de número já conectado avisa que já está conectado', qrDeNovo.ok === true && qrDeNovo.ja_conectado === true && !qrDeNovo.qr, qrDeNovo);
+
+  const wa2 = await pr('pr_wa_criar', { apelido: 'Prospecção 02', sem_qr: true });
+  check('"criar vários" cria sem devolver QR code', wa2.ok === true && wa2.qr === null && wa2.numero.estado === 'aguardando', wa2);
+  const I2 = await instDe(wa2.numero.id);
+  const qr2 = await pr('pr_wa_qr', { id: wa2.numero.id });
+  check('o QR code é pedido depois, número por número', qr2.ok === true && /^data:image/.test(qr2.qr), qr2);
+  await zap('/__wa-inst?nome=' + I2 + '&estado=open&numero=' + FW1);
+  const est2 = await pr('pr_wa_estado', null, { id: wa2.numero.id });
+  check('o MESMO telefone lido em duas conexões: avisa em qual já está', est2.numero.estado === 'conectado' && JSON.stringify(est2.numero.repetido_em) === JSON.stringify(['Prospecção 01']), est2.numero);
+  await zap('/__wa-inst?nome=' + I2 + '&estado=open&numero=5513988887777');
+  const listaRep = await pr('pr_wa_lista');
+  const n2 = listaRep.numeros.filter(function (x) { return x.id === wa2.numero.id; })[0];
+  check('telefone que já é de outra área do sistema (RH): avisa também, sem dizer o nome interno', n2.numero === '5513988887777' && JSON.stringify(n2.repetido_em) === JSON.stringify(['outra área do sistema']), n2);
+  check('o resumo conta: 2 números, 2 conectados; o servidor tem 4 conexões ao todo', listaRep.resumo.total === 2 && listaRep.resumo.conectados === 2 && listaRep.servidor.total === 4, [listaRep.resumo, listaRep.servidor]);
+
+  await zap('/__wa-inst?nome=' + I2 + '&estado=close&numero=');
+  const listaCaiu = await pr('pr_wa_lista');
+  check('alguém desconectou pelo celular: a lista mostra "desconectado" sozinha', listaCaiu.numeros.filter(function (x) { return x.id === wa2.numero.id; })[0].estado === 'desconectado' && listaCaiu.resumo.conectados === 1 && listaCaiu.resumo.parados === 1, listaCaiu.resumo);
+  check('...e o banco guardou o estado novo', (await banco('pr_whatsapps', 'GET', 'id=eq.' + wa2.numero.id))[0].estado === 'desconectado');
+
+  await zap('/__wa-inst?fora=1');
+  const listaFora = await pr('pr_wa_lista');
+  check('servidor do WhatsApp fora do ar: a tela é avisada e vê o ÚLTIMO estado conhecido (não inventa)', listaFora.ok === true && listaFora.servidor.ok === false && !!listaFora.servidor.erro && listaFora.servidor.total === null && listaFora.numeros.length === 2 && listaFora.numeros.filter(function (x) { return x.id === wa1.numero.id; })[0].estado === 'conectado', listaFora.servidor);
+  await zap('/__wa-inst?fora=0');
+
+  await zap('/instance/delete/' + I2, 'DELETE');                                   // apagaram a conexão direto no servidor
+  const listaSumiu = await pr('pr_wa_lista');
+  check('conexão apagada direto no servidor aparece como "Não existe no servidor"', listaSumiu.numeros.filter(function (x) { return x.id === wa2.numero.id; })[0].estado === 'ausente', listaSumiu.numeros);
+  const qrRecria = await pr('pr_wa_qr', { id: wa2.numero.id });
+  check('"Conectar" cria a conexão de novo, com o mesmo nome, e mostra o QR code', qrRecria.ok === true && /^data:image/.test(qrRecria.qr) && !!(await zap('/__wa-inst'))[I2], qrRecria);
+
+  await zap('/__wa-inst?limite=2');
+  const antesLimite = (await pr('pr_wa_lista')).numeros.length;
+  const waLimite = await pr('pr_wa_criar', { apelido: 'Prospecção 03' });
+  check('plano do servidor no limite: o erro explica e cita o limite do plano', waLimite.ok === false && /limite do seu plano/.test(waLimite.error) && /Instance limit/.test(waLimite.error), waLimite);
+  check('...e não sobra número fantasma na lista', (await pr('pr_wa_lista')).numeros.length === antesLimite && (await banco('pr_whatsapps', 'GET', 'apelido=eq.' + encodeURIComponent('Prospecção 03'))).length === 0);
+  await zap('/__wa-inst?limite=0');
+
+  const waRen = await pr('pr_wa_salvar', { id: wa2.numero.id, apelido: 'Comercial Sul', responsavel_id: U1 });
+  check('renomeia e troca o responsável', waRen.ok === true && waRen.numero.apelido === 'Comercial Sul' && waRen.numero.responsavel_id === U1, waRen);
+  check('renomear não muda a conexão no servidor', (await instDe(wa2.numero.id)) === I2);
+  const waRenRep = await pr('pr_wa_salvar', { id: wa2.numero.id, apelido: 'prospecção 01' });
+  check('renomear para um nome que já existe é recusado', waRenRep.ok === false && waRenRep._status === 409, waRenRep);
+
+  const testeFechado = await pr('pr_wa_testar', { id: wa2.numero.id, telefone: F5 });
+  check('teste por número que não está conectado é recusado', testeFechado.ok === false && /não está conectado/.test(testeFechado.error), testeFechado);
+  const testeSemFone = await pr('pr_wa_testar', { id: wa1.numero.id, telefone: '123' });
+  check('teste sem telefone válido é recusado', testeSemFone.ok === false, testeSemFone);
+  const teste = await pr('pr_wa_testar', { id: wa1.numero.id, telefone: F5 });
+  const saiu = await zap('/__ultimo-zap');
+  check('a mensagem de teste sai pelo número escolhido (e não pelo do RH)', teste.ok === true && saiu.instancia === I1 && /Prospecção 01/.test(saiu.text), [teste, saiu]);
+
+  // o botão antigo "Apagar as outras" (Ajustes → WhatsApp) não pode levar os números da Prospecção
+  const waAntes = (await banco('settings', 'GET', 'key=eq.whatsapp'))[0] || null;
+  await banco('settings', 'DELETE', 'key=eq.whatsapp'); await banco('settings', 'POST', '', { key: 'whatsapp', value: { instance: 'start-rh' } });
+  const limpeza = await chama('admin', 'wa_limpar', {});
+  check('"Apagar as outras" de Ajustes poupa os números da Prospecção', limpeza.ok === true && limpeza.poupadas === 2 && limpeza.apagadas.every(function (n) { return n.indexOf('prosp-') !== 0; }) && !!(await zap('/__wa-inst'))[I1] && !!(await zap('/__wa-inst'))[I2], limpeza);
+  await banco('settings', 'DELETE', 'key=eq.whatsapp'); if (waAntes) await banco('settings', 'POST', '', waAntes);
+
+  const waDesc = await pr('pr_wa_desconectar', { id: wa1.numero.id });
+  check('desconecta o número (no servidor e na lista)', waDesc.ok === true && waDesc.numero.estado === 'desconectado' && (await zap('/__wa-inst'))[I1].estado === 'close', waDesc);
+  const waRem = await pr('pr_wa_remover', { id: wa1.numero.id });
+  check('remove: a conexão some do servidor e o número sai da lista', waRem.ok === true && !(await zap('/__wa-inst'))[I1] && (await pr('pr_wa_lista')).numeros.every(function (x) { return x.id !== wa1.numero.id; }), waRem);
+  check('...mas o registro fica guardado (nada é apagado do banco)', !!(await banco('pr_whatsapps', 'GET', 'id=eq.' + wa1.numero.id))[0].excluido_em);
+  const regs = await banco('audit_log', 'GET', 'action=like.prospeccao_whatsapp_*&order=id.desc&limit=20');
+  const acoes = regs.map(function (x) { return x.action; });
+  check('criar, testar, desconectar e remover ficam registrados', ['prospeccao_whatsapp_criado', 'prospeccao_whatsapp_teste', 'prospeccao_whatsapp_desconectado', 'prospeccao_whatsapp_removido'].every(function (a) { return acoes.indexOf(a) >= 0; }), acoes);
+  const waReusa = await pr('pr_wa_criar', { apelido: 'Prospecção 01', sem_qr: true });
+  check('o nome de um número removido pode ser usado de novo', waReusa.ok === true, waReusa);
+  const apagadasNoServidor = (await zap('/__wa-inst'));
+  check('este módulo só mexeu em conexões "prosp-" (as do RH continuam no servidor)', Object.keys(apagadasNoServidor).every(function (n) { return n.indexOf('prosp-') === 0; }) && (await pr('pr_wa_lista')).servidor.total === 2 + Object.keys(apagadasNoServidor).length);
+  check('ação de escrita por GET é recusada também aqui', (await pr('pr_wa_remover', null, { id: wa2.numero.id }))._status === 405);
+  check('número que não existe responde "não encontrado"', (await pr('pr_wa_qr', { id: 'abc' }))._status === 404 && (await pr('pr_wa_estado', null, { id: '00000000-0000-4000-8000-000000000001' }))._status === 404);
+  // deixa o espelho limpo para as outras suítes
+  for (const x of (await pr('pr_wa_lista')).numeros) await pr('pr_wa_remover', { id: x.id });
+  await zap('/__wa-inst?limpar=1');
+  check('no fim, nenhuma conexão da Prospecção sobra no servidor de teste', Object.keys(await zap('/__wa-inst')).length === 0 && (await pr('pr_wa_lista')).numeros.length === 0);
+  await pr('pr_acessos_salvar', { usuario_id: U1, lista: [] });
 
   // ---------------------------------------------------------------
   console.log('\n-- o resto do sistema continua igual --');

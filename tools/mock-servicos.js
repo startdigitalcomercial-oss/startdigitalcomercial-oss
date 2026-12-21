@@ -217,6 +217,58 @@ const server = http.createServer(async function (req, res) {
   // ---------------- Evolution: instancias ----------------
   let ESTADO = global.__waEstado || (global.__waEstado = { criada: false, aberta: false, escaneios: 0 });
 
+  // ---------------- Evolution: os numeros da PROSPECCAO ----------------
+  // Conexoes cujo nome comeca com "prosp-" tem estado proprio, uma por uma
+  // (as outras continuam no estado unico acima, como sempre foi).
+  //   GET /__wa-inst                       -> o que existe
+  //   GET /__wa-inst?limpar=1              -> apaga todas
+  //   GET /__wa-inst?limite=3              -> o "plano" passa a aceitar so 3 (0 = sem limite)
+  //   GET /__wa-inst?nome=X&estado=open&numero=5513...  -> simula a pessoa lendo o QR code
+  //   GET /__wa-inst?fora=1                -> o servidor para de responder a lista (fora=0 volta)
+  const INST = global.__waInst || (global.__waInst = {});
+  const eProsp = function (n) { return /^prosp-/.test(String(n || '')); };
+  const nomeDe = function (prefixo) { return decodeURIComponent(url.pathname.split(prefixo)[1] || ''); };
+  const naoExiste = function (n) { return json({ status: 404, error: 'Not Found', response: { message: ['The "' + n + '" instance does not exist'] } }, 404); };
+  if (url.pathname === '/__wa-inst') {
+    if (url.searchParams.get('limpar')) { Object.keys(INST).forEach(function (k) { delete INST[k]; }); global.__waLimite = 0; global.__waForaDoAr = false; }
+    if (url.searchParams.get('fora') !== null) global.__waForaDoAr = url.searchParams.get('fora') === '1';
+    if (url.searchParams.get('limite') !== null) global.__waLimite = Number(url.searchParams.get('limite')) || 0;
+    const n = url.searchParams.get('nome');
+    if (n && INST[n]) { if (url.searchParams.get('estado')) INST[n].estado = url.searchParams.get('estado'); if (url.searchParams.get('numero') !== null) INST[n].numero = url.searchParams.get('numero'); }
+    return json(INST);
+  }
+  if (url.pathname === '/instance/create' && eProsp(body.instanceName)) {
+    if (INST[body.instanceName]) return json({ status: 403, error: 'Forbidden', response: { message: ['This name "' + body.instanceName + '" is already in use.'] } }, 403);
+    if (global.__waLimite && Object.keys(INST).length >= global.__waLimite) return json({ status: 400, error: 'Bad Request', response: { message: ['Instance limit reached for this plan'] } }, 400);
+    INST[body.instanceName] = { estado: 'connecting', numero: '' };
+    return json({ instance: { instanceName: body.instanceName, status: 'created' }, qrcode: { base64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', code: '2@abc', pairingCode: 'ABCD-1234' } });
+  }
+  if (url.pathname.indexOf('/instance/connect/') === 0 && eProsp(nomeDe('/instance/connect/'))) {
+    const n = nomeDe('/instance/connect/');
+    if (!INST[n]) return naoExiste(n);
+    if (INST[n].estado === 'open') return json({ instance: { instanceName: n, state: 'open' } });
+    INST[n].estado = 'connecting';
+    return json({ base64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==', code: '2@abc', pairingCode: 'ABCD-1234' });
+  }
+  if (url.pathname.indexOf('/instance/connectionState/') === 0 && eProsp(nomeDe('/instance/connectionState/'))) {
+    const n = nomeDe('/instance/connectionState/');
+    return INST[n] ? json({ instance: { instanceName: n, state: INST[n].estado } }) : naoExiste(n);
+  }
+  if (url.pathname.indexOf('/instance/logout/') === 0 && eProsp(nomeDe('/instance/logout/'))) {
+    const n = nomeDe('/instance/logout/');
+    if (!INST[n]) return naoExiste(n);
+    INST[n].estado = 'close';
+    return json({ status: 'SUCCESS' });
+  }
+  if (url.pathname.indexOf('/instance/delete/') === 0 && eProsp(nomeDe('/instance/delete/'))) {
+    const n = nomeDe('/instance/delete/');
+    ESTADO.apagadas = ESTADO.apagadas || [];
+    ESTADO.apagadas.push(n);
+    if (!INST[n]) return naoExiste(n);
+    delete INST[n];
+    return json({ status: 'SUCCESS', instanceName: n });
+  }
+
   if (url.pathname === '/instance/create') {
     ESTADO.criada = true; ESTADO.aberta = false; ESTADO.escaneios = 0;
     return json({
@@ -449,10 +501,14 @@ const server = http.createServer(async function (req, res) {
     // chave errada: a Evolution de verdade responde 401
     if (String(req.headers.apikey || '') === 'chave-recusada-teste') return json({ status: 401, error: 'Unauthorized' }, 401);
     // a Evolution de verdade devolve o numero conectado em ownerJid
+    if (global.__waForaDoAr) { res.statusCode = 502; return res.end('Bad Gateway'); }
     return json([
       { instance: { instanceName: 'start-comercial', connectionStatus: 'open', ownerJid: '5511999999999@s.whatsapp.net' } },
       { instance: { instanceName: 'start-rh', connectionStatus: 'open', ownerJid: '5513988887777@s.whatsapp.net' } }
-    ]);
+    ].concat(Object.keys(global.__waInst || {}).map(function (n) {
+      const i = global.__waInst[n];
+      return { instance: { instanceName: n, connectionStatus: i.estado, ownerJid: i.numero ? i.numero + '@s.whatsapp.net' : undefined } };
+    })));
   }
 
   // ---------------- Asaas ----------------
