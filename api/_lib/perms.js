@@ -88,6 +88,7 @@ const ACOES = {
   pr_lead_salvar: 'ver', pr_lead_mover: 'ver', pr_lead_nota: 'ver', pr_bloquear: 'ver', pr_desbloquear: 'ver',
   pr_lista_criar: 'ver', pr_lista_fechar: 'ver', pr_importar: 'ver', pr_reaproveitar: 'ver', pr_lista_apagar: 'ver', pr_lista_tirar: 'ver',
   pr_segmento_salvar: 'ver', pr_exportar: 'ver', pr_acessos: 'ver', pr_acessos_salvar: 'ver',
+  pr_maps_info: 'ver', pr_maps_iniciar: 'ver', pr_maps_estado: 'ver', pr_maps_cancelar: 'ver',
   pr_wa_lista: 'ver', pr_wa_estado: 'ver', pr_wa_criar: 'ver', pr_wa_qr: 'ver', pr_wa_salvar: 'ver', pr_wa_desconectar: 'ver', pr_wa_remover: 'ver', pr_wa_testar: 'ver',
 
   // --- correcao do quiz: o avaliador pode ---
