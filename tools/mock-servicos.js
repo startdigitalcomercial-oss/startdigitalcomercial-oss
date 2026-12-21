@@ -217,6 +217,70 @@ const server = http.createServer(async function (req, res) {
   // ---------------- Evolution: instancias ----------------
   let ESTADO = global.__waEstado || (global.__waEstado = { criada: false, aberta: false, escaneios: 0 });
 
+  // ---------------- Apify: pesquisa no Google Maps (lista da Prospeccao) ----------------
+  // Espelho da API do Apify. Cada pesquisa "anda" a cada consulta de estado e depois entrega
+  // locais inventados, do tamanho pedido. Controles:
+  //   GET /__apify                 -> o que foi pedido ate agora (pesquisas e a ultima entrada)
+  //   GET /__apify?limpar=1        -> zera tudo
+  //   GET /__apify?modo=X          -> ok | sem_credito | idioma | falha (a pesquisa termina FAILED com 3 locais) | fora (nao responde)
+  //   GET /__apify?demora=N        -> quantas consultas de estado ate terminar (padrao 1)
+  //   GET /__apify?semente=N       -> as proximas pesquisas devolvem os MESMOS telefones (semente= volta ao normal)
+  const AP = global.__apify || (global.__apify = { runs: {}, modo: 'ok', demora: 1, ultima: null, seq: 0 });
+  if (url.pathname === '/__apify') {
+    if (url.searchParams.get('limpar')) { AP.runs = {}; AP.modo = 'ok'; AP.demora = 1; AP.ultima = null; AP.semente = null; }
+    if (url.searchParams.get('modo')) AP.modo = url.searchParams.get('modo');
+    if (url.searchParams.get('demora') !== null) AP.demora = Number(url.searchParams.get('demora')) || 0;
+    if (url.searchParams.get('semente') !== null) AP.semente = url.searchParams.get('semente') === '' ? null : Number(url.searchParams.get('semente'));
+    return json({ modo: AP.modo, demora: AP.demora, ultima: AP.ultima, runs: Object.keys(AP.runs).map(function (k) { return { id: k, status: AP.runs[k].status, teto: AP.runs[k].teto, autorizacao: AP.runs[k].autorizacao }; }) });
+  }
+  if (url.pathname.indexOf('/apify/v2/') === 0) {
+    const rota = url.pathname.replace('/apify/v2', '');
+    if (AP.modo === 'fora') { res.statusCode = 502; return res.end('Bad Gateway'); }
+    if (String(req.headers.authorization || '') !== 'Bearer token-de-teste-apify') return json({ error: { type: 'user-or-token-not-found', message: 'User was not found or authentication token is not valid' } }, 401);
+    if (rota === '/users/me/limits') return json({ data: { monthlyUsageCycle: { startAt: '2026-12-01T00:00:00.000Z', endAt: '2026-12-31T23:59:59.999Z' }, limits: { maxMonthlyUsageUsd: 5 }, current: { monthlyUsageUsd: 1.25 } } });
+    let m = /^\/actors\/([^/]+)\/runs$/.exec(rota);
+    if (m && req.method === 'POST') {
+      AP.ultima = { ator: decodeURIComponent(m[1]), entrada: body, teto: Number(url.searchParams.get('maxTotalChargeUsd')), token_na_url: url.searchParams.has('token') };
+      if (AP.modo === 'sem_credito') return json({ error: { type: 'platform-feature-disabled', message: 'Monthly usage hard limit exceeded' } }, 402);
+      if (AP.modo === 'idioma' && body.language) return json({ error: { type: 'invalid-input', message: 'Input is not valid: Field input.language must be equal to one of the allowed values' } }, 400);
+      const id = 'run' + (++AP.seq) + 'x' + Date.now().toString(36);
+      AP.runs[id] = { status: 'RUNNING', entrada: body, consultas: 0, dataset: 'ds' + id, teto: AP.ultima.teto, autorizacao: 'cabecalho', falha: AP.modo === 'falha', semente: AP.semente === null || AP.semente === undefined ? AP.seq % 90 : AP.semente };
+      res.statusCode = 201;
+      return json({ data: { id: id, actId: 'nwua9Gu5YrADL7ZDj', status: 'RUNNING', defaultDatasetId: 'ds' + id } }, 201);
+    }
+    const quantos = function (r) { return r.falha || r.status === 'ABORTED' ? Math.min(3, Number(r.entrada.maxCrawledPlacesPerSearch) || 0) : Number(r.entrada.maxCrawledPlacesPerSearch) || 0; };
+    m = /^\/actor-runs\/([^/]+)(\/abort)?$/.exec(rota);
+    if (m) {
+      const r = AP.runs[m[1]];
+      if (!r) return json({ error: { type: 'record-not-found', message: 'Actor run was not found' } }, 404);
+      if (m[2]) { if (r.status === 'RUNNING') r.status = 'ABORTED'; }
+      else if (r.status === 'RUNNING') { r.consultas++; if (r.consultas > AP.demora) r.status = r.falha ? 'FAILED' : 'SUCCEEDED'; }
+      return json({ data: { id: m[1], status: r.status, defaultDatasetId: r.dataset, usageTotalUsd: r.status === 'RUNNING' ? 0 : Math.round((0.007 + quantos(r) * (r.entrada.scrapeContacts ? 0.006 : 0.004)) * 10000) / 10000 } });
+    }
+    m = /^\/datasets\/([^/]+)\/items$/.exec(rota);
+    if (m) {
+      const id = Object.keys(AP.runs).filter(function (k) { return AP.runs[k].dataset === m[1]; })[0], r = AP.runs[id];
+      if (!r) return json({ error: { type: 'record-not-found', message: 'Dataset was not found' } }, 404);
+      const total = quantos(r), ini = Number(url.searchParams.get('offset')) || 0, lim = Number(url.searchParams.get('limit')) || 1000;
+      const termo = String((r.entrada.searchStringsArray || [''])[0]), cidade = String(r.entrada.locationQuery || '').split(',')[0].trim();
+      const semente = r.semente;                                                     // cada pesquisa tem telefones proprios
+      const itens = [];
+      for (let i = ini; i < Math.min(total, ini + lim); i++) {
+        const n = String(i + 1).padStart(3, '0');
+        const it = { title: termo.charAt(0).toUpperCase() + termo.slice(1) + ' Exemplo ' + n, categoryName: termo, address: 'Rua das Palmeiras, ' + (100 + i) + ' - Centro, ' + cidade + ' - SP', street: 'Rua das Palmeiras, ' + (100 + i), city: cidade,
+          state: 'State of São Paulo', countryCode: 'BR', totalScore: 4 + (i % 10) / 10, reviewsCount: 12 + i, placeId: 'ChIJ' + id + n, url: 'https://www.google.com/maps/place/?q=place_id:ChIJ' + id + n,
+          website: i % 3 === 0 ? null : 'https://exemplo' + n + '.example', permanentlyClosed: false, temporarilyClosed: false };
+        // 1 em cada 7 sem telefone; o 6o local repete o telefone do 5o (a mesma empresa duas vezes no Maps)
+        if (i % 7 !== 6) { const k = i === 5 ? 4 : i; it.phone = '(13) 99' + String(10 + semente) + String(k).padStart(1, '0'); it.phoneUnformatted = '+55139' + String(9000000 + semente * 10000 + k).padStart(7, '0') + '0'; }
+        if (r.entrada.scrapeContacts && i % 2 === 0) { it.emails = ['contato@exemplo' + n + '.example']; it.instagrams = ['https://www.instagram.com/exemplo' + n + '/']; }
+        itens.push(it);
+      }
+      res.setHeader('X-Apify-Pagination-Total', String(total));
+      return json(itens);
+    }
+    return json({ error: { type: 'page-not-found', message: 'rota do Apify nao espelhada: ' + rota } }, 404);
+  }
+
   // ---------------- Evolution: os numeros da PROSPECCAO ----------------
   // Conexoes cujo nome comeca com "prosp-" tem estado proprio, uma por uma
   // (as outras continuam no estado unico acima, como sempre foi).
