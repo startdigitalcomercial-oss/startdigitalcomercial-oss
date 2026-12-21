@@ -773,7 +773,15 @@ async function waLimparOutras(manter) {
   await carregaEvo();
   if (!evoPronta()) return { ok: false, error: 'Evolution nao configurada.' };
   const todas = await listWhatsAppInstances();
-  const alvos = todas.filter(function (i) { return i.name && i.name !== manter; });
+  // Os números da Prospecção (Prospecção → Disparos → Meus WhatsApps) nunca entram
+  // nesta limpeza: são dezenas de conexões que alguém ligou uma a uma pelo QR code.
+  // Vale o nome ("prosp-…") e, por garantia, o que está registrado na tabela deles.
+  const daProspeccao = {};
+  try { (await db.select('pr_whatsapps', { excluido_em: 'is.null', select: 'instancia' })).forEach(function (w) { if (w.instancia) daProspeccao[w.instancia] = true; }); }
+  catch (e) { /* sem a tabela, vale só o nome */ }
+  const poupada = function (n) { return n.indexOf('prosp-') === 0 || !!daProspeccao[n]; };
+  const alvos = todas.filter(function (i) { return i.name && i.name !== manter && !poupada(i.name); });
+  const poupadas = todas.filter(function (i) { return i.name && i.name !== manter && poupada(i.name); }).length;
   const apagadas = [];
   const falhas = [];
   for (const i of alvos) {
@@ -781,7 +789,7 @@ async function waLimparOutras(manter) {
     if (r.ok) apagadas.push(i.name);
     else falhas.push({ nome: i.name, erro: r.error });
   }
-  return { ok: true, apagadas: apagadas, falhas: falhas };
+  return { ok: true, apagadas: apagadas, falhas: falhas, poupadas: poupadas };
 }
 
 async function waDesconectar(nome) {

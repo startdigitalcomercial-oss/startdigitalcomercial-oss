@@ -35,7 +35,8 @@ const CAPACIDADES = [
   ['atender', 'Trabalhar os leads', 'Edita o cadastro, muda de etapa, anota, define o responsável e bloqueia contato.'],
   ['gerar_listas', 'Gerar listas', 'Importa planilha, reaproveita a base, remove contatos e apaga listas.'],
   ['scripts', 'Alterar segmentos', 'Cria e edita os segmentos (nichos).'],
-  ['exportar', 'Exportar dados', 'Baixa os contatos em planilha.']
+  ['exportar', 'Exportar dados', 'Baixa os contatos em planilha.'],
+  ['whatsapps', 'Conectar WhatsApps', 'Cria, conecta pelo QR code, desconecta e remove os números de WhatsApp da Prospecção.']
 ];
 const CAP_CHAVES = CAPACIDADES.map(function (c) { return c[0]; });
 
@@ -595,6 +596,9 @@ const EXIGE = {
   pr_lista_criar: 'gerar_listas', pr_lista_fechar: 'gerar_listas', pr_importar: 'gerar_listas', pr_reaproveitar: 'gerar_listas', pr_lista_apagar: 'gerar_listas', pr_lista_tirar: 'gerar_listas',
   pr_segmento_salvar: 'scripts', pr_exportar: 'exportar'
 };
+// Meus WhatsApps (as regras moram em pr-whats.js): tudo ali pede a capacidade "whatsapps"
+const whats = require('./pr-whats');
+whats.ACOES.forEach(function (a) { EXIGE[a] = 'whatsapps'; });
 const SO_DONO = ['pr_acessos', 'pr_acessos_salvar', 'pr_desbloquear'];
 const ACOES = ['pr_eu'].concat(Object.keys(EXIGE), SO_DONO);
 
@@ -616,6 +620,7 @@ async function rota(action, c) {
     const nome = (CAPACIDADES.filter(function (x) { return x[0] === EXIGE[action]; })[0] || [])[1] || '';
     return u.fail(res, 403, 'O seu acesso à Prospecção não inclui "' + nome + '". Peça ao administrador.');
   }
+  if (action.indexOf('pr_wa_') === 0) return whats.rota(action, { req: c.req, res: res, params: params, autor: autor, pessoas: pessoas });
   const escreve = ['pr_leads', 'pr_quadro', 'pr_lead', 'pr_listas', 'pr_bloqueio', 'pr_segmentos', 'pr_acessos', 'pr_exportar'].indexOf(action) < 0;
   if (escreve && c.req.method !== 'POST') return u.fail(res, 405, 'Metodo nao permitido');
 

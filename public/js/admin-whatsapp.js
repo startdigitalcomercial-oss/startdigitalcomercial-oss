@@ -255,7 +255,7 @@ function ligaWhatsApp(inst) {
 
   if (b('wa-limpar')) {
     b('wa-limpar').addEventListener('click', async function () {
-      if (!confirm('Apagar as outras instâncias da Evolution? Só a que o sistema usa continua.')) return;
+      if (!confirm('Apagar as outras instâncias da Evolution? Continuam só a que o sistema usa e os números da Prospecção.')) return;
       this.disabled = true; this.innerHTML = '<span class="spinner"></span> Apagando…';
       try {
         const r = await api('wa_limpar', { body: {} });
