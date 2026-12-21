@@ -154,7 +154,11 @@ async function prdListaAbre(id, forca) {
     '<div class="small muted">' + esc(l.origem_nome) + (l.segmento ? ' · ' + esc(l.segmento) : '') + ' · criada em ' + esc(prData(l.criado_em)) + (l.criado_por ? ' por ' + esc(l.criado_por) : '') + '</div></div><span class="pr-vago"></span>' +
     (prPode('exportar') ? '<button class="btn btn-sm btn-ghost" id="prd-l-exp">Exportar</button>' : '') + (gera ? '<button class="pr-mini perigo" id="prd-l-apagar">Apagar lista</button>' : '') + '</div>' +
     '<div class="prd-nums"><div><b>' + (l.total === null ? '—' : l.total) + '</b><span>contatos</span></div><div><b>' + (l.com_telefone === null ? '—' : l.com_telefone) + '</b><span>com telefone</span></div><div><b>' + (l.autorizados === null ? '—' : l.autorizados) + '</b><span>autorizados para contato</span></div>' +
-    '<div><b>' + (l.trabalhados === null ? '—' : l.trabalhados) + '</b><span>já trabalhados</span></div>' + (r ? '<div><b>' + (r.duplicados || 0) + '</b><span>repetidos na origem</span></div><div><b>' + (r.invalidos || 0) + '</b><span>inválidos descartados</span></div>' : '') + '</div>' +
+    '<div><b>' + (l.trabalhados === null ? '—' : l.trabalhados) + '</b><span>já trabalhados</span></div>' + (r ? '<div><b>' + (r.duplicados || 0) + '</b><span>repetidos na origem</span></div><div><b>' + (r.invalidos || 0) + '</b><span>' + (l.origem === 'maps' ? 'sem telefone (ficaram de fora)' : 'inválidos descartados') + '</span></div>' : '') +
+    (r && r.custo_usd !== undefined ? '<div><b>US$ ' + Number(r.custo_usd).toFixed(2).replace('.', ',') + '</b><span>cobrado pelo Apify nesta pesquisa</span></div>' : '') + '</div>' +
+    (l.origem === 'maps' && l.status === 'gerando' ? '<div class="alert alert-aviso" style="margin:0 0 12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="flex:1 1 260px">A pesquisa no Google Maps desta lista ainda não terminou de entrar.</span>' +
+      (gera ? '<button class="btn btn-sm" id="prd-l-maps">Acompanhar a pesquisa</button>' : '') + '</div>' : '') +
+    (r && r.falha ? '<div class="alert alert-aviso" style="margin:0 0 12px">' + esc(r.falha) + '</div>' : '') +
     '<div class="pr-filtros"><input type="search" id="prd-l-busca" placeholder="Buscar nesta lista…" value="' + esc(f.busca) + '" autocomplete="off" aria-label="Buscar nesta lista"></div>' +
     '<div class="pr-tab prd-contatos"><div class="pr-cab"><div>' + (gera && d.itens.length ? '<input type="checkbox" id="prd-l-todos" aria-label="Marcar todos desta página">' : '') + '</div><div>Empresa</div><div>CNPJ</div><div>Telefone</div><div>Cidade</div><div>Etapa</div><div>Autorização</div></div>' +
     (d.itens.length ? d.itens.map(function (x) {
@@ -192,6 +196,7 @@ async function prdListaAbre(id, forca) {
   if (todos) todos.addEventListener('change', function () { corpo.querySelectorAll('[data-sel]').forEach(function (c) { c.checked = todos.checked; if (todos.checked) PRD.lsel[c.dataset.sel] = true; else delete PRD.lsel[c.dataset.sel]; }); barra(); });
   barra();
   const exp = document.getElementById('prd-l-exp'); if (exp) exp.addEventListener('click', function () { prExporta({ lista: id }, l.nome); });
+  const acomp = document.getElementById('prd-l-maps'); if (acomp) acomp.addEventListener('click', function () { acomp.disabled = true; prdCarrega('prm-js', '/js/admin-prospeccao-maps.js', function () { prmAcompanha(id, l.nome); }, function () { acomp.disabled = false; }); });
   const ap = document.getElementById('prd-l-apagar');
   if (ap) ap.addEventListener('click', async function () {
     if (!confirm('Apagar a lista "' + l.nome + '"?\n\nSó a lista some. Os ' + (l.total || 0) + ' contatos e o histórico deles continuam no sistema.')) return;
@@ -204,11 +209,28 @@ function prdGerar() {
   const m = prModal('<h3>Gerar lista</h3><p class="sub">De onde vêm as empresas desta lista?</p><div class="prd-fontes">' +
     '<button class="prd-fonte" data-f="planilha"><b>Importar planilha</b><span>Arquivo XLSX ou CSV. Você escolhe qual coluna é o quê e vê a prévia antes de gravar.</span></button>' +
     '<button class="prd-fonte" data-f="base"><b>Reaproveitar a base</b><span>Monta uma lista nova com contatos que já estão no sistema, por filtro.</span></button>' +
-    '<button class="prd-fonte" disabled><b>Google Maps</b><span>Pesquisa de empresas por nicho e cidade. Depende de uma chave paga do Google, que precisa da autorização do administrador.</span><span class="tag tag-ambar">Ainda não configurado</span></button>' +
+    '<button class="prd-fonte" data-f="maps" disabled><b>Google Maps</b><span>Pesquisa de empresas por nicho e cidade, feita pelo Apify (serviço pago por uso, contratado pelo administrador).</span><span class="tag pr-neutra" id="prd-maps-tag">Verificando…</span></button>' +
     '<button class="prd-fonte" disabled><b>GOV — base pública de CNPJ</b><span>Pesquisa por CNAE, cidade e porte. A base da Receita é grande demais para o banco atual: depende de um fornecedor ou de um banco maior.</span><span class="tag tag-ambar">Ainda não configurado</span></button>' +
     '</div><div class="pe"><button class="btn btn-sm btn-ghost" data-fechar>Fechar</button></div>', true);
   m.querySelector('[data-f="planilha"]').addEventListener('click', prdPlanilha);
   m.querySelector('[data-f="base"]').addEventListener('click', prdReaproveitar);
+  // Google Maps: só clica se a chave do Apify estiver no servidor; senão fica "ainda não configurado"
+  const maps = m.querySelector('[data-f="maps"]'), tag = m.querySelector('#prd-maps-tag');
+  apiCm('pr_maps_info').then(function (info) {
+    if (!document.body.contains(m)) return;
+    if (!info.configurado) { tag.className = 'tag tag-ambar'; tag.textContent = 'Ainda não configurado'; return; }
+    tag.remove(); maps.disabled = false;
+    maps.addEventListener('click', function () { maps.disabled = true; prdCarrega('prm-js', '/js/admin-prospeccao-maps.js', function () { prmAbre(info); }, function () { maps.disabled = false; }); });
+  }).catch(function (e) { if (document.body.contains(m)) { tag.className = 'tag tag-ambar'; tag.textContent = 'Indisponível agora'; maps.title = e.message; } });
+}
+// Baixa um pedaço da tela só quando ele é usado (uma vez) e então chama a função.
+function prdCarrega(id, src, depois, seFalhar) {
+  if (document.getElementById(id) && document.getElementById(id).dataset.pronto) return depois();
+  if (document.getElementById(id)) document.getElementById(id).remove();
+  const s = document.createElement('script'); s.id = id; s.src = src;
+  s.onload = function () { s.dataset.pronto = '1'; depois(); };
+  s.onerror = function () { s.remove(); toast('Não consegui abrir esta parte da tela. Atualize a página e tente de novo.', true); if (seFalhar) seFalhar(); };
+  document.head.appendChild(s);
 }
 function prdSegmentoHtml(prefixo) {
   return '<div class="field"><label for="' + prefixo + '-seg">Segmento</label><select id="' + prefixo + '-seg">' + prOpcoes(PR.eu.segmentos.filter(function (s) { return s.ativo; }).map(function (s) { return [s.id, s.nome]; }), '', 'Sem segmento') +
