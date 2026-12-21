@@ -18,6 +18,8 @@
 //   9. Meus WhatsApps: criar a conexão, QR code, estado que vem do servidor,
 //      mesmo telefone em duas conexões, limite do plano, remover — e a
 //      garantia de que este módulo nunca mexe na conexão de outra área.
+//  10. lista pelo Google Maps (Apify): teto de gasto, importação em páginas,
+//      um cadastro por empresa, bloqueado fora, falha e interrupção no meio.
 //
 // Uso:  node tools/test-prospeccao.js   (com a variável ADMIN_PASSWORD no terminal; veja o CLAUDE.md, parte 7)
 // ============================================================
@@ -460,6 +462,132 @@ function cnpj(i) {
   await zap('/__wa-inst?limpar=1');
   check('no fim, nenhuma conexão da Prospecção sobra no servidor de teste', Object.keys(await zap('/__wa-inst')).length === 0 && (await pr('pr_wa_lista')).numeros.length === 0);
   await pr('pr_acessos_salvar', { usuario_id: U1, lista: [] });
+
+  // ---------------------------------------------------------------
+  console.log('\n-- lista pelo Google Maps (Apify) --');
+  await zap('/__apify?limpar=1');
+  const mapsLib = require('../api/_lib/pr-maps.js');
+  const semChave = (function () { const g = process.env.APIFY_TOKEN; delete process.env.APIFY_TOKEN; const r = mapsLib.configurado(); if (g !== undefined) process.env.APIFY_TOKEN = g; return r; })();
+  check('sem a chave do Apify no servidor, a pesquisa se declara "não configurada"', semChave === false);
+  check('estado por extenso vira sigla ("State of São Paulo" → SP)', mapsLib.ufDe('State of São Paulo') === 'SP' && mapsLib.ufDe('rj') === 'RJ' && mapsLib.ufDe('Lisboa') === '');
+  const estadoAte = async function (id, fase, token) { let e; for (let k = 0; k < 12; k++) { e = await pr('pr_maps_estado', { lista_id: id }, null, token); if (e.fase === fase || e.ok === false) break; } return e; };
+
+  check('sem a permissão "Gerar listas", ninguém pesquisa no Google Maps', (await pr('pr_maps_info', null, null, T1))._status === 403 && (await pr('pr_maps_iniciar', { termo: 'dentista', onde: 'Santos', nome: 'x' }, null, T1))._status === 403);
+  const mInfo = await pr('pr_maps_info');
+  check('a tela recebe: configurado, o uso do mês no Apify e o limite por pesquisa', mInfo.ok === true && mInfo.configurado === true && mInfo.conta.gasto_usd === 1.25 && mInfo.conta.limite_usd === 5 && mInfo.max_por_busca === 500, mInfo);
+  check('a chave do Apify nunca vai para a tela', JSON.stringify(mInfo).indexOf('token-de-teste') < 0);
+  const ruins = [[{ termo: 'd', onde: 'Santos', nome: 'x' }, 'termo curto'], [{ termo: 'dentista', onde: '', nome: 'x' }, 'sem cidade'], [{ termo: 'dentista', onde: 'Santos', quantidade: 501, nome: 'x' }, 'acima do limite'],
+    [{ termo: 'dentista', onde: 'Santos', quantidade: -3, nome: 'x' }, 'quantidade negativa'], [{ termo: 'dentista', onde: 'Santos', nome: '' }, 'sem nome']];
+  for (const rm of ruins) check('pedido inválido (' + rm[1] + ') é recusado', (await pr('pr_maps_iniciar', rm[0])).ok === false);
+  check('...e nenhum deles chegou a gastar no Apify', (await zap('/__apify')).ultima === null);
+
+  const antesM = (await pr('pr_leads')).total;
+  const m1 = await pr('pr_maps_iniciar', { termo: 'dentista', onde: 'Santos, SP', quantidade: 20, nome: 'Dentistas Santos ' + SUF, segmento_id: SEG });
+  check('inicia a pesquisa e devolve a estimativa de custo', m1.ok === true && !!m1.id && m1.estimativa_usd === 0.087 && m1.teto_usd === 0.224, m1);
+  const pedido = (await zap('/__apify')).ultima;
+  check('o Apify recebeu o robô oficial, o termo, a cidade com o país, o limite de locais e o idioma', pedido.ator === 'compass~crawler-google-places' && pedido.entrada.searchStringsArray[0] === 'dentista' && pedido.entrada.locationQuery === 'Santos, SP, Brasil' &&
+    pedido.entrada.maxCrawledPlacesPerSearch === 20 && pedido.entrada.language === 'pt-BR' && pedido.entrada.skipClosedPlaces === true && pedido.entrada.scrapeContacts === false, pedido);
+  check('toda pesquisa vai com teto de gasto, e a chave vai no cabeçalho (não no endereço)', pedido.teto === 0.224 && pedido.token_na_url === false, pedido);
+  const lm0 = (await pr('pr_listas')).listas.filter(function (l) { return l.id === m1.id; })[0];
+  check('a lista nasce como "Google Maps", ainda incompleta e vazia', lm0 && lm0.origem === 'maps' && lm0.origem_nome === 'Google Maps' && lm0.status === 'gerando' && lm0.total === 0, lm0);
+  const e1 = await pr('pr_maps_estado', { lista_id: m1.id });
+  check('enquanto o Apify trabalha: "pesquisando", nada importado', e1.ok === true && e1.fase === 'pesquisando' && e1.importados === 0 && (await pr('pr_leads')).total === antesM, e1);
+  const e2 = await estadoAte(m1.id, 'pronta');
+  check('quando termina: importa e fecha — 20 locais, 17 novos, 1 repetido, 2 sem telefone', e2.fase === 'pronta' && e2.importados === 20 && e2.total === 20 && e2.resumo.novos === 17 && e2.resumo.duplicados === 1 && e2.resumo.invalidos === 2, e2);
+  check('o custo mostrado é o que o Apify cobrou de verdade', e2.custo_usd === 0.087 && e2.falha === '', e2);
+  const lm1 = (await pr('pr_listas')).listas.filter(function (l) { return l.id === m1.id; })[0];
+  check('a lista fica pronta, com 17 contatos e o custo guardado', lm1.status === 'pronta' && lm1.total === 17 && lm1.com_telefone === 17 && lm1.resumo.custo_usd === 0.087 && lm1.segmento === 'Advogados ' + SUF, lm1);
+  const cMaps = (await pr('pr_leads', null, { lista: m1.id, por: 100 })).itens;
+  check('os contatos vêm com cidade, UF, site, segmento da lista e origem "Google Maps"', cMaps.length === 17 && cMaps.every(function (x) { return x.origem === 'maps' && x.origem_nome === 'Google Maps' && x.cidade === 'Santos' && x.uf === 'SP' && x.segmento_id === SEG; }) && cMaps.some(function (x) { return /exemplo\d+\.example/.test(x.site); }), cMaps[0]);
+  check('ESTAR NO GOOGLE MAPS NÃO É AUTORIZAÇÃO: todos nascem "não verificada"', cMaps.every(function (x) { return x.autorizacao === 'nao_verificada' && x.etapa === 'novo'; }));
+  const fm = await pr('pr_lead', null, { id: cMaps[0].id });
+  check('a ficha guarda o que veio do Maps: categoria, nota, avaliações, endereço e o link', fm.contato.maps && fm.contato.maps.categoria === 'dentista' && fm.contato.maps.nota >= 4 && fm.contato.maps.avaliacoes >= 12 && /Rua das Palmeiras/.test(fm.contato.maps.endereco) && /^https:\/\/www\.google\.com\/maps\//.test(fm.contato.maps.maps_url), fm.contato.maps);
+  check('o histórico diz que entrou pela lista do Google Maps', fm.historico.some(function (h) { return /\(Google Maps\)/.test(h.texto); }), fm.historico);
+  check('lead que não veio do Maps não ganha esses dados', (await pr('pr_lead', null, { id: DELTA })).contato.maps === null);
+  const e3 = await pr('pr_maps_estado', { lista_id: m1.id });
+  check('perguntar de novo depois de pronta não importa nada outra vez', e3.fase === 'pronta' && (await pr('pr_leads', null, { lista: m1.id })).total === 17 && (await pr('pr_leads')).total === antesM + 17);
+  check('a pesquisa fica registrada (quem pediu, o quê e o teto de gasto)', (await banco('audit_log', 'GET', 'action=eq.prospeccao_maps_pesquisa&order=id.desc&limit=1'))[0].detail.teto_usd === 0.224);
+
+  // pesquisa grande: entra em páginas de 200, uma por pergunta
+  await zap('/__apify?demora=0');
+  const m2 = await pr('pr_maps_iniciar', { termo: 'restaurante', onde: 'São Vicente, SP', quantidade: 450, nome: 'Restaurantes SV ' + SUF });
+  const p1 = await pr('pr_maps_estado', { lista_id: m2.id }), p2 = await pr('pr_maps_estado', { lista_id: m2.id }), p3 = await pr('pr_maps_estado', { lista_id: m2.id });
+  check('450 locais entram em 3 páginas (200, 400, 450), com o andamento a cada passo', p1.fase === 'importando' && p1.importados === 200 && p1.total === 450 && p2.importados === 400 && p3.fase === 'pronta' && p3.importados === 450, [p1, p2, p3].map(function (x) { return [x.fase, x.importados, x.total]; }));
+  check('...e a soma fecha: 385 novos, 1 repetido, 64 sem telefone', p3.resumo.novos === 385 && p3.resumo.duplicados === 1 && p3.resumo.invalidos === 64 && p3.resumo.total === 450, p3.resumo);
+
+  // com e-mail (o extra pago do Apify)
+  const m3 = await pr('pr_maps_iniciar', { termo: 'contabilidade', onde: 'Guarujá', quantidade: 10, com_email: true, nome: 'Contabilidade Guarujá ' + SUF });
+  check('pedindo e-mail: liga o extra de contatos e a estimativa sobe', m3.ok === true && m3.estimativa_usd === 0.067 && (await zap('/__apify')).ultima.entrada.scrapeContacts === true, m3);
+  await estadoAte(m3.id, 'pronta');
+  const c3 = (await pr('pr_leads', null, { lista: m3.id, por: 100 })).itens;
+  check('os contatos trazem e-mail e Instagram quando o Apify acha', c3.some(function (x) { return /^contato@exemplo\d+\.example$/.test(x.email) && /^exemplo\d+$/.test(x.instagram); }) && c3.some(function (x) { return !x.email; }), c3.map(function (x) { return [x.email, x.instagram]; }));
+
+  // o mesmo local em duas pesquisas: um cadastro só; bloqueado não volta
+  await zap('/__apify?semente=77');
+  const m4 = await pr('pr_maps_iniciar', { termo: 'pet shop', onde: 'Santos', quantidade: 10, nome: 'Pet A ' + SUF }); const f4 = await estadoAte(m4.id, 'pronta');
+  const totalDepoisA = (await pr('pr_leads')).total;
+  const umDoA = (await pr('pr_leads', null, { lista: m4.id })).itens[0];
+  await pr('pr_bloquear', { contato_id: umDoA.id, motivo: 'Pediu para sair' });
+  const m5 = await pr('pr_maps_iniciar', { termo: 'pet shop', onde: 'Santos', quantidade: 10, nome: 'Pet B ' + SUF }); const f5 = await estadoAte(m5.id, 'pronta');
+  check('primeira pesquisa: 8 novos', f4.resumo.novos === 8, f4.resumo);
+  check('a mesma pesquisa de novo: ninguém vira cadastro duplicado (7 já existiam) e o bloqueado fica de fora', f5.resumo.novos === 0 && f5.resumo.existentes === 7 && f5.resumo.bloqueados === 1 && (await pr('pr_leads')).total === totalDepoisA, f5.resumo);
+  check('...e o bloqueado não está na lista nova', (await pr('pr_leads', null, { lista: m5.id })).itens.every(function (x) { return x.id !== umDoA.id; }));
+  await zap('/__apify?semente=');
+
+  // duas telas perguntando ao mesmo tempo não importam a mesma página duas vezes
+  const m6 = await pr('pr_maps_iniciar', { termo: 'academia', onde: 'Santos', quantidade: 10, nome: 'Academias ' + SUF });
+  const juntos = await Promise.all([pr('pr_maps_estado', { lista_id: m6.id }), pr('pr_maps_estado', { lista_id: m6.id }), pr('pr_maps_estado', { lista_id: m6.id })]);
+  const f6 = await estadoAte(m6.id, 'pronta');
+  check('três perguntas ao mesmo tempo: a conta não dobra (10 locais, 8 novos)', juntos.every(function (x) { return x.ok === true; }) && f6.resumo.total === 10 && f6.resumo.novos === 8 && f6.importados === 10, [juntos.map(function (x) { return x.fase; }), f6.resumo]);
+
+  // o robô não aceita o idioma: tenta de novo sem ele
+  await zap('/__apify?modo=idioma');
+  const m7 = await pr('pr_maps_iniciar', { termo: 'ótica', onde: 'Santos', quantidade: 5, nome: 'Óticas ' + SUF });
+  check('se o robô recusar o idioma, a pesquisa começa mesmo assim (sem o idioma)', m7.ok === true && (await zap('/__apify')).ultima.entrada.language === undefined, m7);
+  await zap('/__apify?modo=ok'); await estadoAte(m7.id, 'pronta');
+
+  // sem crédito no Apify
+  await zap('/__apify?modo=sem_credito');
+  const antesListasM = (await pr('pr_listas')).listas.length;
+  const m8 = await pr('pr_maps_iniciar', { termo: 'padaria', onde: 'Santos', quantidade: 5, nome: 'Padarias ' + SUF });
+  check('Apify sem crédito: o erro explica e nenhuma lista vazia fica para trás', m8.ok === false && /limite de uso ou de crédito/.test(m8.error) && (await pr('pr_listas')).listas.length === antesListasM, m8);
+  await zap('/__apify?modo=ok');
+
+  // a pesquisa falha no meio: entra o que ela já tinha achado, com o aviso
+  await zap('/__apify?modo=falha');
+  const m9 = await pr('pr_maps_iniciar', { termo: 'floricultura', onde: 'Santos', quantidade: 30, nome: 'Floriculturas ' + SUF });
+  await zap('/__apify?modo=ok');
+  const f9 = await estadoAte(m9.id, 'pronta');
+  check('pesquisa que falha no Apify: a lista fecha com o que veio (3) e diz o que houve', f9.fase === 'pronta' && f9.importados === 3 && f9.resumo.novos === 3 && /não terminou normalmente \(falhou\)/.test(f9.falha), f9);
+  check('...e o aviso fica guardado na lista', /falhou/.test((await pr('pr_listas')).listas.filter(function (l) { return l.id === m9.id; })[0].resumo.falha));
+
+  // parar no meio
+  await zap('/__apify?demora=50');
+  const m10 = await pr('pr_maps_iniciar', { termo: 'barbearia', onde: 'Santos', quantidade: 40, nome: 'Barbearias ' + SUF });
+  check('ainda pesquisando', (await pr('pr_maps_estado', { lista_id: m10.id })).fase === 'pesquisando');
+  const para = await pr('pr_maps_cancelar', { lista_id: m10.id });
+  const f10 = await estadoAte(m10.id, 'pronta');
+  check('"Parar a pesquisa" interrompe no Apify e a lista fecha com o que já tinha', para.ok === true && f10.fase === 'pronta' && f10.importados === 3 && /foi interrompida/.test(f10.falha), [para, f10]);
+  check('parar uma pesquisa que já acabou não faz nada', (await pr('pr_maps_cancelar', { lista_id: m10.id })).ja_terminou === true);
+  await zap('/__apify?demora=1');
+
+  // Apify fora do ar durante a espera
+  const m11 = await pr('pr_maps_iniciar', { termo: 'lavanderia', onde: 'Santos', quantidade: 5, nome: 'Lavanderias ' + SUF });
+  await zap('/__apify?modo=fora');
+  const fora11 = await pr('pr_maps_estado', { lista_id: m11.id });
+  check('Apify fora do ar no meio: a tela é avisada e nada se perde', fora11.ok === true && /Sem resposta do Apify/.test(fora11.aviso) && fora11.fase === 'pesquisando', fora11);
+  await zap('/__apify?modo=ok');
+  check('...quando volta, a lista termina normalmente', (await estadoAte(m11.id, 'pronta')).resumo.total === 5);
+
+  check('pedir o estado de uma lista que não é do Google Maps responde "não encontrada"', (await pr('pr_maps_estado', { lista_id: L1 }))._status === 404 && (await pr('pr_maps_estado', { lista_id: 'abc' }))._status === 404);
+  check('iniciar por GET é recusado', (await pr('pr_maps_iniciar', null, { termo: 'x' }))._status === 405);
+  // ninguém de fora consegue plantar "dados do Maps" pela importação de planilha
+  const lPlant = await pr('pr_lista_criar', { nome: 'Planilha com truque ' + SUF });
+  await pr('pr_importar', { lista_id: lPlant.id, linhas: [{ nome_fantasia: 'Truque ' + SUF, telefone: fone(8), _detalhe: { maps_url: 'https://www.google.com/maps/falso', nota: 5 } }] });
+  await pr('pr_lista_fechar', { id: lPlant.id, resumo: {} });
+  const plantado = (await banco('pr_contatos', 'GET', 'telefone=eq.' + fone(8)))[0];
+  check('linha de planilha não consegue se passar por dado do Google Maps', plantado.origem === 'planilha' && !plantado.origem_detalhe.maps_url && plantado.origem_detalhe.nota === undefined, plantado.origem_detalhe);
+  await zap('/__apify?limpar=1');
 
   // ---------------------------------------------------------------
   console.log('\n-- o resto do sistema continua igual --');

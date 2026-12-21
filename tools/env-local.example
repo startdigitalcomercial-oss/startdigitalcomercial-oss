@@ -28,3 +28,6 @@ CT_FONTES_URL=http://127.0.0.1:54322/fontes
 VG_RELOGIO_TESTE=1
 GOOGLE_API_URL=http://127.0.0.1:54322/google
 VG_GOOGLE_TESTE=1
+# Apify (lista pelo Google Maps): aponta para o espelho local, com um token inventado
+APIFY_TOKEN=token-de-teste-apify
+APIFY_API_URL=http://127.0.0.1:54322/apify
