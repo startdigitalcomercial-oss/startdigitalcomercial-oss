@@ -314,6 +314,8 @@ function prFichaDesenha() {
     prCampo('pr-g-cnpj', 'CNPJ', prCnpj(c.cnpj), { max: 20 }) + prCampo('pr-g-tel', 'Telefone (com DDD)', prFone(c.telefone), { max: 22, tipo: 'tel' }) +
     prCampo('pr-g-respnome', 'Responsável comercial', c.responsavel, { max: 120 }) + prCampo('pr-g-email', 'E-mail', c.email, { tipo: 'email' }) +
     prCampo('pr-g-site', 'Site', c.site, { max: 200 }) + prCampo('pr-g-insta', 'Instagram', c.instagram, { max: 120 }) + prCampo('pr-g-cidade', 'Cidade', c.cidade, { max: 80 }) + prCampo('pr-g-uf', 'Estado (UF)', c.uf, { max: 2 }) + '</div>' +
+    (c.maps ? '<p class="small muted" style="margin:10px 0 0"><strong>Google Maps:</strong> ' + esc([c.maps.categoria, c.maps.nota !== null ? 'nota ' + String(c.maps.nota).replace('.', ',') + (c.maps.avaliacoes !== null ? ' (' + c.maps.avaliacoes + (c.maps.avaliacoes === 1 ? ' avaliação)' : ' avaliações)') : '') : '', c.maps.endereco].filter(Boolean).join(' · ')) +
+      (c.maps.maps_url ? ' · <a href="' + esc(c.maps.maps_url) + '" target="_blank" rel="noopener noreferrer">abrir no Maps</a>' : '') + '</p>' : '') +
     (c.cnae || c.porte || c.capital_social !== null ? '<p class="small muted" style="margin:10px 0 0">' + esc([c.cnae ? 'CNAE ' + c.cnae + (c.cnae_descricao ? ' — ' + c.cnae_descricao : '') : '', c.porte ? 'Porte: ' + c.porte : '',
       c.capital_social !== null ? 'Capital social: ' + Number(c.capital_social).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : ''].filter(Boolean).join(' · ')) + '</p>' : '') +
     '<div class="field" style="margin-top:12px"><label for="pr-g-obs">Observações</label><textarea id="pr-g-obs" rows="3" maxlength="2000"' + tr + '>' + esc(c.observacoes) + '</textarea></div>' +
