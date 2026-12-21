@@ -302,7 +302,10 @@ async function ficha(params) {
   ]);
   const ids = elos.map(function (e) { return e.lista_id; });
   const listas = ids.length ? await db.select('pr_listas', { id: 'in.(' + ids.join(',') + ')', select: 'id,nome,origem,excluido_em' }) : [];
-  return { contato: Object.assign(paraTela(c), { bloqueado: !!(bloq.tel[c.telefone] || bloq.cnpj[c.cnpj]) }),
+  // o que veio junto do Google Maps (categoria, nota, endereço, link): só para mostrar na ficha
+  const od = c.origem_detalhe && typeof c.origem_detalhe === 'object' ? c.origem_detalhe : {};
+  const maps = c.origem === 'maps' ? { categoria: od.categoria || '', nota: od.nota == null ? null : Number(od.nota), avaliacoes: od.avaliacoes == null ? null : Number(od.avaliacoes), endereco: od.endereco || '', maps_url: od.maps_url || '' } : null;
+  return { contato: Object.assign(paraTela(c), { bloqueado: !!(bloq.tel[c.telefone] || bloq.cnpj[c.cnpj]), maps: maps }),
     historico: hist.map(function (h) { return { id: h.id, tipo: h.tipo, texto: h.texto || '', autor: h.autor || '', em: h.created_at }; }),
     listas: listas.filter(function (l) { return !l.excluido_em; }).map(function (l) { return { id: l.id, nome: l.nome, origem: ORIGENS[l.origem] || l.origem }; }) };
 }
@@ -403,7 +406,7 @@ async function listas() {
 async function criaLista(body, autor, podeSegmento) {
   const b = body || {}, nome = limpa(b.nome, 120);
   if (!nome) return { erro: 'Dê um nome para a lista.' };
-  const origem = b.origem === 'reaproveitada' ? 'reaproveitada' : 'planilha';
+  const origem = ['reaproveitada', 'maps'].indexOf(b.origem) >= 0 ? b.origem : 'planilha';
   const seg = await resolveSegmento(b, autor, podeSegmento);
   if (seg.erro) return seg;
   const l = await db.insert('pr_listas', { nome: nome, nicho: limpa(b.nicho, 80) || null, origem: origem, segmento_id: seg.id, filtros: b.filtros && typeof b.filtros === 'object' ? b.filtros : null,
@@ -416,6 +419,8 @@ async function fechaLista(body) {
   const r = b.resumo && typeof b.resumo === 'object' ? b.resumo : {}, resumo = {};
   ['total', 'validos', 'invalidos', 'duplicados', 'existentes', 'novos', 'bloqueados'].forEach(function (k) { resumo[k] = Math.max(0, Math.round(Number(r[k]) || 0)); });
   if (r.arquivo) resumo.arquivo = limpa(r.arquivo, 160);
+  if (r.custo_usd !== undefined && r.custo_usd !== null && isFinite(Number(r.custo_usd))) resumo.custo_usd = Number(r.custo_usd);      // quanto o Apify cobrou pela pesquisa
+  if (r.falha) resumo.falha = limpa(r.falha, 240);
   await db.update('pr_listas', { status: 'pronta', resumo: resumo, updated_at: agora() }, { id: 'eq.' + l.id });
   return { ok: true };
 }
@@ -443,8 +448,9 @@ async function tiraDaLista(body, autor) {
    simular=true nada é gravado: o servidor só diz o que faria com cada
    linha — é assim que a prévia ("válidos, inválidos, repetidos, já
    existentes, novos") mostra exatamente o que vai acontecer. */
-async function importa(body, autor) {
-  const b = body || {}, simular = b.simular === true;
+async function importa(body, autor, opcoes) {
+  // opcoes só existe quando quem chama é o próprio servidor (a lista do Google Maps): de onde vêm as linhas e o nome disso no histórico
+  const b = body || {}, simular = b.simular === true, deFora = opcoes || {}, origem = deFora.origem === 'maps' ? 'maps' : 'planilha', rotulo = deFora.rotulo || 'planilha';
   const linhas = Array.isArray(b.linhas) ? b.linhas.slice(0, 300) : [];
   if (!linhas.length) return { erro: 'Nenhuma linha para importar.' };
   let lista = null;
@@ -457,7 +463,7 @@ async function importa(body, autor) {
     const c = campos(Object.assign({ cnpj: '', telefone: '' }, bruta || {}));
     const aut = bruta && bruta.autorizacao !== undefined ? simNao(bruta.autorizacao) : '';
     if (!c.cnpj && !c.telefone) return { st: 'invalido', motivo: String((bruta && (bruta.telefone || bruta.cnpj)) || '').trim() ? 'telefone ou CNPJ fora do formato' : 'sem telefone e sem CNPJ' };
-    return { st: 'ok', c: c, aut: aut, chave: c.cnpj ? 'c' + c.cnpj : 't' + c.telefone };
+    return { st: 'ok', c: c, aut: aut, chave: c.cnpj ? 'c' + c.cnpj : 't' + c.telefone, det: origem === 'maps' && bruta && bruta._detalhe && typeof bruta._detalhe === 'object' ? bruta._detalhe : null };
   });
   const validas = prontas.filter(function (p) { return p.st === 'ok'; });
   const tels = Array.from(new Set(validas.map(function (p) { return p.c.telefone; }).filter(Boolean)));
@@ -504,7 +510,7 @@ async function importa(body, autor) {
   const linhaNova = function (p) {
     const c = p.c;
     return Object.assign({ nome_fantasia: null, razao_social: null, responsavel: null, email: null, site: null, instagram: null, cidade: null, uf: null, cnae: null, cnae_descricao: null, capital_social: null, porte: null, observacoes: null, cnpj: null, telefone: null }, c, {
-      origem: 'planilha', origem_detalhe: { lista: lista.nome }, segmento_id: lista.segmento_id || null, etapa: p.aut === 'autorizado' ? 'autorizado' : 'novo', etapa_em: momento,
+      origem: origem, origem_detalhe: Object.assign({ lista: lista.nome }, p.det || {}), segmento_id: lista.segmento_id || null, etapa: p.aut === 'autorizado' ? 'autorizado' : 'novo', etapa_em: momento,
       autorizacao: p.aut || 'nao_verificada', autorizacao_obs: p.aut ? 'Informado na planilha "' + lista.nome + '"' : null, whatsapp: 'nao_verificado',
       cliente_start: !!(c.telefone && clientes[c.telefone]), busca: buscaDe(c), criado_por: autor.nome, created_at: momento, updated_at: momento });
   };
@@ -531,7 +537,7 @@ async function importa(body, autor) {
   for (let i = 0; i < ids.length; i += 150) (await db.select('pr_lista_contatos', { lista_id: 'eq.' + lista.id, contato_id: 'in.(' + ids.slice(i, i + 150).join(',') + ')', select: 'contato_id' })).forEach(function (e) { jaNaLista[e.contato_id] = true; });
   const entram = ids.filter(function (id) { return !jaNaLista[id]; });
   if (entram.length) await db.upsert('pr_lista_contatos', entram.map(function (id) { return { lista_id: lista.id, contato_id: id, created_at: momento }; }), 'lista_id,contato_id');
-  await historia(entram.map(function (id) { return { contato_id: id, tipo: 'lista', texto: 'Entrou na lista "' + lista.nome + '" (planilha)', autor: autor.nome }; }));
+  await historia(entram.map(function (id) { return { contato_id: id, tipo: 'lista', texto: 'Entrou na lista "' + lista.nome + '" (' + rotulo + ')', autor: autor.nome }; }));
   return { ok: true, resumo: resumo, na_lista: entram.length };
 }
 
@@ -599,6 +605,9 @@ const EXIGE = {
 // Meus WhatsApps (as regras moram em pr-whats.js): tudo ali pede a capacidade "whatsapps"
 const whats = require('./pr-whats');
 whats.ACOES.forEach(function (a) { EXIGE[a] = 'whatsapps'; });
+// Lista pelo Google Maps, via Apify (as regras moram em pr-maps.js): é de quem gera listas
+const maps = require('./pr-maps');
+maps.ACOES.forEach(function (a) { EXIGE[a] = 'gerar_listas'; });
 const SO_DONO = ['pr_acessos', 'pr_acessos_salvar', 'pr_desbloquear'];
 const ACOES = ['pr_eu'].concat(Object.keys(EXIGE), SO_DONO);
 
@@ -621,6 +630,7 @@ async function rota(action, c) {
     return u.fail(res, 403, 'O seu acesso à Prospecção não inclui "' + nome + '". Peça ao administrador.');
   }
   if (action.indexOf('pr_wa_') === 0) return whats.rota(action, { req: c.req, res: res, params: params, autor: autor, pessoas: pessoas });
+  if (action.indexOf('pr_maps_') === 0) return maps.rota(action, { req: c.req, res: res, params: params, autor: autor, podeSegmento: pode('scripts'), base: { criaLista: criaLista, importa: importa, fechaLista: fechaLista } });
   const escreve = ['pr_leads', 'pr_quadro', 'pr_lead', 'pr_listas', 'pr_bloqueio', 'pr_segmentos', 'pr_acessos', 'pr_exportar'].indexOf(action) < 0;
   if (escreve && c.req.method !== 'POST') return u.fail(res, 405, 'Metodo nao permitido');
 
