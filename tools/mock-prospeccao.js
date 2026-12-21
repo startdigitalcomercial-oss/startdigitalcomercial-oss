@@ -22,7 +22,8 @@ module.exports = {
       pr_listas: function () { return { id: uuid(), nicho: null, origem: 'planilha', segmento_id: null, filtros: null, resumo: null, status: 'pronta', criado_por: null, created_at: agora(), updated_at: agora(), excluido_em: null }; },
       pr_lista_contatos: function () { return { created_at: agora() }; },
       pr_supressao: function () { return { id: uuid(), telefone: null, cnpj: null, nome: null, motivo: null, origem: 'manual', contato_id: null, criado_por: null, created_at: agora() }; },
-      pr_historico: function () { return { id: uuid(), texto: null, autor: null, dados: null, created_at: agora() }; }
+      pr_historico: function () { return { id: uuid(), texto: null, autor: null, dados: null, created_at: agora() }; },
+      pr_whatsapps: function () { return { id: uuid(), tipo: 'conexao', instancia: null, numero: null, estado: 'aguardando', estado_em: agora(), conectado_em: null, responsavel_id: null, criado_por: null, created_at: agora(), updated_at: agora(), excluido_em: null }; }
     };
   },
   // o que o banco recusa repetir (uma chave, ou várias quando a tabela tem mais de um índice único)
@@ -33,7 +34,8 @@ module.exports = {
       return [r.cnpj ? 'prc|c|' + r.cnpj : null, r.telefone ? 'prc|t|' + r.telefone : null].filter(Boolean);
     },
     pr_lista_contatos: function (r) { return 'prlc|' + r.lista_id + '|' + r.contato_id; },
-    pr_supressao: function (r) { return [r.telefone ? 'prs|t|' + r.telefone : null, r.cnpj ? 'prs|c|' + r.cnpj : null].filter(Boolean); }
+    pr_supressao: function (r) { return [r.telefone ? 'prs|t|' + r.telefone : null, r.cnpj ? 'prs|c|' + r.cnpj : null].filter(Boolean); },
+    pr_whatsapps: function (r) { return [r.instancia ? 'prw|i|' + r.instancia : null, r.excluido_em ? null : 'prw|a|' + String(r.apelido || '').trim().toLowerCase()].filter(Boolean); }
   },
   // a visão pr_lista_contatos_v: cada vínculo com os dados do contato ao lado (sem os apagados)
   visoes: {
