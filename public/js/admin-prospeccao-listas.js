@@ -13,7 +13,7 @@
    Usa o que está no admin-prospeccao.js (PR, prModal, prAbreLead…).
    ============================================================ */
 const PRD = { aba: 'listas', listas: null, lista: null, lf: { busca: '', pagina: 1 }, lsel: {}, ldados: null, selo: '', seq: 0, bloq: { busca: '', pagina: 1 } };
-const PRD_ABAS = [['listas', 'Listas'], ['segmentos', 'Segmentos'], ['bloqueio', 'Lista de bloqueio'], ['acessos', 'Permissões']];
+const PRD_ABAS = [['listas', 'Listas'], ['segmentos', 'Segmentos'], ['bloqueio', 'Lista de bloqueio'], ['whats', 'Meus WhatsApps'], ['acessos', 'Permissões']];
 // o que cada coluna da planilha pode ser, e como reconhecer pelo título
 const PRD_CAMPOS = [
   ['nome_fantasia', 'Nome fantasia', /fantasia|^nome$|empresa|estabelecimento|^name$|title|titulo/],
@@ -67,9 +67,10 @@ async function carregaPrDisparos() {
   const el = document.getElementById('pr-disparos');
   if (!el) return;
   try { await prEu(); } catch (e) { el.innerHTML = '<div class="alert alert-erro" style="margin-top:18px">' + esc(e.message) + '</div>'; return; }
-  if (!prPode('ver_leads')) return prSemAcesso(el);
-  const abas = PRD_ABAS.filter(function (a) { return a[0] !== 'acessos' || PR.eu.dono; });
-  if (!abas.some(function (a) { return a[0] === PRD.aba; })) PRD.aba = 'listas';
+  // cada aba pede a sua permissão: Permissões é só do Dono, Meus WhatsApps é de quem conecta números, o resto é de quem vê os leads
+  const abas = PRD_ABAS.filter(function (a) { return a[0] === 'acessos' ? PR.eu.dono : (a[0] === 'whats' ? prPode('whatsapps') : prPode('ver_leads')); });
+  if (!abas.length) return prSemAcesso(el);
+  if (!abas.some(function (a) { return a[0] === PRD.aba; })) PRD.aba = abas[0][0];
   el.innerHTML = '<div class="segmented" id="prd-abas" style="margin:18px 0 4px">' + abas.map(function (a) { return '<button data-a="' + a[0] + '">' + a[1] + '</button>'; }).join('') + '</div><div id="prd-corpo"><div class="loading-page">Carregando…</div></div>';
   el.querySelectorAll('#prd-abas button').forEach(function (b) { b.addEventListener('click', function () { PRD.aba = b.dataset.a; PRD.lista = null; prdDesenha(); }); });
   PR.aoMudar = function () { prDisparosAtualiza(); };
@@ -82,11 +83,24 @@ function prdDesenha() {
   if (PRD.aba === 'segmentos') return prdSegmentos();
   if (PRD.aba === 'bloqueio') return prdBloqueio();
   if (PRD.aba === 'acessos') return prdAcessos();
+  if (PRD.aba === 'whats') return prdWhats();
   return PRD.lista ? prdListaAbre(PRD.lista, true) : prdListas(true);
+}
+// Meus WhatsApps mora em outro arquivo, que só é baixado quando alguém abre a aba.
+function prdWhats() {
+  const corpo = document.getElementById('prd-corpo');
+  if (typeof prwAbre === 'function') return prwAbre();
+  corpo.innerHTML = '<div class="loading-page">Carregando…</div>';
+  if (document.getElementById('prw-js')) return;                               // já está vindo
+  const s = document.createElement('script'); s.id = 'prw-js'; s.src = '/js/admin-prospeccao-whats.js';
+  s.onload = function () { if (PRD.aba === 'whats' && typeof prwAbre === 'function') prwAbre(); };
+  s.onerror = function () { s.remove(); if (PRD.aba === 'whats') corpo.innerHTML = '<div class="alert alert-erro" style="margin-top:14px">Não consegui abrir esta parte da tela. Atualize a página e tente de novo.</div>'; };
+  document.head.appendChild(s);
 }
 // chamado pelo relógio (a cada 15 s) e depois de cada mudança feita na ficha de um lead
 function prDisparosAtualiza() {
   if (!document.getElementById('prd-corpo') || document.getElementById('pr-mfundo')) return;
+  if (PRD.aba === 'whats') return typeof prwAtualiza === 'function' ? prwAtualiza() : undefined;
   if (PRD.aba === 'listas') return PRD.lista ? prdListaAbre(PRD.lista, false) : prdListas(false);
 }
 
