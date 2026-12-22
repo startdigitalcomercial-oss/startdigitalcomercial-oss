@@ -36,6 +36,7 @@ const server = http.createServer(async function (req, res) {
 
   // ---------------- Anthropic ----------------
   if (url.pathname === '/__ultimo-prompt') return json(global.__prompt || {});
+  if (url.pathname === '/__ia-leitura') { if (url.searchParams.get('modo')) global.__iaLeitura = url.searchParams.get('modo'); if (url.searchParams.get('zerar')) global.__iaLeituras = 0; return json({ modo: global.__iaLeitura || 'ok', leituras: global.__iaLeituras || 0 }); }
 
   if (url.pathname === '/v1/messages') {
     const sys = String(body.system || '');
@@ -67,6 +68,18 @@ const server = http.createServer(async function (req, res) {
           }
         }]
       });
+    }
+
+    // AGENTES DE IA: leitura de PDF do cerebro. /__ia-leitura?modo=ok|ilegivel|erro|lento muda a resposta.
+    if (tool && tool.name === 'guardar_conhecimento') {
+      const modo = global.__iaLeitura || 'ok';
+      const doc = ((((body.messages || [])[0] || {}).content || []).filter(function (c) { return c.type === 'document'; })[0] || {}).source || {};
+      global.__iaLeituras = (global.__iaLeituras || 0) + 1;
+      if (modo === 'erro') { res.statusCode = 529; return res.end(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } })); }
+      if (modo === 'ilegivel') return json({ content: [{ type: 'tool_use', name: tool.name, input: { legivel: false, conteudo: '' } }] });
+      const texto = Buffer.from(String(doc.data || ''), 'base64').toString('latin1');
+      const achado = (texto.match(/CONTEUDO-DE-TESTE:([^\n%]+)/) || [])[1] || 'sem marca';
+      return json({ content: [{ type: 'tool_use', name: tool.name, input: { legivel: true, conteudo: '- Regra lida do arquivo: ' + achado.trim() + '\n- Responder sempre com educação.', faltou: null } }] });
     }
 
     // acompanhamento do funil da landing
@@ -290,7 +303,7 @@ const server = http.createServer(async function (req, res) {
   //   GET /__wa-inst?nome=X&estado=open&numero=5513...  -> simula a pessoa lendo o QR code
   //   GET /__wa-inst?fora=1                -> o servidor para de responder a lista (fora=0 volta)
   const INST = global.__waInst || (global.__waInst = {});
-  const eProsp = function (n) { return /^prosp-/.test(String(n || '')); };
+  const eProsp = function (n) { return /^(prosp|agente)-/.test(String(n || '')); };      // os numeros dos Agentes de IA ("agente-") seguem a mesma regra
   const nomeDe = function (prefixo) { return decodeURIComponent(url.pathname.split(prefixo)[1] || ''); };
   const naoExiste = function (n) { return json({ status: 404, error: 'Not Found', response: { message: ['The "' + n + '" instance does not exist'] } }, 404); };
   if (url.pathname === '/__wa-inst') {
@@ -301,6 +314,39 @@ const server = http.createServer(async function (req, res) {
     if (n && INST[n]) { if (url.searchParams.get('estado')) INST[n].estado = url.searchParams.get('estado'); if (url.searchParams.get('numero') !== null) INST[n].numero = url.searchParams.get('numero'); }
     return json(INST);
   }
+  // ---------------- Evolution: GRUPOS (Agentes de IA) ----------------
+  //   GET /__wa-grupos                                  -> o que existe
+  //   GET /__wa-grupos?limpar=1                         -> apaga todos
+  //   GET /__wa-grupos?jid=1203...@g.us&nome=Cliente X&de=agente-a,agente-b  -> cria/atualiza o grupo e diz quais conexoes participam
+  //   GET /__wa-grupos?fora=1                           -> a lista de grupos para de responder (fora=0 volta)
+  const GRUPOS = global.__waGrupos || (global.__waGrupos = {});
+  if (url.pathname === '/__wa-grupos') {
+    if (url.searchParams.get('limpar')) { Object.keys(GRUPOS).forEach(function (k) { delete GRUPOS[k]; }); global.__waGruposFora = false; }
+    if (url.searchParams.get('fora') !== null) global.__waGruposFora = url.searchParams.get('fora') === '1';
+    const j = url.searchParams.get('jid');
+    if (j) GRUPOS[j] = { nome: url.searchParams.get('nome') || 'Grupo', de: String(url.searchParams.get('de') || '').split(',').filter(Boolean), pessoas: Number(url.searchParams.get('pessoas')) || 3 };
+    return json(GRUPOS);
+  }
+  if (url.pathname.indexOf('/group/fetchAllGroups/') === 0) {
+    const n = nomeDe('/group/fetchAllGroups/');
+    if (global.__waGruposFora) { res.statusCode = 502; return res.end('Bad Gateway'); }
+    if (!INST[n]) return naoExiste(n);
+    if (INST[n].estado !== 'open') return json({ status: 400, error: 'Bad Request', response: { message: ['Connection Closed'] } }, 400);
+    return json(Object.keys(GRUPOS).filter(function (j) { return GRUPOS[j].de.indexOf(n) >= 0; }).map(function (j) {
+      return { id: j, subject: GRUPOS[j].nome, subjectOwner: '5513900000000@s.whatsapp.net', subjectTime: 1714769954, pictureUrl: null, size: GRUPOS[j].pessoas, creation: 1714769954, owner: '5513900000000@s.whatsapp.net', restrict: false, announce: false };
+    }));
+  }
+  if (url.pathname.indexOf('/group/participants/') === 0) {
+    const n = nomeDe('/group/participants/'), j = url.searchParams.get('groupJid');
+    if (global.__waGruposFora) { res.statusCode = 502; return res.end('Bad Gateway'); }
+    if (!INST[n]) return naoExiste(n);
+    // quem nao participa do grupo nao consegue ler a lista de participantes
+    if (!GRUPOS[j] || GRUPOS[j].de.indexOf(n) < 0) return json({ status: 400, error: 'Bad Request', response: { message: ['item-not-found'] } }, 400);
+    const gente = [];
+    for (let i = 0; i < GRUPOS[j].pessoas; i++) gente.push({ id: '55139000000' + String(i).padStart(2, '0') + '@s.whatsapp.net', admin: i === 0 ? 'superadmin' : null });
+    return json({ participants: gente });
+  }
+
   if (url.pathname === '/instance/create' && eProsp(body.instanceName)) {
     if (INST[body.instanceName]) return json({ status: 403, error: 'Forbidden', response: { message: ['This name "' + body.instanceName + '" is already in use.'] } }, 403);
     if (global.__waLimite && Object.keys(INST).length >= global.__waLimite) return json({ status: 400, error: 'Bad Request', response: { message: ['Instance limit reached for this plan'] } }, 400);
