@@ -58,7 +58,7 @@ async function envia(dono, nome, tipo, bytes, extra) {
   if (!T) { console.error('Não consegui entrar com a senha mestra.'); process.exit(1); }
   console.log('\n=== AGENTES DE IA — ETAPA 1 ===');
   // começa limpo (os espelhos guardam dados entre uma suíte e outra)
-  for (const t of ['ia_materiais', 'ia_clientes', 'ia_agentes']) await banco(t, 'DELETE', 'id=not.is.null');
+  for (const t of ['ia_fila', 'ia_conversa', 'ia_mensagens', 'ia_demandas', 'ia_materiais', 'ia_clientes', 'ia_agentes']) await banco(t, 'DELETE', 'id=not.is.null');
   await banco('settings', 'DELETE', 'key=eq.agentes_ia');
   const waAntes = (await banco('settings', 'GET', 'key=eq.whatsapp'))[0] || null;
   await banco('settings', 'DELETE', 'key=eq.whatsapp');
@@ -81,14 +81,14 @@ async function envia(dono, nome, tipo, bytes, extra) {
   check('quem só acompanha (Leitura) não entra, nem para olhar', (await ia('ia_time', null, null, TLE))._status === 403 && (await ia('ia_clientes', null, null, TLE))._status === 403);
   check('RH sem o módulo Agentes de IA marcado não entra', (await ia('ia_time', null, null, TFO))._status === 403);
   const euRh = await chama('admin', 'usuarios_eu', null, null, TRH), euLe = await chama('admin', 'usuarios_eu', null, null, TLE), euFo = await chama('admin', 'usuarios_eu', null, null, TFO);
-  check('o menu acompanha: RH vê as 3 telas; Leitura e quem não tem o módulo, nenhuma', ['iatime', 'iaclientes', 'iaregras'].every(function (a) { return euRh.menu.indexOf(a) >= 0; }) &&
-    !euLe.menu.some(function (a) { return /^ia/.test(a); }) && !euFo.menu.some(function (a) { return /^ia/.test(a); }), [euRh.menu, euLe.menu]);
+  check('o menu acompanha: RH vê as 5 telas; Leitura e quem não tem o módulo, nenhuma', ['iasala', 'iaatendimento', 'iatime', 'iaclientes', 'iaregras'].every(function (a) { return euRh.menu.indexOf(a) >= 0; }) &&
+    !euLe.menu.some(function (a) { return /^ia(sala|atendimento|time|clientes|regras)$/.test(a); }) && !euFo.menu.some(function (a) { return /^ia(sala|atendimento|time|clientes|regras)$/.test(a); }), [euRh.menu, euLe.menu]);
 
   // ---------------------------------------------------------------
   console.log('\n-- o time --');
   check('nascem 7 cadeiras, uma por função, na ordem do atendimento', p0.agentes.length === 7 && p0.agentes.map(function (a) { return a.funcao; }).join() === 'suporte,head,designer,editor_video,gestor_trafego,cs,analista', p0.agentes.map(function (a) { return a.funcao; }));
   check('as cadeiras nascem SEM nome (nenhum nome de pessoa vem do código)', p0.agentes.every(function (a) { return a.nome === ''; }));
-  check('Suporte, Head e Designer são do primeiro beta; os outros, da fase seguinte', p0.agentes.filter(function (a) { return a.fase === 1; }).map(function (a) { return a.funcao; }).join() === 'suporte,head,designer');
+  check('Suporte, Head e Designer são do primeiro beta; os outros, da fase seguinte', p0.agentes.filter(function (a) { return a.fase === 1; }).map(function (a) { return a.funcao; }).join() === 'suporte,head,designer' && p0.agentes.filter(function (a) { return a.precisa; }).map(function (a) { return a.funcao; }).join() === 'suporte,head');
   const [dois1, dois2] = await Promise.all([ia('ia_time'), ia('ia_time', null, null, TRH)]);
   check('duas telas abrindo juntas não criam cadeira repetida', dois1.agentes.length === 7 && dois2.agentes.length === 7 && (await banco('ia_agentes', 'GET', 'select=id')).length === 7);
   const A = {}; p0.agentes.forEach(function (a) { A[a.funcao] = a.id; });
@@ -222,7 +222,7 @@ async function envia(dono, nome, tipo, bytes, extra) {
   check('no cérebro do Designer a referência aparece marcada com o cliente', (await ia('ia_agente', null, { id: A.designer })).materiais.filter(function (m) { return m.cliente_nome === 'Padaria Exemplo ' + SUF; }).length === 1);
 
   const G1 = '120363000000000001@g.us', G2 = '120363000000000002@g.us';
-  await esp('/__wa-grupos?jid=' + encodeURIComponent(G1) + '&nome=' + encodeURIComponent('Padaria x Start') + '&pessoas=6&de=' + [instSup, instHead].join(','));
+  await esp('/__wa-grupos?jid=' + encodeURIComponent(G1) + '&nome=' + encodeURIComponent('Padaria x Start') + '&pessoas=6&de=' + [instSup].join(','));
   await esp('/__wa-grupos?jid=' + encodeURIComponent(G2) + '&nome=' + encodeURIComponent('Clínica x Start') + '&pessoas=5&de=' + [instSup, instHead, instDes2].join(','));
   const gs = await ia('ia_grupos');
   check('os grupos são lidos do WhatsApp do Suporte, pelo nome (ninguém digita código)', gs.ok === true && gs.lido_por.nome === 'Nico Teste' && gs.grupos.length === 2 && gs.grupos[1].nome === 'Padaria x Start' && gs.grupos[1].pessoas === 6 && gs.opcoes.length === 3, gs);
@@ -233,11 +233,11 @@ async function envia(dono, nome, tipo, bytes, extra) {
   check('grupo com código inventado é recusado', (await ia('ia_cliente_grupo', { id: c2.cliente.id, grupo_jid: 'qualquer coisa' })).ok === false);
   const cf = await ia('ia_cliente_conferir', { id: c1.cliente.id });
   const v = cf.cliente.time.agentes;
-  check('conferir o time: Suporte e Head estão no grupo, o Designer não, e quem não tem número aparece como tal', cf.ok === true && v[A.suporte] === 'sim' && v[A.head] === 'sim' && v[A.designer] === 'nao' && v[A.cs] === 'sem_numero' && cf.cliente.time.pessoas === 6, cf.cliente.time);
-  check('...e a lista do que falta diz quem colocar no grupo', cf.cliente.pronto === false && cf.cliente.falta.length === 1 && cf.cliente.falta[0] === 'Colocar no grupo: Jo Teste', cf.cliente.falta);
-  await esp('/__wa-grupos?jid=' + encodeURIComponent(G1) + '&nome=' + encodeURIComponent('Padaria x Start') + '&pessoas=7&de=' + [instSup, instHead, instDes2].join(','));
+  check('conferir o time: o Suporte está no grupo, o Head e o Designer não, e quem não tem número aparece como tal', cf.ok === true && v[A.suporte] === 'sim' && v[A.head] === 'nao' && v[A.designer] === 'nao' && v[A.cs] === 'sem_numero' && cf.cliente.time.pessoas === 6, cf.cliente.time);
+  check('...e a lista do que falta diz quem colocar no grupo (só quem é obrigatório: o Designer ainda não é)', cf.cliente.pronto === false && cf.cliente.falta.length === 1 && cf.cliente.falta[0] === 'Colocar no grupo: Fê Teste', cf.cliente.falta);
+  await esp('/__wa-grupos?jid=' + encodeURIComponent(G1) + '&nome=' + encodeURIComponent('Padaria x Start') + '&pessoas=7&de=' + [instSup, instHead].join(','));
   const cf2 = await ia('ia_cliente_conferir', { id: c1.cliente.id });
-  check('com Suporte, Head e Designer no grupo e a ficha completa: pronto para o atendimento', cf2.cliente.pronto === true && cf2.cliente.falta.length === 0 && (await ia('ia_clientes')).clientes.filter(function (c) { return c.id === c1.cliente.id; })[0].pronto === true, cf2.cliente);
+  check('com Suporte e Head no grupo e a ficha completa: pronto para o atendimento', cf2.cliente.pronto === true && cf2.cliente.falta.length === 0 && (await ia('ia_clientes')).clientes.filter(function (c) { return c.id === c1.cliente.id; })[0].pronto === true, cf2.cliente);
   await esp('/__wa-grupos?fora=1');
   const cf3 = await ia('ia_cliente_conferir', { id: c1.cliente.id });
   check('servidor do WhatsApp fora do ar na conferência: ninguém vira "está no grupo" sem confirmação', [A.suporte, A.head, A.designer].every(function (i) { return cf3.cliente.time.agentes[i] === 'sem_resposta'; }) && cf3.cliente.pronto === false, cf3.cliente.time);
@@ -270,7 +270,7 @@ async function envia(dono, nome, tipo, bytes, extra) {
   const aud = await banco('audit_log', 'GET', 'action=like.agente*&select=action');
   const aud2 = await banco('audit_log', 'GET', 'action=like.agentes_*&select=action');
   check('o que foi feito fica no registro de auditoria', aud.length >= 4 && aud2.some(function (a) { return a.action === 'agentes_regras_salvas'; }) && aud2.some(function (a) { return a.action === 'agentes_cliente_grupo'; }), [aud.length, aud2.length]);
-  check('nada nesta etapa manda mensagem para cliente', !(await esp('/__zaps') || []).some(function (z) { return /^agente-/.test(String(z.instancia || '')); }));
+  check('com o atendimento desligado (como nasce), nada manda mensagem para cliente', !(await esp('/__zaps') || []).some(function (z) { return /^agente-/.test(String(z.instancia || '')); }));
 
   // ---------------------------------------------------------------
   console.log('\n-- o resto do sistema continua igual --');
