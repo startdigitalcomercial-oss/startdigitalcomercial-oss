@@ -700,8 +700,14 @@ const server = http.createServer(function (req, res) {
     const caminhoEnvio = url.pathname.replace('/storage/v1/object/upload/sign/', '');
     if (req.method === 'POST') return responder(200, { url: '/object/upload/sign/' + caminhoEnvio + '?token=falso' });
     let recebidos = 0;
-    req.on('data', function (c) { recebidos += c.length; });
-    req.on('end', function () { global.__arquivos = global.__arquivos || {}; global.__arquivos[caminhoEnvio] = { bytes: recebidos, tipo: req.headers['content-type'] }; responder(200, { Key: caminhoEnvio }); });
+    const pedacos = [];
+    req.on('data', function (c) { recebidos += c.length; if (recebidos <= 8 * 1024 * 1024) pedacos.push(c); });
+    req.on('end', function () {
+      global.__arquivos = global.__arquivos || {}; global.__arquivos[caminhoEnvio] = { bytes: recebidos, tipo: req.headers['content-type'] };
+      // o conteudo fica guardado a parte (ate 8 MB), para quem pede o link temporario conseguir baixar de volta
+      global.__arquivosDados = global.__arquivosDados || {}; global.__arquivosDados[caminhoEnvio] = Buffer.concat(pedacos);
+      responder(200, { Key: caminhoEnvio });
+    });
     return;
   }
   if (url.pathname.indexOf('/storage/v1/object/sign/') === 0) {
@@ -709,7 +715,18 @@ const server = http.createServer(function (req, res) {
     if (!global.__arquivos || !global.__arquivos[caminho]) {
       return responder(404, { message: 'arquivo nao encontrado' });
     }
+    // GET no link temporario = baixar o arquivo (o POST acima dele e o pedido do link)
+    if (req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': global.__arquivos[caminho].tipo || 'application/octet-stream' });
+      return res.end((global.__arquivosDados && global.__arquivosDados[caminho]) || Buffer.alloc(0));
+    }
     return responder(200, { signedURL: '/object/sign/' + caminho + '?token=falso' });
+  }
+  if (url.pathname.indexOf('/storage/v1/object/') === 0 && req.method === 'DELETE') {
+    const caminho = url.pathname.replace('/storage/v1/object/', '');
+    if (global.__arquivos) delete global.__arquivos[caminho];
+    if (global.__arquivosDados) delete global.__arquivosDados[caminho];
+    return responder(200, { message: 'Successfully deleted' });
   }
   if (url.pathname.indexOf('/storage/v1/object/') === 0) {
     const caminho = url.pathname.replace('/storage/v1/object/', '');
