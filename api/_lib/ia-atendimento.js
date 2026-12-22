@@ -497,6 +497,23 @@ async function encerra(body, autor) {
 }
 
 /* ---------------- o que a tela mostra ---------------- */
+// Uma falha só continua valendo enquanto a MESMA tarefa (mesmo cliente, mesmo tipo e mesmo pedido) não tiver dado certo depois.
+// Sem isso, um erro já resolvido (ex.: faltou crédito às 15h, voltou às 15h30) ficava na tela o dia todo.
+function aindaValem(tarefas) {
+  const certas = tarefas.filter(function (f) { return f.status === 'feito' && f.feito_em; });
+  return tarefas.filter(function (f) {
+    return f.status === 'falhou' && !certas.some(function (c) { return c.cliente_id === f.cliente_id && c.tipo === f.tipo && (c.demanda_id || null) === (f.demanda_id || null) && new Date(c.feito_em).getTime() > new Date(f.feito_em || 0).getTime(); });
+  });
+}
+// Os erros dos serviços de fora chegam em inglês e em linguagem técnica: a tela mostra o que fazer.
+function emPortugues(erro) {
+  const e = String(erro || '');
+  if (/credit balance is too low/i.test(e)) return 'A conta da inteligência artificial (Anthropic) está sem crédito. Coloque crédito em platform.claude.com → Billing. Depois disso, a próxima mensagem do cliente destrava o atendimento.';
+  if (/invalid x-api-key|authentication_error|ANTHROPIC_API_KEY/i.test(e)) return 'A chave da inteligência artificial foi recusada. Confira a variável ANTHROPIC_API_KEY na Vercel (e faça Redeploy se trocar).';
+  if (/overloaded|rate.?limit|\b(429|529)\b/i.test(e)) return 'A inteligência artificial estava sobrecarregada e não respondeu depois de três tentativas. A próxima mensagem do cliente tenta de novo.';
+  if (/^Anthropic:/i.test(e)) return 'A inteligência artificial devolveu um erro (' + e.replace(/^Anthropic:\s*/i, '').slice(0, 140) + ').';
+  return e;
+}
 function demandaParaTela(d, clientes, ags) {
   const c = clientes.filter(function (x) { return x.id === d.cliente_id; })[0], r = d.responsavel_id ? ags.filter(function (a) { return a.id === d.responsavel_id; })[0] : null;
   return { id: d.id, numero: Number(d.numero), cliente_id: d.cliente_id, cliente_nome: c ? c.nome : '', titulo: d.titulo, resumo: d.resumo || '', tipo: d.tipo, tipo_nome: TIPOS[d.tipo] || d.tipo, status: d.status, status_nome: STATUS[d.status] || d.status,
@@ -513,7 +530,7 @@ async function painel(c) {
     db.select('ia_demandas', { status: 'neq.encerrada', select: '*', order: 'updated_at.desc', limit: 300 }),
     db.select('ia_demandas', { status: 'eq.encerrada', encerrada_em: 'gte.' + desde, select: '*', order: 'encerrada_em.desc', limit: 100 }),
     db.select('ia_mensagens', { autor: 'eq.cliente', lida: 'is.false', select: 'cliente_id', limit: 1000 }),
-    db.select('ia_fila', { created_at: 'gte.' + new Date(Date.now() - DIA).toISOString(), status: 'in.(pendente,executando,falhou)', select: 'id,tipo,cliente_id,demanda_id,agente_id,executar_em,status,erro,tentativas,feito_em', order: 'executar_em.asc', limit: 300 }),
+    db.select('ia_fila', { created_at: 'gte.' + new Date(Date.now() - DIA).toISOString(), status: 'in.(pendente,executando,falhou,feito)', select: 'id,tipo,cliente_id,demanda_id,agente_id,executar_em,status,erro,tentativas,feito_em', order: 'executar_em.desc', limit: 400 }),
     db.select('ia_mensagens', { select: 'created_at', order: 'created_at.desc', limit: 1 })
   ]);
   const quemFaz = function (f) { const a = f.tipo === 'head_decide' ? doTime(ags, 'head') : doTime(ags, 'suporte'); return a ? { id: a.id, nome: nomeDe(a) } : null; };
@@ -521,11 +538,11 @@ async function painel(c) {
     avisar: { nome: cfg.avisar.nome, tem: !!cfg.avisar.telefone }, ia: !!process.env.ANTHROPIC_API_KEY, ultima_mensagem: ultima[0] ? ultima[0].created_at : null, status: STATUS,
     agentes: ags.map(function (a) { return { id: a.id, funcao: a.funcao, nome: nomeDe(a), foto_v: Number(a.foto_v) || 0, estado: a.estado, tem_numero: !!a.instancia }; }),
     clientes: cs.map(function (x) {
-      const minhas = fila.filter(function (f) { return f.cliente_id === x.id; }), prox = minhas.filter(function (f) { return f.status !== 'falhou'; })[0];
+      const minhas = fila.filter(function (f) { return f.cliente_id === x.id; }).reverse(), prox = minhas.filter(function (f) { return f.status === 'pendente' || f.status === 'executando'; })[0];
       return { id: x.id, nome: x.nome, grupo_nome: x.grupo_nome || '', pronto: base.pendencias(x, ags).length === 0, atendimento: x.atendimento === true, pausado: x.pausado === true, pausado_por: x.pausado_por || '',
         nao_lidas: novas.filter(function (n) { return n.cliente_id === x.id; }).length,
         proxima: prox ? { tarefa: TAREFAS[prox.tipo], quem: quemFaz(prox), quando: prox.executar_em, agora: prox.status === 'executando' } : null,
-        falhas: minhas.filter(function (f) { return f.status === 'falhou'; }).slice(-3).map(function (f) { return { tarefa: TAREFAS[f.tipo], erro: f.erro || '', quando: f.feito_em }; }) };
+        falhas: aindaValem(minhas).slice(-3).map(function (f) { return { tarefa: TAREFAS[f.tipo], erro: emPortugues(f.erro), quando: f.feito_em }; }) };
     }),
     pedidos: abertas.concat(fechadas).map(function (d) { return demandaParaTela(d, cs, ags); }), cortado: abertas.length >= 300 };
 }
@@ -536,13 +553,13 @@ async function pedido(params) {
   const [interna, grupo, fila] = await Promise.all([
     db.select('ia_conversa', { demanda_id: 'eq.' + dem.id, select: '*', order: 'created_at.asc', limit: 200 }),
     db.select('ia_mensagens', { cliente_id: 'eq.' + dem.cliente_id, enviada_em: 'gte.' + new Date(new Date(dem.created_at).getTime() - 30 * MIN).toISOString(), select: '*', order: 'enviada_em.asc', limit: 200 }),
-    db.select('ia_fila', { demanda_id: 'eq.' + dem.id, status: 'in.(pendente,executando,falhou)', select: 'tipo,executar_em,status,erro', order: 'executar_em.asc', limit: 10 })
+    db.select('ia_fila', { demanda_id: 'eq.' + dem.id, status: 'in.(pendente,executando,falhou,feito)', select: 'tipo,cliente_id,demanda_id,executar_em,status,erro,feito_em', order: 'executar_em.desc', limit: 30 })
   ]);
   return { ok: true, pedido: demandaParaTela(dem, cli ? [cli] : [], ags), cliente: cli ? { id: cli.id, nome: cli.nome, grupo_nome: cli.grupo_nome || '', pausado: cli.pausado === true, atendimento: cli.atendimento === true } : null,
     interna: interna.map(function (x) { const de = ags.filter(function (a) { return a.id === x.de_agente_id; })[0], para = ags.filter(function (a) { return a.id === x.para_agente_id; })[0];
       return { id: x.id, de_id: x.de_agente_id, de_nome: nomeDe(de), de_funcao: de ? (base.funcaoDe(de.funcao) || {}).nome : '', para_nome: para ? nomeDe(para) : '', texto: x.texto, quando: x.created_at }; }),
     grupo: grupo.map(function (m) { return mensagemParaTela(m, ags); }),
-    fila: fila.map(function (f) { return { tarefa: TAREFAS[f.tipo], quando: f.executar_em, status: f.status, erro: f.erro || '' }; }) };
+    fila: fila.reverse().filter(function (f) { return f.status === 'pendente' || f.status === 'executando'; }).concat(aindaValem(fila)).map(function (f) { return { tarefa: TAREFAS[f.tipo], quando: f.executar_em, status: f.status, erro: f.status === 'falhou' ? emPortugues(f.erro) : '' }; }) };
 }
 async function grupoDoCliente(params) {
   const cli = await base.cliente((params || {}).id);
@@ -595,4 +612,4 @@ async function rota(action, c) {
   return u.fail(res, 400, 'Ação desconhecida');
 }
 
-module.exports = { rota, LEITURA, recebe, tique, tiquePorChave, ligaAvisos, aberto, proximaAbertura, saudacao, identifica, STATUS, TIPOS };
+module.exports = { rota, LEITURA, recebe, tique, tiquePorChave, ligaAvisos, aberto, proximaAbertura, saudacao, identifica, aindaValem, emPortugues, STATUS, TIPOS };
