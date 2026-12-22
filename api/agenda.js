@@ -233,6 +233,11 @@ module.exports = async function handler(req, res) {
         const r = await require('./_lib/vg-google').volta(params);
         return pagina(r.titulo, r.texto, r.erro);
       }
+      // a volta é de um CLOSER conectando a agenda dele (Prospecção → Agenda)
+      if (String(params.state || '').indexOf('pr.') === 0) {
+        const r = await require('./_lib/pr-google').volta(params);
+        return pagina(r.titulo, r.texto, r.erro);
+      }
       if (!dono) return pagina('Link expirado', 'Tente conectar de novo pelo painel.', true);
       if (params.error) return pagina('Autorização cancelada', 'O Google não liberou o acesso.', true);
       if (!params.code) return pagina('Faltou o código', 'O Google não devolveu a autorização.', true);

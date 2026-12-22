@@ -184,6 +184,7 @@ function prLigaRelogio() {
     if (document.hidden || document.getElementById('pr-mfundo') || document.querySelector('.pr-card.arrasta')) return;
     if (prVisivel('prleads') && document.getElementById('pr-corpo')) prLeadsBusca(false);
     else if (prVisivel('prdisparos') && typeof prDisparosAtualiza === 'function') prDisparosAtualiza();
+    else if (prVisivel('pragenda') && typeof prAgendaAtualiza === 'function') prAgendaAtualiza();
   }, 15000);
 }
 function prLinhaLead(x) {
@@ -319,7 +320,7 @@ function prFichaDesenha() {
     (c.cnae || c.porte || c.capital_social !== null ? '<p class="small muted" style="margin:10px 0 0">' + esc([c.cnae ? 'CNAE ' + c.cnae + (c.cnae_descricao ? ' — ' + c.cnae_descricao : '') : '', c.porte ? 'Porte: ' + c.porte : '',
       c.capital_social !== null ? 'Capital social: ' + Number(c.capital_social).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : ''].filter(Boolean).join(' · ')) + '</p>' : '') +
     '<div class="field" style="margin-top:12px"><label for="pr-g-obs">Observações</label><textarea id="pr-g-obs" rows="3" maxlength="2000"' + tr + '>' + esc(c.observacoes) + '</textarea></div>' +
-    (pode ? '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between"><button class="pr-mini perigo" id="pr-g-bloq"' + (c.bloqueado ? ' hidden' : '') + '>Não enviar mais mensagens</button><span></span><button class="btn btn-sm" id="pr-g-salvar">Salvar alterações</button></div>' : '') +
+    (pode ? '<div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between"><button class="pr-mini perigo" id="pr-g-bloq"' + (c.bloqueado ? ' hidden' : '') + '>Não enviar mais mensagens</button><span></span>' + (prPode('agendar') && typeof praAgendar === 'function' && c.telefone ? '<button class="btn btn-sm btn-ghost" id="pr-g-agendar">Agendar reunião</button>' : '') + '<button class="btn btn-sm" id="pr-g-salvar">Salvar alterações</button></div>' : '') +
     '<div class="pr-sec">Listas em que está</div>' + (d.listas.length ? '<div class="pr-chips">' + d.listas.map(function (l) { return '<span class="tag pr-neutra">' + esc(l.nome) + '</span>'; }).join('') + '</div>' : '<p class="small muted" style="margin:0">Nenhuma lista.</p>') +
     '<div class="pr-sec">Anotações e histórico</div>' +
     (pode ? '<div class="pr-nota"><textarea id="pr-g-nota" placeholder="Escreva uma anotação interna…" maxlength="2000" aria-label="Nova anotação"></textarea><button class="btn btn-sm" id="pr-g-nota-ok">Anotar</button></div>' : '') +
@@ -329,6 +330,7 @@ function prFichaDesenha() {
   if (!pode) return;
   const q = function (s) { return gv.querySelector(s); };
   q('#pr-g-aut').addEventListener('change', function () { q('#pr-g-autobs-c').hidden = this.value !== 'autorizado'; });
+  if (q('#pr-g-agendar')) q('#pr-g-agendar').addEventListener('click', function () { praAgendar({ id: c.id, nome: c.nome, telefone: c.telefone }); });
   const recarrega = async function () { await prAbreLead(c.id); if (PR.aoMudar) PR.aoMudar(); };
   q('#pr-g-salvar').addEventListener('click', async function () {
     const botao = this, corpo = { id: c.id, nome_fantasia: q('#pr-g-fantasia').value, razao_social: q('#pr-g-razao').value, cnpj: q('#pr-g-cnpj').value, telefone: q('#pr-g-tel').value, responsavel: q('#pr-g-respnome').value,
