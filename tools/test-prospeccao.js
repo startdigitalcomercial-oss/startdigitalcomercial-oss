@@ -64,7 +64,7 @@ function cnpj(i) {
   // ---------------------------------------------------------------
   console.log('\n-- o Dono enxerga o módulo --');
   const eu = await pr('pr_eu');
-  check('o Dono pode tudo', eu.ok === true && eu.dono === true && eu.capacidades.length === 6, eu);
+  check('o Dono pode tudo', eu.ok === true && eu.dono === true && eu.capacidades.length === 7, eu);
   check('o caminho do lead tem as 14 etapas pedidas', eu.etapas.length === 14 && eu.etapas[0].chave === 'novo' && eu.etapas[13].chave === 'perdido', eu.etapas);
   check('o menu do Dono tem Leads e Disparos da Prospecção', Array.isArray(entra.menu) && entra.menu.indexOf('prleads') >= 0 && entra.menu.indexOf('prdisparos') >= 0, entra.menu);
   const semCracha = await pr('pr_leads', null, null, '');
@@ -297,7 +297,7 @@ function cnpj(i) {
 
   const tela = await pr('pr_acessos');
   check('a tela de permissões lista quem tem o módulo (e não quem não tem)', tela.ok === true && tela.pessoas.some(function (p) { return p.id === U1; }) && !tela.pessoas.some(function (p) { return p.id === U2; }), tela.pessoas);
-  check('as 6 capacidades vêm do servidor, com explicação', tela.capacidades.length === 6 && tela.capacidades.every(function (c) { return c.nome && c.explica; }), tela.capacidades);
+  check('as 7 capacidades vêm do servidor, com explicação', tela.capacidades.length === 7 && tela.capacidades.every(function (c) { return c.nome && c.explica; }), tela.capacidades);
   const naoDono = await pr('pr_acessos_salvar', { usuario_id: U1, lista: ['ver_leads', 'exportar'] }, null, T1);
   check('ninguém além do Dono dá permissão (nem para si mesmo)', naoDono.ok === false && naoDono._status === 403, naoDono);
   const salva = await pr('pr_acessos_salvar', { usuario_id: U1, lista: ['ver_leads', 'inventada'] });
