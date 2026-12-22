@@ -8,6 +8,8 @@
    se repetir (índices únicos) e a "visão" que junta a lista com os
    dados do contato.
    Tabela nova da Prospecção entra AQUI, sem mexer no espelho grande.
+   As tabelas dos AGENTES DE IA (ia_*) moram aqui também, pelo
+   mesmo motivo.
    ============================================================ */
 module.exports = {
   padroes: function (uuid, agora) {
@@ -28,6 +30,10 @@ module.exports = {
       pr_agenda_travas: function () { return { agendamento_id: null, created_at: agora() }; },
       pr_google_contas: function () { return { email: null, acesso: null, renovacao: null, expira_em: null, escopo: null, erro: null, conectado_em: agora(), updated_at: agora() }; },
       pr_agenda_envios: function () { return { agendamento_id: null, created_at: agora() }; },
+      ia_agentes: function () { return { id: uuid(), nome: '', foto: null, foto_v: 0, apresentacao: null, instrucoes: null, ativo: true, instancia: null, numero: null, estado: 'sem_numero', estado_em: null, conectado_em: null, created_at: agora(), updated_at: agora() }; },
+      ia_clientes: function () { return { id: uuid(), op_cliente_id: null, grupo_jid: null, grupo_nome: null, briefing: {}, time: null, criado_por: null, created_at: agora(), updated_at: agora(), excluido_em: null }; },
+      ia_materiais: function () { return { id: uuid(), agente_id: null, cliente_id: null, conteudo: null, arquivo: null, arquivo_nome: null, arquivo_tipo: null, tamanho: null, url: null, leitura: 'pronta', leitura_erro: null, lido_em: null, ativo: true,
+        criado_por: null, created_at: agora(), updated_at: agora(), excluido_em: null }; },
       pr_whatsapps: function () { return { id: uuid(), tipo: 'conexao', instancia: null, numero: null, estado: 'aguardando', estado_em: agora(), conectado_em: null, responsavel_id: null, criado_por: null, created_at: agora(), updated_at: agora(), excluido_em: null }; }
     };
   },
@@ -43,6 +49,8 @@ module.exports = {
     pr_agenda_travas: function (r) { return 'prtrava|' + r.closer_id + '|' + new Date(r.bloco).getTime(); },
     pr_google_contas: function (r) { return 'prgoogle|' + r.closer_id; },
     pr_agenda_envios: function (r) { return 'prenvio|' + r.chave; },
+    ia_agentes: function (r) { return ['iaag|f|' + r.funcao, r.instancia ? 'iaag|i|' + r.instancia : null].filter(Boolean); },
+    ia_clientes: function (r) { return r.grupo_jid && !r.excluido_em ? 'iacli|g|' + r.grupo_jid : null; },
     pr_whatsapps: function (r) { return [r.instancia ? 'prw|i|' + r.instancia : null, r.excluido_em ? null : 'prw|a|' + String(r.apelido || '').trim().toLowerCase()].filter(Boolean); }
   },
   // a visão pr_lista_contatos_v: cada vínculo com os dados do contato ao lado (sem os apagados)
