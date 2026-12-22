@@ -279,12 +279,16 @@ const zaps = async function () { return (await esp('/__zaps')) || []; };
   const jf3 = (await fila('cliente_id=eq.' + cli.id + '&tipo=eq.suporte_le&order=created_at.desc')).slice(-1)[0];
   check('IA fora do ar: tenta 3 vezes e para, com o erro à vista', jf3.status === 'falhou' && jf3.tentativas === 3 && /Anthropic/.test(jf3.erro) && tf3.falhas === 1, jf3);
   const pf = (await ia('ia_atd_painel')).clientes.filter(function (c) { return c.id === cli.id; })[0];
-  check('a tela mostra a falha e a mensagem que ficou sem resposta', pf.falhas.length === 1 && /ler e responder/.test(pf.falhas[0].tarefa) && pf.nao_lidas === 1, pf);
+  check('a tela mostra a falha (em português, dizendo o que acontece depois) e a mensagem que ficou sem resposta', pf.falhas.length === 1 && /ler e responder/.test(pf.falhas[0].tarefa) && /estava sobrecarregada/.test(pf.falhas[0].erro) && !/Overloaded/.test(pf.falhas[0].erro) && pf.nao_lidas === 1, pf);
+  check('falta de crédito na conta da IA vira um aviso claro do que fazer; erro que já é nosso fica como está', /está sem crédito/.test(atd.emPortugues('Anthropic: Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.')) &&
+    atd.emPortugues('O WhatsApp de Nico não enviou a mensagem: Connection Closed') === 'O WhatsApp de Nico não enviou a mensagem: Connection Closed');
   await esp('/__ia-atd?modo=ok');
   await chega(I.suporte, G, C1, 'Alguém?', { nome: 'João' });
   await esp('/__zaps?limpar=1');
   await relogio(70);
   check('a próxima mensagem do cliente destrava: o Suporte lê as duas', (await zaps()).length === 1 && (await banco('ia_mensagens', 'GET', 'cliente_id=eq.' + cli.id + '&autor=eq.cliente&lida=is.false')).length === 0);
+  check('...e a falha antiga some da tela, porque a mesma tarefa já deu certo depois (continua no banco, para auditoria)', (await ia('ia_atd_painel')).clientes.filter(function (c) { return c.id === cli.id; })[0].falhas.length === 0 &&
+    (await fila('cliente_id=eq.' + cli.id + '&status=eq.falhou')).length === 1);
 
   // a tarefa morreu DEPOIS de mandar a resposta (a chamada caiu no meio): na nova tentativa não pode responder de novo
   await chega(I.suporte, G, C1, 'Vocês recebem por pix?', { nome: 'João' });
