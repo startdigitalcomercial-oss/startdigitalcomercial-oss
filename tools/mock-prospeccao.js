@@ -11,6 +11,7 @@
    As tabelas dos AGENTES DE IA (ia_*) moram aqui também, pelo
    mesmo motivo.
    ============================================================ */
+let numeroDoPedido = 0;        // o banco de verdade numera os pedidos sozinho (ia_demandas.numero)
 module.exports = {
   padroes: function (uuid, agora) {
     return {
@@ -30,8 +31,13 @@ module.exports = {
       pr_agenda_travas: function () { return { agendamento_id: null, created_at: agora() }; },
       pr_google_contas: function () { return { email: null, acesso: null, renovacao: null, expira_em: null, escopo: null, erro: null, conectado_em: agora(), updated_at: agora() }; },
       pr_agenda_envios: function () { return { agendamento_id: null, created_at: agora() }; },
-      ia_agentes: function () { return { id: uuid(), nome: '', foto: null, foto_v: 0, apresentacao: null, instrucoes: null, ativo: true, instancia: null, numero: null, estado: 'sem_numero', estado_em: null, conectado_em: null, created_at: agora(), updated_at: agora() }; },
-      ia_clientes: function () { return { id: uuid(), op_cliente_id: null, grupo_jid: null, grupo_nome: null, briefing: {}, time: null, criado_por: null, created_at: agora(), updated_at: agora(), excluido_em: null }; },
+      ia_agentes: function () { return { id: uuid(), nome: '', foto: null, foto_v: 0, apresentacao: null, instrucoes: null, ativo: true, instancia: null, numero: null, estado: 'sem_numero', estado_em: null, conectado_em: null, lid: null, created_at: agora(), updated_at: agora() }; },
+      ia_clientes: function () { return { id: uuid(), op_cliente_id: null, grupo_jid: null, grupo_nome: null, briefing: {}, time: null, atendimento: false, pausado: false, pausado_por: null, pausado_em: null, criado_por: null, created_at: agora(), updated_at: agora(), excluido_em: null }; },
+      ia_demandas: function () { return { id: uuid(), numero: ++numeroDoPedido, resumo: null, tipo: 'outro', status: 'com_head', responsavel_id: null, delicado: false, alteracoes: 0, falas_internas: 0, encerrada_por: null, encerrada_em: null, created_at: agora(), updated_at: agora() }; },
+      ia_mensagens: function () { return { id: uuid(), autor: 'cliente', agente_id: null, de: null, de_nome: null, tipo: 'texto', texto: null, detalhe: null, lida: false, demanda_id: null, enviada_em: agora(), created_at: agora() }; },
+      ia_conversa: function () { return { id: uuid(), de_agente_id: null, para_agente_id: null, created_at: agora() }; },
+      ia_fila: function () { return { id: uuid(), demanda_id: null, agente_id: null, chave: null, status: 'pendente', tentativas: 0, erro: null, iniciado_em: null, feito_em: null, created_at: agora() }; },
+      ia_envios: function () { return { created_at: agora() }; },
       ia_materiais: function () { return { id: uuid(), agente_id: null, cliente_id: null, conteudo: null, arquivo: null, arquivo_nome: null, arquivo_tipo: null, tamanho: null, url: null, leitura: 'pronta', leitura_erro: null, lido_em: null, ativo: true,
         criado_por: null, created_at: agora(), updated_at: agora(), excluido_em: null }; },
       pr_whatsapps: function () { return { id: uuid(), tipo: 'conexao', instancia: null, numero: null, estado: 'aguardando', estado_em: agora(), conectado_em: null, responsavel_id: null, criado_por: null, created_at: agora(), updated_at: agora(), excluido_em: null }; }
@@ -51,6 +57,9 @@ module.exports = {
     pr_agenda_envios: function (r) { return 'prenvio|' + r.chave; },
     ia_agentes: function (r) { return ['iaag|f|' + r.funcao, r.instancia ? 'iaag|i|' + r.instancia : null].filter(Boolean); },
     ia_clientes: function (r) { return r.grupo_jid && !r.excluido_em ? 'iacli|g|' + r.grupo_jid : null; },
+    ia_mensagens: function (r) { return 'iamsg|' + r.grupo_jid + '|' + r.msg_id; },
+    ia_fila: function (r) { return r.chave && r.status === 'pendente' ? 'iafila|' + r.chave : null; },
+    ia_envios: function (r) { return 'iaenvio|' + r.chave; },
     pr_whatsapps: function (r) { return [r.instancia ? 'prw|i|' + r.instancia : null, r.excluido_em ? null : 'prw|a|' + String(r.apelido || '').trim().toLowerCase()].filter(Boolean); }
   },
   // a visão pr_lista_contatos_v: cada vínculo com os dados do contato ao lado (sem os apagados)
