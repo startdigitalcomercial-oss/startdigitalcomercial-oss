@@ -175,7 +175,8 @@ const TITULOS = {
   meta: 'Meta em tempo real', metagerente: 'Gerenciador de Meta',
   gamificacao: 'Gamificação Comercial',
   contratos: 'Contratos',
-  prleads: 'Leads de prospecção', prdisparos: 'Disparos', pragenda: 'Agenda de prospecção'
+  prleads: 'Leads de prospecção', prdisparos: 'Disparos', pragenda: 'Agenda de prospecção',
+  iatime: 'Time de agentes', iaclientes: 'Clientes dos agentes', iaregras: 'Regras do atendimento'
 };
 /* ---------------------------------------------- sanfona do menu
    Um grupo aberto por vez. O grupo da página em que você está abre
@@ -263,6 +264,9 @@ document.getElementById('abas').addEventListener('click', function (ev) {
     prleads: (typeof carregaPrLeads === 'function' ? carregaPrLeads : null),
     prdisparos: (typeof carregaPrDisparos === 'function' ? carregaPrDisparos : null),
     pragenda: (typeof carregaPrAgenda === 'function' ? carregaPrAgenda : null),
+    iatime: (typeof carregaIaTime === 'function' ? carregaIaTime : null),
+    iaclientes: (typeof carregaIaClientes === 'function' ? carregaIaClientes : null),
+    iaregras: (typeof carregaIaRegras === 'function' ? carregaIaRegras : null),
     vgprequal: (typeof carregaVgPrequal === 'function' ? carregaVgPrequal : null),
     vgagenda: (typeof carregaVgAgenda === 'function' ? carregaVgAgenda : null),
     vgrecrut: (typeof carregaVgRecrut === 'function' ? carregaVgRecrut : null),

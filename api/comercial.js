@@ -356,6 +356,13 @@ module.exports = async function handler(req, res) {
       return await require('./_lib/prospeccao').rota(action, { req: req, res: res, params: params, papel: aberta.papel, usuario: aberta.usuario, sessao: aberta.session });
     }
 
+    // ---------------------------------------------- AGENTES DE IA
+    // O time de agentes, o cérebro de cada um e os clientes atendidos.
+    // As regras moram em _lib/ia-agentes.js; aqui é só a porta.
+    if (action.indexOf('ia_') === 0) {
+      return await require('./_lib/ia-agentes').rota(action, { req: req, res: res, params: params, papel: aberta.papel, sessao: aberta.session });
+    }
+
     // ---------------------------------------------- CONTRATOS (PAINEL)
     // closer     = gera e acompanha os contratos DELA
     // gestor     = vê todos, cuida de modelos e signatários

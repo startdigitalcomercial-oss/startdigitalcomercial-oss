@@ -297,4 +297,5 @@ async function rota(action, c) {
   return diz(await testar(await corpo(), autor));
 }
 
-module.exports = { rota, ACOES, PREFIXO, ESTADOS };
+// evo, doServidor e figura também servem aos números dos Agentes de IA (mesmo servidor, outro prefixo de nome)
+module.exports = { rota, ACOES, PREFIXO, ESTADOS, evo, doServidor, figura };

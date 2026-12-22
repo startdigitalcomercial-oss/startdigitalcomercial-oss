@@ -25,6 +25,10 @@ async function iniciar() {
   // liberou alguma coisa lá dentro. (Quem tranca é o servidor.)
   if (typeof prAjustaMenu === 'function') prAjustaMenu();
 
+  // Agentes de IA: o grupo nasce escondido e aparece para o Dono e o RH
+  // que têm o módulo. (Quem tranca é o servidor.)
+  if (typeof iaAjustaMenu === 'function') iaAjustaMenu(eu);
+
   // Quem tem módulos restritos e NÃO tem o Dashboard cai direto na
   // primeira tela que pode ver, em vez de num erro de "sem acesso".
   if (eu && Array.isArray(eu.modulos) && eu.menu.indexOf('dashboard') < 0) {

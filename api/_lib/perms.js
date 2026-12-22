@@ -91,6 +91,9 @@ const ACOES = {
   pr_ag_lista: 'ver', pr_ag_painel: 'ver', pr_ag_detalhe: 'ver', pr_ag_fotos: 'ver', pr_ag_closers: 'ver', pr_ag_numeros: 'ver', pr_ag_agendar: 'ver', pr_ag_remarcar: 'ver', pr_ag_cancelar: 'ver',
   pr_ag_config_salvar: 'ver', pr_ag_google_link: 'ver', pr_ag_google_desligar: 'ver',
   pr_maps_info: 'ver', pr_maps_iniciar: 'ver', pr_maps_estado: 'ver', pr_maps_cancelar: 'ver',
+  // --- AGENTES DE IA: olhar é 'ver' (e, lá dentro, só Dono e RH entram); o resto cai na regra padrão ("mexer").
+  //     Conectar número e mudar as regras é só do Dono: conferido em _lib/ia-agentes.js.
+  ia_time: 'ver', ia_fotos: 'ver', ia_agente: 'ver', ia_clientes: 'ver', ia_cliente: 'ver', ia_operacao: 'ver', ia_grupos: 'ver', ia_material_abrir: 'ver', ia_wa_estado: 'ver',
   pr_wa_lista: 'ver', pr_wa_estado: 'ver', pr_wa_criar: 'ver', pr_wa_qr: 'ver', pr_wa_salvar: 'ver', pr_wa_desconectar: 'ver', pr_wa_remover: 'ver', pr_wa_testar: 'ver',
 
   // --- correcao do quiz: o avaliador pode ---
@@ -240,6 +243,8 @@ const MODULOS = [
     abas: ['gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos'] },
   { chave: 'prospeccao', nome: 'Prospecção', grupo: 'prospeccao',
     abas: ['prleads', 'prdisparos', 'pragenda'] },
+  { chave: 'agentes', nome: 'Agentes de IA', grupo: 'agentes',
+    abas: ['iatime', 'iaclientes', 'iaregras'] },
   { chave: 'academy', nome: 'Start Academy', grupo: 'conteudo',
     abas: ['conteudo', 'quiz', 'mensagens'] },
   { chave: 'financeiro', nome: 'Financeiro', grupo: 'financeiro',
@@ -258,6 +263,7 @@ const PREFIXOS = [
   ['op_', 'operacao'], ['ob_', 'operacao'], ['ag_', 'operacao'],
   ['cm_', 'comercial'], ['mt_', 'comercial'], ['gm_', 'comercial'], ['ct_', 'comercial'],
   ['pr_', 'prospeccao'],
+  ['ia_', 'agentes'],
   ['sp_', 'colaboradores'], ['pl_', 'colaboradores'],
   ['aurea', 'automacao'], ['prequal', 'automacao'],
   ['vaga', 'vagas'], ['pq_', 'vagas'], ['wa_', 'rh'], ['sms_', 'rh'],
@@ -423,14 +429,14 @@ function menuDoPapel(papel) {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'vgrecrut', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda',
-      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos', 'prleads', 'prdisparos', 'pragenda',
+      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos', 'prleads', 'prdisparos', 'pragenda', 'iatime', 'iaclientes', 'iaregras',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes', 'usuarios'];
   }
   if (papel === 'rh') {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'vgrecrut', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda',
-      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos', 'prleads', 'prdisparos', 'pragenda',
+      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos', 'prleads', 'prdisparos', 'pragenda', 'iatime', 'iaclientes', 'iaregras',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes'];
   }
   if (papel === 'avaliador') {
