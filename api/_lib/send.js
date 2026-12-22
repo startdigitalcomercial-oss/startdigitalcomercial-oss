@@ -779,7 +779,8 @@ async function waLimparOutras(manter) {
   const daProspeccao = {};
   try { (await db.select('pr_whatsapps', { excluido_em: 'is.null', select: 'instancia' })).forEach(function (w) { if (w.instancia) daProspeccao[w.instancia] = true; }); }
   catch (e) { /* sem a tabela, vale só o nome */ }
-  const poupada = function (n) { return n.indexOf('prosp-') === 0 || !!daProspeccao[n]; };
+  // Os números dos Agentes de IA ("agente-…") também ficam: cada um é o WhatsApp de um agente dentro dos grupos de clientes.
+  const poupada = function (n) { return n.indexOf('prosp-') === 0 || n.indexOf('agente-') === 0 || !!daProspeccao[n]; };
   const alvos = todas.filter(function (i) { return i.name && i.name !== manter && !poupada(i.name); });
   const poupadas = todas.filter(function (i) { return i.name && i.name !== manter && poupada(i.name); }).length;
   const apagadas = [];
