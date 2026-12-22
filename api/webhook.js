@@ -137,6 +137,9 @@ module.exports = async function handler(req, res) {
   if (params.vg_tique) {
     try {
       const r = await require('./_lib/vg-recrutadores').tiquePorChave(params.vg_tique, process.env.VG_RELOGIO_TESTE === '1' ? params.agora : undefined);
+      // A AGENDA DA PROSPECÇÃO pega carona no mesmo relógio (mesma chave): acerta as reuniões com a Agenda Comercial
+      // e manda os lembretes. Se falhar, não atrapalha o que as Vagas já fizeram.
+      if (r && !r.erro) { try { r.prospeccao = await require('./_lib/pr-agenda').tique({ agora: process.env.VG_RELOGIO_TESTE === '1' ? params.agora : undefined }); } catch (e) { console.error('[prospeccao/tique]', e.message); } }
       return u.json(res, r && r.erro ? (r.status || 400) : 200, r && r.erro ? { ok: false, error: r.erro } : Object.assign({ ok: true }, r));
     } catch (e) { console.error('[vagas/tique]', e.message); return u.json(res, 200, { ok: false, error: 'falhou' }); }
   }
