@@ -144,6 +144,15 @@ module.exports = async function handler(req, res) {
     } catch (e) { console.error('[vagas/tique]', e.message); return u.json(res, 200, { ok: false, error: 'falhou' }); }
   }
 
+  // O RELÓGIO DOS AGENTES DE IA (o banco chama de minuto em minuto, só quando há tarefa vencida na fila):
+  // é ele que faz o Suporte e o Head responderem na hora marcada. Mesma chave do agendador das Vagas.
+  if (params.ia_tique) {
+    try {
+      const r = await require('./_lib/ia-atendimento').tiquePorChave(params.ia_tique, process.env.VG_RELOGIO_TESTE === '1' ? params.agora : undefined);
+      return u.json(res, r && r.erro ? (r.status || 400) : 200, r && r.erro ? { ok: false, error: r.erro } : Object.assign({ ok: true }, r));
+    } catch (e) { console.error('[agentes/tique]', e.message); return u.json(res, 200, { ok: false, error: 'falhou' }); }
+  }
+
   if (params.k !== chaveWebhook()) {
     // Grava mesmo assim: e exatamente o sintoma de APP_SECRET trocado.
     await anota({ decisao: 'chave invalida', chave_recebida: String(params.k || '').slice(0, 8) + '…' });
@@ -169,6 +178,15 @@ module.exports = async function handler(req, res) {
 
     if (evento && evento.replace('.', '_').toLowerCase().indexOf('messages_upsert') < 0) {
       return descarta('evento ' + evento);
+    }
+
+    // AGENTES DE IA: tudo o que chega pelos números dos agentes (conexões "agente-…") é do atendimento nos grupos.
+    // Fica aqui, ANTES do resto, para nunca cair no fluxo de recrutamento — e porque o agente precisa ver até as
+    // próprias mensagens (é assim que ele sabe o que o time já disse no grupo).
+    const instanciaIa = String(body.instance || body.instanceName || '');
+    if (instanciaIa.indexOf('agente-') === 0) {
+      try { return responder({ ok: true, resultado: await require('./_lib/ia-atendimento').recebe(instanciaIa, d0) }); }
+      catch (e) { console.error('[agentes/recebe]', e.message); return responder({ ok: true, erro: 'agentes' }); }
     }
 
     const d = d0;

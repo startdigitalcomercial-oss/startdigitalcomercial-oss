@@ -32,9 +32,10 @@ const BALDE = 'agentes';
 const PREFIXO = 'agente-';
 
 // fase 1 = entra no primeiro beta; fase 2 = a cadeira já existe, o trabalho automático vem depois
+// precisa = sem ele no grupo o atendimento não começa (o Designer entra quando a criação de imagens for ligada)
 const FUNCOES = [
-  { chave: 'suporte', nome: 'Suporte', fase: 1, papel: 'É o primeiro a ler o grupo. Responde o cliente, transcreve áudio, guarda as imagens e leva o pedido para o Head.' },
-  { chave: 'head', nome: 'Head do time', fase: 1, papel: 'A mesa central: recebe o que o Suporte traz, distribui para quem faz e confere a entrega antes de sair.' },
+  { chave: 'suporte', nome: 'Suporte', fase: 1, precisa: true, papel: 'É o primeiro a ler o grupo. Responde o cliente, transcreve áudio, guarda as imagens e leva o pedido para o Head.' },
+  { chave: 'head', nome: 'Head do time', fase: 1, precisa: true, papel: 'A mesa central: recebe o que o Suporte traz, distribui para quem faz e confere a entrega antes de sair.' },
   { chave: 'designer', nome: 'Designer', fase: 1, papel: 'Cria as artes a partir do briefing e das referências, e entrega no grupo.' },
   { chave: 'editor_video', nome: 'Editor de vídeo', fase: 2, papel: 'Roteiro, cortes e legenda dos vídeos.' },
   { chave: 'gestor_trafego', nome: 'Gestor de tráfego', fase: 2, papel: 'Campanhas e anúncios.' },
@@ -68,6 +69,7 @@ const BRIEFING = [
 ];
 
 const PADRAO = {
+  ligado: false,                                // o interruptor geral do atendimento automático (só o Dono liga)
   horario: { semana: { de: '08:00', ate: '20:00' }, fim_de_semana: { de: '09:00', ate: '15:00' } },
   fora_do_horario: 'silencio',                  // 'silencio' = responde na abertura do dia seguinte | 'aviso' = manda um aviso
   aviso_fora: '',
@@ -104,6 +106,7 @@ function arruma(v) {
   const h = v.horario || {}, par = function (x, p) { x = x || {}; return { de: horaValida(x.de) ? x.de : p.de, ate: horaValida(x.ate) ? x.ate : p.ate }; };
   const t = v.tempos || {}, a = v.alteracoes || {}, av = v.avisar || {};
   return {
+    ligado: v.ligado === true,
     horario: { semana: par(h.semana, PADRAO.horario.semana), fim_de_semana: par(h.fim_de_semana, PADRAO.horario.fim_de_semana) },
     fora_do_horario: v.fora_do_horario === 'aviso' ? 'aviso' : 'silencio',
     aviso_fora: texto(v.aviso_fora, 400),
@@ -138,7 +141,7 @@ async function salvaConfig(body, autor) {
   if (b.fora_do_horario === 'aviso' && !texto(b.aviso_fora, 400)) return { erro: 'Escreva o aviso que o time manda fora do horário.' };
   const eq = Array.isArray(b.equipe) ? b.equipe : null;
   if (eq) for (const p of eq) if ((p.nome || p.telefone) && (!limpa(p.nome, 80) || fone(p.telefone).length < 12)) return { erro: 'Na equipe da Start, cada pessoa precisa de nome e WhatsApp com DDD.' };
-  const novo = arruma(Object.assign({}, atual, b));
+  const novo = arruma(Object.assign({}, atual, b, { ligado: atual.ligado }));       // o interruptor geral tem ação própria (ia_atd_ligar)
   await db.upsert('settings', { key: 'agentes_ia', value: novo }, 'key');
   await auditoria(autor, 'agentes_regras_salvas', null, {});
   return { ok: true, config: novo };
@@ -160,7 +163,7 @@ async function time() {
 }
 function agenteParaTela(a, contagem) {
   const f = funcaoDe(a.funcao) || { nome: a.funcao, fase: 2, papel: '' }, c = (contagem && contagem[a.id]) || { total: 0, lendo: 0, falhou: 0 };
-  return { id: a.id, funcao: a.funcao, funcao_nome: f.nome, fase: f.fase, papel: f.papel, nome: a.nome || '', foto_v: Number(a.foto_v) || 0, apresentacao: a.apresentacao || '', instrucoes: a.instrucoes || '',
+  return { id: a.id, funcao: a.funcao, funcao_nome: f.nome, fase: f.fase, precisa: !!f.precisa, papel: f.papel, nome: a.nome || '', foto_v: Number(a.foto_v) || 0, apresentacao: a.apresentacao || '', instrucoes: a.instrucoes || '',
     ativo: a.ativo !== false, estado: a.estado || 'sem_numero', estado_nome: ESTADOS[a.estado] || ESTADOS.sem_numero, estado_em: a.estado_em || null, numero: a.numero || '', tem_numero: !!a.instancia,
     materiais: c.total, materiais_lendo: c.lendo, materiais_falhou: c.falhou };
 }
@@ -397,6 +400,8 @@ async function conecta(body, autor) {
     if (!r.ok) return { erro: 'O servidor do WhatsApp não criou a conexão: ' + r.erro + '. Se você já tem muitas conexões, pode ser o limite do seu plano.', status: r.foraDoAr ? 502 : 400 };
     await db.update('ia_agentes', { instancia: nome, estado: 'aguardando', estado_em: agora(), numero: null, updated_at: agora() }, { id: 'eq.' + a.id });
     a = await agente(a.id);
+    // a conexão já nasce avisando o sistema das mensagens (sem isso o agente não "ouve" os grupos)
+    try { await require('./ia-atendimento').ligaAvisos(a.id); } catch (e) { console.error('[agentes/avisos]', e.message); }
     await auditoria(autor, 'agente_whatsapp_criado', a.nome, {});
     d = (r.data && r.data.qrcode) || {};
   } else {
@@ -472,7 +477,7 @@ function pendencias(c, agentes) {
   if (!c.grupo_jid) falta.push('Escolher o grupo de WhatsApp do cliente');
   else {
     const visto = (c.time && c.time.agentes) || {};
-    const fora = agentes.filter(function (a) { return (funcaoDe(a.funcao) || {}).fase === 1 && visto[a.id] !== 'sim'; });
+    const fora = agentes.filter(function (a) { return (funcaoDe(a.funcao) || {}).precisa && visto[a.id] !== 'sim'; });
     if (!c.time) falta.push('Conferir quem do time já está no grupo');
     else if (fora.length) falta.push('Colocar no grupo: ' + fora.map(function (a) { return a.nome || (funcaoDe(a.funcao) || {}).nome; }).join(', '));
   }
@@ -483,7 +488,7 @@ function clienteParaTela(c, agentes, cont) {
   const falta = pendencias(c, agentes);
   return { id: c.id, nome: c.nome, op_cliente_id: c.op_cliente_id || null, grupo_jid: c.grupo_jid || '', grupo_nome: c.grupo_nome || '', briefing: b,
     ficha: { feitos: pedidos.filter(function (x) { return b[x.chave]; }).length, total: pedidos.length }, time: c.time || null, materiais: ((cont && cont[c.id]) || { total: 0 }).total,
-    falta: falta, pronto: !falta.length, criado_em: c.created_at, atualizado_em: c.updated_at };
+    falta: falta, pronto: !falta.length, atendimento: c.atendimento === true, pausado: c.pausado === true, pausado_por: c.pausado_por || '', criado_em: c.created_at, atualizado_em: c.updated_at };
 }
 async function clientes() {
   const [cs, ags, cont] = await Promise.all([db.select('ia_clientes', { excluido_em: 'is.null', select: '*', order: 'nome.asc', limit: 500 }), time(), contaMateriais()]);
@@ -594,10 +599,13 @@ async function rota(action, c) {
   const corpo = async function () { return (await u.readBody(c.req)) || {}; };
   const sessao = c.sessao || {}, autor = { uid: sessao.uid || null, nome: sessao.nome || 'Senha mestra', email: sessao.email || '' };
   const dono = c.papel === 'dono', mexe = perms.permite(c.papel, 'ia_agente_salvar');
-  if (ACOES.indexOf(action) < 0) return u.fail(res, 400, 'Ação desconhecida');
+  const atd = action.indexOf('ia_atd_') === 0;
+  if (!atd && ACOES.indexOf(action) < 0) return u.fail(res, 400, 'Ação desconhecida');
   // O cérebro e as fichas são conhecimento interno da agência: só Dono e RH entram, mesmo para olhar.
   if (c.papel !== 'dono' && c.papel !== 'rh') return u.fail(res, 403, 'Os Agentes de IA são só para o Dono e o RH.');
   if (SO_DONO.indexOf(action) >= 0 && !dono) return u.fail(res, 403, 'Só o Dono (administrador) faz isso nos Agentes de IA.');
+  // o atendimento nos grupos (etapa 2) mora em _lib/ia-atendimento.js
+  if (atd) return require('./ia-atendimento').rota(action, { req: c.req, res: res, params: params, autor: autor, dono: dono, mexe: mexe });
   if (LEITURA.indexOf(action) < 0 && c.req.method !== 'POST') return u.fail(res, 405, 'Metodo nao permitido');
 
   if (action === 'ia_time') return diz(await painel({ dono: dono, mexe: mexe }));
@@ -626,4 +634,4 @@ async function rota(action, c) {
   return u.fail(res, 400, 'Ação desconhecida');
 }
 
-module.exports = { rota, ACOES, LEITURA, PREFIXO, FUNCOES, BRIEFING, PADRAO, config, arruma, time, pendencias };
+module.exports = { rota, ACOES, LEITURA, PREFIXO, FUNCOES, BRIEFING, PADRAO, config, arruma, time, pendencias, funcaoDe, agente, cliente, auditoria, agenteParaTela, clienteParaTela, fone, BALDE };
