@@ -504,8 +504,8 @@ const server = http.createServer(async function (req, res) {
   // Guarda os compromissos na memoria. O mesmo numero de compromisso duas vezes da 409, como o Google de verdade.
   if (url.pathname === '/__google') {
     const g = global.__google = global.__google || { eventos: {}, busy: [], falha: '', pedidos: [] };
-    if (url.searchParams.get('limpar')) { g.eventos = {}; g.busy = []; g.falha = ''; g.pedidos = []; }
-    if (req.method === 'POST') { if (body.busy) g.busy = body.busy; if (body.falha !== undefined) g.falha = body.falha; }
+    if (url.searchParams.get('limpar')) { g.eventos = {}; g.busy = []; g.falha = ''; g.pedidos = []; g.busy_por = {}; }
+    if (req.method === 'POST') { if (body.busy) g.busy = body.busy; if (body.falha !== undefined) g.falha = body.falha; if (body.busy_por) g.busy_por = body.busy_por; }
     return json(g);
   }
   if (url.pathname.indexOf('/google/') === 0) {
@@ -515,15 +515,23 @@ const server = http.createServer(async function (req, res) {
     if (rota === '/token') {
       if (g.falha === 'token') { res.writeHead(400, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: 'invalid_grant' })); }
       const forma = new URLSearchParams(req._cru || '');
+      // Contas com nome (codigo "conta-XYZ"): a chave carrega o nome, para o espelho saber de quem e cada pedido
+      // (assim da para ocupar a agenda de UM closer so). Sem nome, tudo continua como sempre foi.
+      const nomeConta = /^conta-/.test(String(forma.get('code') || '')) ? forma.get('code') : (/^renovacao-conta-/.test(String(forma.get('refresh_token') || '')) ? forma.get('refresh_token').replace('renovacao-', '') : '');
+      if (nomeConta) return json({ access_token: 'acesso-' + nomeConta + '-' + Date.now(), refresh_token: forma.get('grant_type') === 'authorization_code' ? 'renovacao-' + nomeConta : undefined, expires_in: 3600, scope: 'calendar.events calendar.freebusy' });
       return json({ access_token: 'acesso-' + Date.now(), refresh_token: forma.get('grant_type') === 'authorization_code' ? 'renovacao-de-teste' : undefined, expires_in: 3600, scope: 'calendar.events calendar.freebusy' });
     }
-    if (rota === '/userinfo') return json({ email: 'recrutador@exemplo.test' });
+    if (rota === '/userinfo') { const cu = (/^Bearer acesso-(conta-[A-Za-z0-9_]+)-/.exec(String(req.headers.authorization || '')) || [])[1]; return json({ email: cu ? cu + '@exemplo.test' : 'recrutador@exemplo.test' }); }
     if (rota === '/revoke') return json({});
     if (g.falha === 'api') { res.writeHead(500, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'fora do ar' } })); }
-    if (rota === '/calendar/v3/freeBusy') return json({ calendars: { primary: { busy: g.busy } } });
+    const daConta = (/^Bearer acesso-(conta-[A-Za-z0-9_]+)-/.exec(String(req.headers.authorization || '')) || [])[1] || '';
+    if (daConta && g.falha === 'api:' + daConta) { res.writeHead(500, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'fora do ar' } })); }
+    if (rota === '/calendar/v3/freeBusy') return json({ calendars: { primary: { busy: daConta && g.busy_por && g.busy_por[daConta] ? g.busy_por[daConta] : (daConta ? [] : g.busy) } } });
     const base = '/calendar/v3/calendars/primary/events';
     if (rota === base && req.method === 'POST') {
       if (g.eventos[body.id]) { res.writeHead(409, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ error: { message: 'The requested identifier already exists.' } })); }
+      if (daConta) body._conta = daConta;
+      if (body.conferenceData && body.conferenceData.createRequest) body.hangoutLink = 'https://meet.google.com/tst-' + String(body.id).slice(-8);
       g.eventos[body.id] = body; return json(body);
     }
     if (rota.indexOf(base + '/') === 0) {
