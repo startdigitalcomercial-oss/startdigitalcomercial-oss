@@ -23,6 +23,11 @@ module.exports = {
       pr_lista_contatos: function () { return { created_at: agora() }; },
       pr_supressao: function () { return { id: uuid(), telefone: null, cnpj: null, nome: null, motivo: null, origem: 'manual', contato_id: null, criado_por: null, created_at: agora() }; },
       pr_historico: function () { return { id: uuid(), texto: null, autor: null, dados: null, created_at: agora() }; },
+      pr_agendamentos: function () { return { id: uuid(), reuniao_id: null, sdr_id: null, duracao_min: 60, status: 'agendada', desfecho: null, origem: 'sdr_humano', escolha: 'manual', distribuicao: null, google_evento: null, meet_link: null, google_erro: null,
+        confirmacao: null, agendado_por: null, agendado_por_nome: null, cancelado_em: null, cancelado_por: null, created_at: agora(), updated_at: agora() }; },
+      pr_agenda_travas: function () { return { agendamento_id: null, created_at: agora() }; },
+      pr_google_contas: function () { return { email: null, acesso: null, renovacao: null, expira_em: null, escopo: null, erro: null, conectado_em: agora(), updated_at: agora() }; },
+      pr_agenda_envios: function () { return { agendamento_id: null, created_at: agora() }; },
       pr_whatsapps: function () { return { id: uuid(), tipo: 'conexao', instancia: null, numero: null, estado: 'aguardando', estado_em: agora(), conectado_em: null, responsavel_id: null, criado_por: null, created_at: agora(), updated_at: agora(), excluido_em: null }; }
     };
   },
@@ -35,6 +40,9 @@ module.exports = {
     },
     pr_lista_contatos: function (r) { return 'prlc|' + r.lista_id + '|' + r.contato_id; },
     pr_supressao: function (r) { return [r.telefone ? 'prs|t|' + r.telefone : null, r.cnpj ? 'prs|c|' + r.cnpj : null].filter(Boolean); },
+    pr_agenda_travas: function (r) { return 'prtrava|' + r.closer_id + '|' + new Date(r.bloco).getTime(); },
+    pr_google_contas: function (r) { return 'prgoogle|' + r.closer_id; },
+    pr_agenda_envios: function (r) { return 'prenvio|' + r.chave; },
     pr_whatsapps: function (r) { return [r.instancia ? 'prw|i|' + r.instancia : null, r.excluido_em ? null : 'prw|a|' + String(r.apelido || '').trim().toLowerCase()].filter(Boolean); }
   },
   // a visão pr_lista_contatos_v: cada vínculo com os dados do contato ao lado (sem os apagados)
