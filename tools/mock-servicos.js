@@ -36,6 +36,9 @@ const server = http.createServer(async function (req, res) {
 
   // ---------------- Anthropic ----------------
   if (url.pathname === '/__ultimo-prompt') return json(global.__prompt || {});
+  if (url.pathname === '/__wa-webhooks') { if (url.searchParams.get('limpar')) global.__waWebhooks = {}; if (url.searchParams.get('falha') !== null) global.__waWebhookFalha = url.searchParams.get('falha') === '1'; return json(global.__waWebhooks || {}); }
+  // AGENTES DE IA (atendimento): /__ia-atd?modo=ok|erro, ?zerar=1 zera a contagem e a lista de pedidos feitos a IA
+  if (url.pathname === '/__ia-atd') { if (url.searchParams.get('modo')) global.__iaAtd = url.searchParams.get('modo'); if (url.searchParams.get('zerar')) global.__iaAtdPedidos = []; return json({ modo: global.__iaAtd || 'ok', pedidos: global.__iaAtdPedidos || [] }); }
   if (url.pathname === '/__ia-leitura') { if (url.searchParams.get('modo')) global.__iaLeitura = url.searchParams.get('modo'); if (url.searchParams.get('zerar')) global.__iaLeituras = 0; return json({ modo: global.__iaLeitura || 'ok', leituras: global.__iaLeituras || 0 }); }
 
   if (url.pathname === '/v1/messages') {
@@ -68,6 +71,30 @@ const server = http.createServer(async function (req, res) {
           }
         }]
       });
+    }
+
+    // AGENTES DE IA: o Suporte e o Head no atendimento dos grupos. As respostas saem de palavras-chave da mensagem,
+    // para o teste saber de antemao o que "a IA" vai decidir.
+    if (tool && (tool.name === 'atender_cliente' || tool.name === 'decidir_pedido')) {
+      const conteudo = String(((body.messages || [])[0] || {}).content || '');
+      (global.__iaAtdPedidos = global.__iaAtdPedidos || []).push({ ferramenta: tool.name, system: sys, conteudo: conteudo });
+      if (global.__iaAtdPedidos.length > 60) global.__iaAtdPedidos.shift();
+      if (global.__iaAtd === 'erro') { res.statusCode = 529; return res.end(JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } })); }
+      const usa = function (input) { return json({ content: [{ type: 'tool_use', name: tool.name, input: input }] }); };
+      if (tool.name === 'atender_cliente') {
+        const novas = conteudo.split('MENSAGENS NOVAS DO CLIENTE')[1] || '', trecho = (novas.split('\n').filter(function (l) { return /^\[/.test(l); }).pop() || '').replace(/^\[[^\]]*\]\s*[^:]*:\s*/, '').slice(0, 80);
+        if (/pre[cç]o|cancelar|contrato|reclama/i.test(novas)) return usa({ mensagens: ['Entendi. Vou verificar com o time e já te retorno.'], pedido: 'nenhum', pedido_tipo: 'outro', levar_ao_head: false, recado_ao_head: 'O cliente falou de um assunto delicado: ' + trecho, assunto_delicado: true });
+        const num = /pedido (\d+)/i.exec(novas);
+        if (num) return usa({ mensagens: ['Anotado, vou atualizar o pedido ' + num[1] + '.'], pedido: 'existente', pedido_numero: Number(num[1]), pedido_resumo: 'Atualização: ' + trecho, pedido_tipo: 'arte', levar_ao_head: true, recado_ao_head: 'O cliente complementou o pedido ' + num[1] + '.', assunto_delicado: false });
+        if (/arte|criativo/i.test(novas)) return usa({ mensagens: ['Recebi o seu pedido!', 'Já passei para o time.'], pedido: 'novo', pedido_titulo: 'Arte: ' + trecho, pedido_resumo: 'O cliente pediu: ' + trecho, pedido_tipo: 'arte', levar_ao_head: true, recado_ao_head: 'Chegou um pedido de arte: ' + trecho, assunto_delicado: false });
+        if (/^\s*(ok|obrigad[oa])\W*$/i.test(trecho)) return usa({ mensagens: [], pedido: 'nenhum', pedido_tipo: 'outro', levar_ao_head: false, assunto_delicado: false });
+        return usa({ mensagens: ['Resposta do suporte: ' + trecho], pedido: 'nenhum', pedido_tipo: 'duvida', levar_ao_head: false, assunto_delicado: false });
+      }
+      // o Head: de proposito, no assunto delicado a "IA" tenta dar por resolvido — quem segura e o servidor
+      if (/ASSUNTO DELICADO/.test(conteudo)) return usa({ fala_interna: 'Deixa comigo.', encaminhar_para: null, mensagem_ao_cliente: 'Vou verificar isso com a diretoria e retorno.', situacao: 'resolvido' });
+      if (/falta informa/i.test(conteudo)) return usa({ fala_interna: 'Falta o formato. Vou perguntar.', encaminhar_para: null, mensagem_ao_cliente: 'Qual o formato da arte?', situacao: 'aguardando_cliente' });
+      if (/\(Arte\)/.test(conteudo)) return usa({ fala_interna: 'Recebido. Vou passar para o design.', encaminhar_para: 'designer', recado_ao_encaminhado: 'Preciso de uma arte para este cliente. Detalhes no pedido.', mensagem_ao_cliente: null, situacao: 'em_producao' });
+      return usa({ fala_interna: 'Resolvido por aqui.', encaminhar_para: null, mensagem_ao_cliente: null, situacao: 'resolvido' });
     }
 
     // AGENTES DE IA: leitura de PDF do cerebro. /__ia-leitura?modo=ok|ilegivel|erro|lento muda a resposta.
@@ -410,6 +437,9 @@ const server = http.createServer(async function (req, res) {
   if (url.pathname.indexOf('/webhook/set/') === 0) {
     if (!body.webhook) { res.statusCode = 400; return res.end('{"message":"formato v1"}'); }
     global.__waWebhook = { url: body.webhook ? body.webhook.url : body.url };
+    // por conexao tambem (os Agentes de IA ligam o aviso em cada numero): GET /__wa-webhooks mostra, ?limpar=1 apaga
+    if (global.__waWebhookFalha) return json({ status: 500, error: 'Internal Server Error' }, 500);
+    (global.__waWebhooks = global.__waWebhooks || {})[decodeURIComponent(url.pathname.split('/webhook/set/')[1] || '')] = global.__waWebhook.url;
     return json({ webhook: { enabled: true, url: global.__waWebhook.url } });
   }
 
