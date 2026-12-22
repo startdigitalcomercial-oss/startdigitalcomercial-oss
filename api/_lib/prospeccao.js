@@ -36,7 +36,8 @@ const CAPACIDADES = [
   ['gerar_listas', 'Gerar listas', 'Importa planilha, reaproveita a base, remove contatos e apaga listas.'],
   ['scripts', 'Alterar segmentos', 'Cria e edita os segmentos (nichos).'],
   ['exportar', 'Exportar dados', 'Baixa os contatos em planilha.'],
-  ['whatsapps', 'Conectar WhatsApps', 'Cria, conecta pelo QR code, desconecta e remove os números de WhatsApp da Prospecção.']
+  ['whatsapps', 'Conectar WhatsApps', 'Cria, conecta pelo QR code, desconecta e remove os números de WhatsApp da Prospecção.'],
+  ['agendar', 'Agendar reuniões', 'Agenda, remarca e cancela reuniões dos leads com os closers.']
 ];
 const CAP_CHAVES = CAPACIDADES.map(function (c) { return c[0]; });
 
@@ -608,7 +609,10 @@ whats.ACOES.forEach(function (a) { EXIGE[a] = 'whatsapps'; });
 // Lista pelo Google Maps, via Apify (as regras moram em pr-maps.js): é de quem gera listas
 const maps = require('./pr-maps');
 maps.ACOES.forEach(function (a) { EXIGE[a] = 'gerar_listas'; });
-const SO_DONO = ['pr_acessos', 'pr_acessos_salvar', 'pr_desbloquear'];
+// Agenda inteligente (as regras moram em pr-agenda.js): cada ação diz a permissão que pede; três são só do Dono
+const agenda = require('./pr-agenda');
+Object.keys(agenda.CAPS).forEach(function (a) { EXIGE[a] = agenda.CAPS[a]; });
+const SO_DONO = ['pr_acessos', 'pr_acessos_salvar', 'pr_desbloquear'].concat(agenda.SO_DONO);
 const ACOES = ['pr_eu'].concat(Object.keys(EXIGE), SO_DONO);
 
 async function rota(action, c) {
@@ -630,6 +634,7 @@ async function rota(action, c) {
     return u.fail(res, 403, 'O seu acesso à Prospecção não inclui "' + nome + '". Peça ao administrador.');
   }
   if (action.indexOf('pr_wa_') === 0) return whats.rota(action, { req: c.req, res: res, params: params, autor: autor, pessoas: pessoas });
+  if (action.indexOf('pr_ag_') === 0) return agenda.rota(action, { req: c.req, res: res, params: params, autor: autor, usuario: c.usuario });
   if (action.indexOf('pr_maps_') === 0) return maps.rota(action, { req: c.req, res: res, params: params, autor: autor, podeSegmento: pode('scripts'), base: { criaLista: criaLista, importa: importa, fechaLista: fechaLista } });
   const escreve = ['pr_leads', 'pr_quadro', 'pr_lead', 'pr_listas', 'pr_bloqueio', 'pr_segmentos', 'pr_acessos', 'pr_exportar'].indexOf(action) < 0;
   if (escreve && c.req.method !== 'POST') return u.fail(res, 405, 'Metodo nao permitido');
