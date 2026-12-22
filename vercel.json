@@ -208,6 +208,9 @@
     },
     "api/blackweek.js": {
       "maxDuration": 30
+    },
+    "api/comercial.js": {
+      "maxDuration": 60
     }
   }
 }
