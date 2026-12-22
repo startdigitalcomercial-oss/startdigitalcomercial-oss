@@ -189,7 +189,7 @@ async function iaTime(forca) {
   el.innerHTML = '<div class="ia-topo"><div class="ia-serv">' + chip(s.ia, 'Inteligência artificial: configurada', 'Inteligência artificial: ainda não configurada') +
     chip(s.whatsapp, 'Servidor do WhatsApp: configurado', 'Servidor do WhatsApp: ainda não configurado') + chip(s.imagens, 'Criação de imagens: configurada', 'Criação de imagens: ainda não configurada') + '</div><span class="ia-vago"></span>' +
     (d.uso.arquivos ? '<span class="ia-fraco ia-num" style="font-size:12.5px">Arquivos guardados: ' + d.uso.arquivos + ' · ' + iaTamanho(d.uso.bytes) + (d.uso.cortado ? ' (ou mais)' : '') + '</span>' : '') + '</div>' +
-    '<p class="ia-nota">Aqui você monta o time: o nome e a foto de cada agente, o que ele precisa saber (o cérebro) e o WhatsApp dele. <strong>O atendimento automático nos grupos entra na próxima etapa</strong> — por enquanto nenhum agente envia mensagem.</p>' +
+    '<p class="ia-nota">Aqui você monta o time: o nome e a foto de cada agente, o que ele precisa saber (o cérebro) e o WhatsApp dele. Para o time começar a responder nos grupos, ligue em <strong>Agentes de IA → Atendimento</strong>.</p>' +
     '<div class="ia-grade" id="ia-grade">' + d.agentes.map(function (a) {
       return '<button class="ia-card" data-ag="' + a.id + '"><div class="ia-quem">' + iaAvatar(a) + '<div><div class="n">' + iaNome(a) + '</div><div class="s">' + esc(a.funcao_nome) + '</div></div></div>' +
         '<div class="p">' + esc(a.papel) + '</div><div class="t">' + iaTagWhats(a) + '<span class="tag">' + a.materiais + (a.materiais === 1 ? ' material' : ' materiais') + '</span>' +
@@ -401,7 +401,7 @@ async function iaClientes(forca) {
 function iaClientesDesenha() {
   const corpo = document.getElementById('ia-cli-corpo'), d = IA.clientes;
   if (!corpo || !d) return;
-  const q = IA.busca.trim().toLowerCase(), beta = d.agentes.filter(function (a) { return a.fase === 1; });
+  const q = IA.busca.trim().toLowerCase(), beta = d.agentes.filter(function (a) { return a.precisa; });      // quem precisa estar no grupo para o atendimento começar
   const lista = d.clientes.filter(function (c) { return !q || (c.nome + ' ' + c.grupo_nome).toLowerCase().indexOf(q) >= 0; });
   const cel = function (rot, html) { return '<div><span class="ia-rot">' + rot + '</span>' + html + '</div>'; };
   corpo.innerHTML = '<div class="ia-tab"><div class="ia-cab"><div>Cliente</div><div>Grupo</div><div>Ficha</div><div>Time no grupo</div><div>Situação</div></div>' +
@@ -446,7 +446,7 @@ async function iaAbreCliente(id, aba) {
   }, function () { iaClientes(true); });
 }
 function iaFaltaHtml(c) {
-  return c.pronto ? '<div class="ia-falta ok"><strong>Pronto para o atendimento.</strong> Ficha completa, grupo escolhido e o time do primeiro beta dentro do grupo.</div>'
+  return c.pronto ? '<div class="ia-falta ok"><strong>Pronto para o atendimento.</strong> Ficha completa, grupo escolhido, Suporte e Head dentro do grupo. Ligue este cliente em Agentes de IA → Atendimento.</div>'
     : '<div class="ia-falta"><strong>O que ainda falta</strong><ul>' + c.falta.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div>';
 }
 function iaFicha(corpo, f, refaz) {
@@ -525,7 +525,7 @@ async function carregaIaRegras() {
   const hora = function (id, v, rot) { return '<div class="field"><label for="' + id + '">' + rot + '</label><input type="time" id="' + id + '" value="' + esc(v) + '"' + tr + '></div>'; };
   const num = function (id, v, rot, min, max, dica) { return '<div class="field"><label for="' + id + '">' + rot + '</label><input type="number" inputmode="numeric" id="' + id + '" min="' + min + '" max="' + max + '" value="' + v + '"' + tr + '>' + (dica ? '<div class="hint">' + dica + '</div>' : '') + '</div>'; };
   const pessoa = function (p) { return '<div class="ia-eq"><input data-eq="nome" maxlength="80" placeholder="Nome" aria-label="Nome" value="' + esc(p.nome || '') + '"' + tr + '><input data-eq="telefone" inputmode="tel" maxlength="20" placeholder="WhatsApp com DDD" aria-label="WhatsApp com DDD" value="' + esc(iaFone(p.telefone || '')) + '"' + tr + '>' + (dono ? '<button class="ia-x" data-eq-x aria-label="Tirar da lista">✕</button>' : '') + '</div>'; };
-  el.innerHTML = '<p class="ia-nota" style="margin-top:16px">As regras que o time vai obedecer quando o atendimento automático entrar (próxima etapa). Deixe prontas desde já.' + (dono ? '' : ' Só o Dono muda estas regras.') + '</p>' +
+  el.innerHTML = '<p class="ia-nota" style="margin-top:16px">As regras que o time obedece ao atender os grupos. Valem na hora: o que você salvar aqui já vale para a próxima mensagem.' + (dono ? '' : ' Só o Dono muda estas regras.') + '</p>' +
     '<div class="card" style="max-width:780px"><h2 style="margin-bottom:12px">Horário de atendimento</h2><div class="ia-duas">' + hora('ia-r-sd', c.horario.semana.de, 'Segunda a sexta — das') + hora('ia-r-sa', c.horario.semana.ate, 'até') +
       hora('ia-r-fd', c.horario.fim_de_semana.de, 'Sábado e domingo — das') + hora('ia-r-fa', c.horario.fim_de_semana.ate, 'até') +
       '<div class="field larga"><label for="ia-r-fora">Mensagem que chega fora do horário</label><select id="ia-r-fora"' + tr + '><option value="silencio"' + (c.fora_do_horario === 'silencio' ? ' selected' : '') + '>O time fica em silêncio e responde na abertura do dia seguinte</option><option value="aviso"' + (c.fora_do_horario === 'aviso' ? ' selected' : '') + '>O Suporte manda um aviso e responde no dia seguinte</option></select></div>' +
