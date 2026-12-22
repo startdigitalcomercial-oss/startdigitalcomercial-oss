@@ -88,6 +88,8 @@ const ACOES = {
   pr_lead_salvar: 'ver', pr_lead_mover: 'ver', pr_lead_nota: 'ver', pr_bloquear: 'ver', pr_desbloquear: 'ver',
   pr_lista_criar: 'ver', pr_lista_fechar: 'ver', pr_importar: 'ver', pr_reaproveitar: 'ver', pr_lista_apagar: 'ver', pr_lista_tirar: 'ver',
   pr_segmento_salvar: 'ver', pr_exportar: 'ver', pr_acessos: 'ver', pr_acessos_salvar: 'ver',
+  pr_ag_lista: 'ver', pr_ag_painel: 'ver', pr_ag_detalhe: 'ver', pr_ag_fotos: 'ver', pr_ag_closers: 'ver', pr_ag_numeros: 'ver', pr_ag_agendar: 'ver', pr_ag_remarcar: 'ver', pr_ag_cancelar: 'ver',
+  pr_ag_config_salvar: 'ver', pr_ag_google_link: 'ver', pr_ag_google_desligar: 'ver',
   pr_maps_info: 'ver', pr_maps_iniciar: 'ver', pr_maps_estado: 'ver', pr_maps_cancelar: 'ver',
   pr_wa_lista: 'ver', pr_wa_estado: 'ver', pr_wa_criar: 'ver', pr_wa_qr: 'ver', pr_wa_salvar: 'ver', pr_wa_desconectar: 'ver', pr_wa_remover: 'ver', pr_wa_testar: 'ver',
 
@@ -237,7 +239,7 @@ const MODULOS = [
   { chave: 'comercial', nome: 'Comercial', grupo: 'comercial',
     abas: ['gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos'] },
   { chave: 'prospeccao', nome: 'Prospecção', grupo: 'prospeccao',
-    abas: ['prleads', 'prdisparos'] },
+    abas: ['prleads', 'prdisparos', 'pragenda'] },
   { chave: 'academy', nome: 'Start Academy', grupo: 'conteudo',
     abas: ['conteudo', 'quiz', 'mensagens'] },
   { chave: 'financeiro', nome: 'Financeiro', grupo: 'financeiro',
@@ -421,14 +423,14 @@ function menuDoPapel(papel) {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'vgrecrut', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda',
-      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos', 'prleads', 'prdisparos',
+      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos', 'prleads', 'prdisparos', 'pragenda',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes', 'usuarios'];
   }
   if (papel === 'rh') {
     return ['dashboard', 'vagas', 'triagem', 'candidatos', 'vgprequal', 'vgagenda', 'vgrecrut', 'prequalificacao', 'aurea', 'preonboarding',
       'colaboradores', 'avisos', 'space', 'play', 'conteudo', 'quiz', 'mensagens',
       'opdash', 'opgestores', 'oplider', 'ophead', 'oprenov', 'opchurn', 'oprisco', 'opcap', 'opfecha', 'oponboarding', 'opagenda',
-      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos', 'prleads', 'prdisparos',
+      'gamificacao', 'cmleads', 'cmagenda', 'cmatendimento', 'cmsimulacoes', 'cmblackfriday', 'meta', 'metagerente', 'contratos', 'prleads', 'prdisparos', 'pragenda',
       'financeiro', 'finclientes', 'findash', 'fingastos', 'findre', 'ajustes'];
   }
   if (papel === 'avaliador') {
