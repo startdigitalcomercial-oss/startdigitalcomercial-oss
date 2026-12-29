@@ -163,9 +163,11 @@ async function carrega() {
     db.select('op_gestor_lideres', { order: 'desde.asc', select: '*' }),
     config()
   ]);
-  const ctx = { gestores: r[0], equipe: r[1], clientes: r[2], historicoLider: r[4], cfg: r[5], gPor: {}, ePor: {}, cPor: {}, evPor: {}, hoje: hojeSP() };
+  // Gestor EXCLUÍDO sai de ctx.gestores (telas, listas de escolha, capacidade), mas continua em ctx.gPor:
+  // é por ali que o histórico (cancelamentos, fechamentos, eventos antigos) ainda mostra o nome dele.
+  const ctx = { gestores: r[0].filter(function (g) { return !g.excluido_em; }), equipe: r[1], clientes: r[2], historicoLider: r[4], cfg: r[5], gPor: {}, ePor: {}, cPor: {}, evPor: {}, hoje: hojeSP() };
   ctx.gestores.sort(function (a, b) { return (Number(a.position) || 0) - (Number(b.position) || 0); });
-  ctx.gestores.forEach(function (g) { ctx.gPor[g.id] = g; });
+  r[0].forEach(function (g) { ctx.gPor[g.id] = g; });
   ctx.equipe.forEach(function (e) { ctx.ePor[e.id] = e; });
   ctx.clientes.forEach(function (c) { ctx.cPor[c.id] = c; ctx.evPor[c.id] = []; });
   r[3].forEach(function (e) { if (ctx.evPor[e.cliente_id]) ctx.evPor[e.cliente_id].push(e); });
@@ -371,7 +373,7 @@ async function salvaGestor(body, eu, ctx) {
     let row, antes = null;
     if (body.id) {
       antes = ctx.gPor[body.id];
-      if (!antes) return { erro: 'Gestor não encontrado.', status: 404 };
+      if (!antes || antes.excluido_em) return { erro: 'Gestor não encontrado.', status: 404 };
       row = await db.update('op_gestores', campos, { id: 'eq.' + body.id });
     } else {
       campos.position = ctx.gestores.length + 1;
@@ -385,7 +387,30 @@ async function salvaGestor(body, eu, ctx) {
       await db.insert('op_gestor_lideres', { gestor_id: row.id, lider_id: campos.lider_id, desde: agora(), quem: eu.nome });
     }
     return { gestor: row };
-  } catch (e) { return { erro: 'Já existe um gestor com esse nome.', status: 409 }; }
+  } catch (e) {
+    const igual = function (g) { return String(g.nome || '').trim().toLowerCase() === nome.toLowerCase() && g.id !== body.id; };
+    const excluido = Object.keys(ctx.gPor).some(function (id) { return !!ctx.gPor[id].excluido_em && igual(ctx.gPor[id]); });
+    return { erro: excluido ? 'Já existiu um gestor com esse nome, que foi excluído. O nome dele fica guardado no histórico: escreva este com o sobrenome para diferenciar.' : 'Já existe um gestor com esse nome.', status: 409 };
+  }
+}
+// Excluir um gestor de tráfego. A linha NÃO é apagada: ele ganha a data de exclusão e some das telas, das
+// listas de escolha e da conta de capacidade. O que ele atendeu no passado continua com o nome dele.
+// Só sai quem não tem mais cliente nem onboarding em aberto — cliente nunca fica sem dono por causa de uma exclusão.
+async function excluiGestor(body, eu, ctx) {
+  const g = ctx.gPor[body.id];
+  if (!g || g.excluido_em) return { erro: 'Gestor não encontrado.', status: 404 };
+  const st = function (c) { return c.status === 'flopado' ? 'cancelado' : c.status; };
+  const dele = ctx.clientes.filter(function (c) { return c.gestor_id === g.id && st(c) !== 'cancelado'; });
+  if (dele.length) {
+    const conta = function (s) { return dele.filter(function (c) { return st(c) === s; }).length; };
+    const partes = [[conta('ativo'), 'ativo', 'ativos'], [conta('onboarding'), 'em onboarding', 'em onboarding'], [conta('suspenso'), 'suspenso', 'suspensos']]
+      .filter(function (p) { return p[0]; }).map(function (p) { return p[0] + ' ' + (p[0] === 1 ? p[1] : p[2]); });
+    return { erro: g.nome + ' ainda cuida de ' + dele.length + (dele.length === 1 ? ' cliente' : ' clientes') + ' (' + partes.join(', ') + '). Passe a carteira para outro gestor antes de excluir.', status: 409, clientes: dele.length };
+  }
+  const abertos = await db.select('op_onboardings', { gestor_id: 'eq.' + g.id, situacao: 'in.(a_iniciar,em_andamento)', select: 'id', limit: 1000 });
+  if (abertos.length) return { erro: g.nome + ' ainda é o responsável por ' + abertos.length + (abertos.length === 1 ? ' onboarding em aberto' : ' onboardings em aberto') + '. Troque o responsável em Operação → Onboarding antes de excluir.', status: 409 };
+  await db.update('op_gestores', { excluido_em: agora(), excluido_por: limpa(eu.nome, 80) || null, ativo: false, updated_at: agora() }, { id: 'eq.' + g.id });
+  return { ok: true, nome: g.nome };
 }
 async function salvaEquipe(body, eu, ctx) {
   const nome = limpa(body.nome, 60), papel = body.papel === 'head' ? 'head' : 'lider';
@@ -632,5 +657,5 @@ module.exports = {
   agora, limpa, eData, eUuid, diaSP, hojeSP, maisDias, maisMeses, diasEntre, segundaDe, carimbo, centavos, tudo,
   config, salvaConfig, carrega, liderEm, quemSou, statusDoEvento, gestorInicial, estadoEm, movimentos, TODOS,
   mensalidades, mensalidadesDoMes, primeiraCobranca, somaMrr, anota, dataPossivel,
-  salvaGestor, salvaEquipe, excluiEquipe, produtosValidos, paraTela, salvaCliente, importa, excluiCliente, movimenta, ativaPeloOnboarding, upsell, eventoParaTela, ficha
+  salvaGestor, excluiGestor, salvaEquipe, excluiEquipe, produtosValidos, paraTela, salvaCliente, importa, excluiCliente, movimenta, ativaPeloOnboarding, upsell, eventoParaTela, ficha
 };

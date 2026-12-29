@@ -157,11 +157,26 @@ async function painel(params, eu, ctx) {
     const n = ativosHoje.filter(function (c) { return c.gestor_id === g.id; }).length, o = g.capacidade ? pct(n, g.capacidade) : null, fx = faixaDeOcupacao(ctx, o);
     return { id: g.id, nome: g.nome, cor: g.cor, ativos: n, onboarding: onbHoje.filter(function (c) { return c.gestor_id === g.id; }).length, capacidade: g.capacidade, ocupacao: o, faixa: fx[0], faixa_nome: fx[1] };
   }).sort(function (x, y) { return y.ativos - x.ativos || x.nome.localeCompare(y.nome, 'pt-BR'); });
+  // A CAPACIDADE DA CARTEIRA, em destaque no topo: quantos clientes cabem (soma da capacidade dos gestores
+  // ativos), quantas vagas estão ocupadas e QUANTOS AINDA CABEM. "Cabem" soma só os gestores com espaço:
+  // a vaga livre de um não compensa a sobrecarga de outro. Onboarding não ocupa vaga ainda (vai ocupar ao ativar).
+  const ocupadas = porGestor.reduce(function (s, g) { return s + g.ativos; }, 0), acima = porGestor.filter(function (g) { return g.ativos > (Number(g.capacidade) || 0); });
+  const ocupTotal = capacidade ? pct(ocupadas, capacidade) : null, fxTotal = faixaDeOcupacao(ctx, ocupTotal);
+  const carteira = !f.gestores.length ? null : {
+    total: capacidade, ocupadas: ocupadas, ocupacao: ocupTotal, faixa: fxTotal[0], faixa_nome: fxTotal[1],
+    livres: porGestor.reduce(function (s, g) { return s + Math.max(0, (Number(g.capacidade) || 0) - g.ativos); }, 0),
+    onboarding: porGestor.reduce(function (s, g) { return s + g.onboarding; }, 0),
+    gestores: porGestor.length, com_espaco: porGestor.filter(function (g) { return g.ativos < (Number(g.capacidade) || 0); }).length,
+    acima: acima.reduce(function (s, g) { return s + g.ativos - (Number(g.capacidade) || 0); }, 0), gestores_acima: acima.length,
+    // ativos que não estão com nenhum gestor ativo desta visão (sem gestor, ou com gestor inativo): não ocupam vaga de ninguém
+    fora: Math.max(0, ativosHoje.length - ocupadas),
+    escopo: f.gestor_id ? 'gestor' : (f.lider_id ? 'equipe' : 'tudo')
+  };
   const vivos = f.clientes.filter(function (c) { return !noStatus(c, 'cancelado') && f.agora(c); }), saude = {};
   B.SAUDE.forEach(function (s) { saude[s] = vivos.filter(function (c) { return (c.saude || 'saudavel') === s; }).length; });
   const evolucao = { base_ini: a.m.base_ini.length, novos: a.m.novos.length, reativados: a.m.reativados.length, retomados: a.m.retomados.length, transf_in: a.m.transf_in.length,
     churn: a.m.churn.length, suspensos: a.m.suspensos.length, transf_out: a.m.transf_out.length, ajuste: a.m.ajuste, base_fim: a.m.base_fim.length, crescimento: a.crescimento, crescimento_pct: pct(a.crescimento, a.m.base_ini.length) };
-  return { periodo: p, cards: cards, evolucao: evolucao, por_gestor: porGestor, saude: saude, serie: serie(ctx, f, params.serie === 'mes' ? 'mes' : 'semana', p.ate_conta), filtros: opcoesDeFiltro(ctx, eu),
+  return { periodo: p, cards: cards, capacidade: carteira, evolucao: evolucao, por_gestor: porGestor, saude: saude, serie: serie(ctx, f, params.serie === 'mes' ? 'mes' : 'semana', p.ate_conta), filtros: opcoesDeFiltro(ctx, eu),
     aviso: ctx.clientes.length ? '' : 'Ainda não há clientes na operação. Traga os clientes do Financeiro em Gestores de tráfego → Trazer clientes.' };
 }
 // 12 semanas (ou 12 meses) terminando no fim do período: base final, entradas e saídas de cada uma
