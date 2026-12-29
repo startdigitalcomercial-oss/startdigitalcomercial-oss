@@ -9,6 +9,13 @@
    carregado antes.
    ============================================================ */
 
+// o destaque de capacidade e o "Excluir gestor" moram num arquivo próprio (carregado aqui, depois deste e do admin-operacao.js)
+(function () {
+  if (document.getElementById('op-cap-js')) return;
+  const s = document.createElement('script'); s.id = 'op-cap-js'; s.src = '/js/admin-operacao-capacidade.js'; s.async = false;
+  document.head.appendChild(s);
+})();
+
 let OPH = null, OPC = null, OPR = null, OPK = null, OPK_POR = 'motivo', OPX = null, OPW = null, OPW_SEMANA = '';
 
 function siTile(nome, valor, nota, dica) {
