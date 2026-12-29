@@ -101,7 +101,7 @@ async function carteiraViva() {
 //   2. a HIERARQUIA: gestor só a própria carteira, líder só a equipe;
 //   3. o dinheiro: valores só saem para quem enxerga o Financeiro.
 // ============================================================
-const SO_CONFIG = ['op_gestor_salvar', 'op_equipe_salvar', 'op_equipe_excluir', 'op_config_salvar', 'op_cliente_excluir'];
+const SO_CONFIG = ['op_gestor_salvar', 'op_gestor_excluir', 'op_equipe_salvar', 'op_equipe_excluir', 'op_config_salvar', 'op_cliente_excluir'];
 const ESCREVE = ['op_cliente_salvar', 'op_importar', 'op_movimentar', 'op_upsell', 'op_renovacao_salvar', 'op_cancelamento_salvar', 'op_risco_salvar', 'op_plano_salvar', 'op_fechamento_salvar'].concat(SO_CONFIG);
 async function rotaOp(action, c) {
   const res = c.res, params = c.params;
@@ -150,6 +150,7 @@ async function rotaOp(action, c) {
   if (!eu.mexer) return u.fail(res, 403, 'O seu acesso é só de consulta.');
   if (action === 'op_gestor_salvar') return diz(await B.salvaGestor(body, eu, ctx));
   if (action === 'op_equipe_salvar') return diz(await B.salvaEquipe(body, eu, ctx));
+  if (action === 'op_gestor_excluir') return diz(await B.excluiGestor(body, eu, ctx));
   if (action === 'op_equipe_excluir') return diz(await B.excluiEquipe(body, eu, ctx));
   if (action === 'op_config_salvar') return diz(await B.salvaConfig(body));
   if (action === 'op_cliente_excluir') return diz(await B.excluiCliente(body, eu, ctx));
@@ -283,7 +284,8 @@ module.exports = async function handler(req, res) {
           { chave: 'a_vencer', nome: 'A vencer em 7 dias' },
           { chave: 'a_iniciar', nome: 'A iniciar' }
         ],
-        gestores: gestores.map(function (g) { return { id: g.id, nome: g.nome, cor: g.cor }; }),
+        // gestor excluído não aparece para escolher; o nome dele continua nos cartões antigos (porG)
+        gestores: gestores.filter(function (g) { return !g.excluido_em; }).map(function (g) { return { id: g.id, nome: g.nome, cor: g.cor }; }),
         disponiveis: clientes.filter(function (c) { return !ocupados[c.id]; })
           .map(function (c) { return { id: c.id, nome: c.nome, gestor_id: c.gestor_id }; }),
         periodo: ref, hoje: hoje
@@ -295,6 +297,10 @@ module.exports = async function handler(req, res) {
       const body = await u.readBody(req);
       if (!body.cliente_id) return u.fail(res, 400, 'Escolha o cliente.');
       if (!body.gestor_id) return u.fail(res, 400, 'Escolha o gestor responsável.');
+      // gestor excluído não recebe onboarding novo (o que já era dele continua editável)
+      let gAlvo = null;
+      try { gAlvo = await db.selectOne('op_gestores', { id: 'eq.' + body.gestor_id, select: 'id,excluido_em' }); } catch (e) { gAlvo = null; }
+      if (!gAlvo) return u.fail(res, 400, 'Escolha o gestor responsável.');
 
       const campos = {
         cliente_id: body.cliente_id,
@@ -308,9 +314,12 @@ module.exports = async function handler(req, res) {
       if (body.id) {
         const antes = await db.selectOne('op_onboardings', { id: 'eq.' + body.id, select: '*' });
         if (!antes) return u.fail(res, 404, 'Onboarding não encontrado.');
+        if (gAlvo.excluido_em && antes.gestor_id !== body.gestor_id) return u.fail(res, 400, 'Esse gestor foi excluído. Escolha outro responsável.');
         const row = await db.update('op_onboardings', campos, { id: 'eq.' + body.id });
         return u.ok(res, { onboarding: row });
       }
+
+      if (gAlvo.excluido_em) return u.fail(res, 400, 'Esse gestor foi excluído. Escolha outro responsável.');
 
       // Comecar agora ou deixar guardado para comecar depois.
       const jaComeca = body.iniciar === true || body.iniciar === 'true';
